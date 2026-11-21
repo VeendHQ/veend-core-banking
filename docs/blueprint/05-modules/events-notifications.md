@@ -1,6 +1,7 @@
 # Module: Events and Notifications (outbox, webhooks)
 
 > Phase: P5 (the outbox itself is P0) · Priority: P1 · Status: Spec draft
+> Capability: **Platform (L1)** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `ExternalEventService`, `m_external_event`, `m_external_event_configuration`, `SendAsynchronousEventsTasklet`, Avro `MessageV1` ([V] D1.1 §8); webhooks `m_hook`
 > veend-tenant touchpoints: none today. veend-tenant polls the CBA (`syncLoansFrom`, the closure check in the payroll jobs, the Aging report for arrears). It has webhook ingestion infrastructure (`Webhooks` model, `controllers/Webhooks.js`) ([V])
 
@@ -49,9 +50,16 @@ Headers: `X-FM-Event-Id`, `X-FM-Event-Type`, `X-FM-Signature: t=1730542530,v1=<h
 
 ## 4. Business rules
 
-- **BR-EVT-01.** Events are emitted only for committed state, which the outbox guarantees.
-- **BR-EVT-02.** Consumers must deduplicate by `id`. The CBA never reuses ids.
-- **BR-EVT-03.** A subscription that has been continuously failing for 24 h is auto-paused, and alerts fire.
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-EVT-01 | Events are emitted only for committed state, which the outbox guarantees | Outbox in the command transaction |
+| BR-EVT-02 | Consumers must deduplicate by `id`; the CBA never reuses ids | Event envelope |
+| BR-EVT-03 | A subscription failing continuously for 24 h is auto-paused and alerts fire | Dispatcher |
+| BR-EVT-04 | Delivery order is preserved per aggregate within a subscription; a failed delivery blocks later events for the same aggregate only | Dispatcher |
+| BR-EVT-05 | Secret rotation: both the old and new secret sign deliveries for 7 days, then the old one is retired | Subscription config |
+| BR-EVT-06 | Payloads carry identifiers and financial figures, never PII beyond `externalId` and `accountNo` [A] | Schema registry |
+| BR-EVT-07 | Replay is limited to 90 days and is itself a command (audited, maker-checker optional) | Replay API |
+| BR-EVT-08 | Capability events are the only integration path between capabilities (ADR-011); a capability never reads another's tables | Dependency rule |
 
 ## 5. Data model
 

@@ -1,6 +1,7 @@
 # Module: Reporting
 
 > Phase: P5 · Priority: P1 (P0 for the two compat reports) · Status: Spec draft
+> Capability: **Insight (owner of the COB snapshot that every report, statement and return reads)** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `RunreportsApiResource`, `stretchy_report`, `stretchy_parameter`; stock reports "Active Loans - Summary" ([V] `0002_initial_data.xml:12565`), "Aging Detail" (`:12684`)
 > veend-tenant touchpoints: `GET /runreports/ActiveLoansSummary` (custom report, **not stock**) and `GET /runreports/Aging%20Detail?R_officeId=1`, both read positionally ([V] D2.2 §3). Consumers: `Dashboard.portfolio`, `getAgingReport`, `Loans.getLoanReports`, `jobs.updateMetrics`, `arrearsNotification`, `checkOverdueTenureLoans`
 
@@ -55,9 +56,15 @@ This module provides versioned, tested financial and portfolio reports for finan
 
 ## 4. Business rules
 
-- **BR-RPT-01.** Monetary columns are rendered at currency digits. Compat reports render numbers as strings exactly as Fineract does (veend-tenant applies `Number(...)`, `parseFloat`, `parseInt`; [V] D2.2 §3).
-- **BR-RPT-02.** "As of" reports use the COB snapshot when `asOf ≤ cobDate`; otherwise live data with a disclaimer column.
-- **BR-RPT-03.** Office filter: compat `R_officeId=1` means the head office **and descendants**, which is Fineract hierarchy semantics.
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-RPT-01 | Monetary columns are rendered at currency digits. Compat reports render numbers as strings exactly as Fineract does (veend-tenant applies `Number(...)`, `parseFloat`, `parseInt`; [V] D2.2 §3) | Compat adapters |
+| BR-RPT-02 | "As of" reports use the COB snapshot when `asOf ≤ cobDate`; otherwise live data with a disclaimer column | Report runner |
+| BR-RPT-03 | Office filter: compat `R_officeId=1` means the head office **and descendants**, which is Fineract hierarchy semantics | Compat adapters |
+| BR-RPT-04 | Every output carries the FR-RPT-08 metadata (as-of, generated-at, refresh time, definition version, filters, tenant) | Report runner |
+| BR-RPT-05 | A statement's closing balance equals the kernel ledger balance at the same cut-off; the mismatch test is a release gate | Statement service (kernel) |
+| BR-RPT-06 | Insight owns the one month-end snapshot. Regulatory returns, PAR, statements and `rpt_views` read that snapshot; no report recomputes classification or balances | Dependency rule (ADR-011) |
+| BR-RPT-07 | `rpt_views` are served by a read-only database role on the replica; a view definition change is a migration with a catalogue version bump | DB roles, migrations |
 
 ## 5. Data model
 

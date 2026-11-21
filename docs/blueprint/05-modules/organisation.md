@@ -1,6 +1,7 @@
 # Module: Organisation (offices, staff, currencies, payment types, calendar)
 
 > Phase: P1 · Priority: P1 · Status: Spec draft
+> Capability: **Financial kernel (L2): offices, calendar, payment types. FR-ORG-07 belongs to Cash & branch** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `fineract-branch` (`m_office`, `m_staff`), `m_currency`, `m_organisation_currency`, `m_payment_type`, `m_holiday`, `m_working_days`
 > veend-tenant touchpoints: `officeId: 1` hard-coded ([V] `lendlot/index.js:497`, `R_officeId=1`); `paymentTypeId: 1` ([V] `:728`); the office/staff client methods are dead ([V] D2.2 §5).
 

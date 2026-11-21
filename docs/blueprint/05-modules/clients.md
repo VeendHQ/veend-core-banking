@@ -1,6 +1,7 @@
 # Module: Clients
 
 > Phase: P1 · Priority: P0 (parity) · Status: Spec draft
+> Capability: **Financial kernel (L2): party** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `ClientsApiResource`, `m_client`, datatable `userdata`, `SearchApiResource`
 > veend-tenant touchpoints: `createBorrower` (search by phone then create), `getBorrower`, `updateBorrower` (+ `userdata.email`) ([V] D2.2 C1–C4). `Users.clientId` holds the id.
 

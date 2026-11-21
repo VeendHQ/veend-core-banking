@@ -1,6 +1,7 @@
 # Module: Recovery and Collections Case Management
 
 > Phase: **P7-R** · Priority: P1 · Status: Spec draft
+> Capability: **Credit risk** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-61 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §8 (recovery data model: recovery officer, contact attempts, promises-to-pay, field visits, collateral, recovery status), §9 ("Recovery staff should not reduce principal outstanding merely because a customer promises to pay")
 > Existing practice: veend-tenant recovery-agent assignment and commissions (`autoAssignOverdueLoansToRecoveryAgent`, `Loans.recoveryAgent*`, `Cbaloanarrears`; [V] D1.2 §3)
 > Fineract reference: none (Fineract has delinquency tags only)
@@ -30,7 +31,20 @@ Cases · assignment · activities · PTP · case view · escalations · statuses
 
 ## 4. Business rules & validations
 
-BR-RCV-01: no endpoint here can change a loan balance. BR-RCV-02: a PTP's kept/broken status is evaluated at COB on the PTP date + grace. BR-RCV-03: contact rules follow the CBN consumer-protection and debt-recovery guidelines (contact hours, no harassment) [A]. BR-RCV-04: PII access is logged (FR-CLI PII audit).
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-RCV-01 | No endpoint in this capability changes a loan balance, schedule or classification. Money moves only through posted repayments, recoveries, approved restructures or write-offs | Route-table test |
+| BR-RCV-02 | A PTP is evaluated at COB on its due date plus grace: kept if matching posted repayments ≥ the promised amount, otherwise broken, which escalates | `PtpEvaluator` COB step |
+| BR-RCV-03 | Contact rules follow CBN consumer-protection and debt-recovery guidelines (contact hours, frequency, no harassment) [A]; the activity log enforces the hours window | Activity command |
+| BR-RCV-04 | Access to borrower PII from a case is written to the PII access log | PII audit |
+| BR-RCV-05 | One open case per loan. A cure closes the case; re-delinquency reopens the same case with `cycle + 1` so history is kept | Unique key, event consumer |
+| BR-RCV-06 | Auto-creation threshold (DPD) is configured per product (default 1 [A]). The case bucket always equals the Credit-risk classification output; it is never recomputed here | Event consumer |
+| BR-RCV-07 | Each officer or agency has a capacity ceiling; reassignment needs a reason and keeps history | `AssignmentEngine` |
+| BR-RCV-08 | Legal referral and collateral realisation need `ESCALATE_RECOVERYCASE`; realisation also needs a checker | Command |
+| BR-RCV-09 | Commission is computed only on **posted** recoveries attributable to the case period, paid through the payment lifecycle, and clawed back if the recovery is reversed | `CommissionCalculator` |
+| BR-RCV-10 | Activities are append-only; corrections are new activities that reference the original | Schema |
+| BR-RCV-11 | The external API's write scope is activities and PTPs only | IAM scopes |
+| BR-RCV-12 | A written-off loan's case continues in `RECOVERY_AFTER_WRITEOFF`; recoveries post through the write-off module's recovery transaction | Status machine |
 
 ## 5. Data model
 

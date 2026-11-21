@@ -1,6 +1,7 @@
 # Module: Payroll
 
 > Phase: **P7-E** · Priority: P2 · Status: Spec draft
+> Capability: **Finance ops** · Build depth: **minimum: GL-integrated register, period runs and journals; not an HR system** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-55 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.7 "connect approved payroll journals to the GL; separately track salaries, deductions, taxes, liabilities and bank payments"; TB staff-cost and payroll-liability GLs (salary, housing, transport, 13th month, PAYE payable, pension payable, NHF, NHIS, HMO) [V]
 > Fineract reference: none
 
@@ -26,7 +27,20 @@ Employee master · pay elements · runs · PAYE · pension/NHF/NHIS · staff-loa
 
 ## 4. Business rules & validations
 
-BR-PRL-01: one approved run per month per pay group. BR-PRL-02: net pay ≥ 0 (deductions capped, with arrears carried). BR-PRL-03: payroll data is restricted (HR/finance roles only); salary details are excluded from general audit views.
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-PRL-01 | One approved run per `(period, pay_group)`; a second run for the same period is a correction run that carries explicit adjustment elements | `payroll_run` unique key |
+| BR-PRL-02 | Net pay ≥ 0. Deductions are capped at gross and the shortfall is carried as an arrears element into the next run | Calculator |
+| BR-PRL-03 | Payroll data is restricted to HR and finance roles. Salary lines are excluded from general audit views, but every access is itself audited | IAM, audit |
+| BR-PRL-04 | PAYE is computed from a **versioned** tax table effective for the period; the run records the table version so it can be reproduced | `PayrollCalculator` |
+| BR-PRL-05 | Statutory rates (pension 8% / 10%, NHF 2.5%, NHIS) are configuration with effective dates [A current law]; a run uses the rates effective on its period end | Configuration |
+| BR-PRL-06 | Run status machine: `DRAFT → CALCULATED → APPROVED → POSTED → PAID`. Reversal is allowed before `PAID` only; after payment, corrections go through the next run | Kernel status-machine infrastructure |
+| BR-PRL-07 | The payroll journal balances by construction: Σ earnings + Σ employer contributions = Σ payables + net pay | Posting request |
+| BR-PRL-08 | Staff-loan deductions post as loan repayments through loan-transactions with the run reference; a deduction cannot exceed the loan's outstanding | Loan-transactions command |
+| BR-PRL-09 | Net pay is credited to internal CASA accounts atomically with the run posting, or sent as a bulk payment through the single payment lifecycle. One payment per `(run, employee)` | Unique key, payments |
+| BR-PRL-10 | Joiners and leavers are pro-rated by calendar days in the month [A] | Calculator |
+| BR-PRL-11 | A statutory remittance clears its payable GL up to the balance; a remittance cannot overpay the payable | Remittance command |
+| BR-PRL-12 | An employee must be linked to an active staff record; terminated staff receive a final run only | Command validation |
 
 ## 5. Data model
 

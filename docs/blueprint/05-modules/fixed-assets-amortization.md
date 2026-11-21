@@ -1,6 +1,7 @@
 # Module: Fixed Assets and Amortization
 
 > Phase: **P7-E** (enterprise track) · Priority: P1 · Status: Spec draft
+> Capability: **Finance ops** · Build depth: **minimum: GL-integrated register, period runs and journals** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-05, F-06 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.1 "Accounting Management menu includes GL Accounts, Account Categories, Fixed Assets and Amortization"; Pettysave BS fixed assets/accumulated depreciation, prepayments, goodwill/intangibles [V]; TB asset classes and accumulated-depreciation GLs [V]
 > Fineract reference: none
 
@@ -26,7 +27,19 @@ Asset classes · register · acquisition/addition/transfer · depreciation run �
 
 ## 4. Business rules & validations
 
-BR-FA-01: depreciation starts in the acquisition month (or the next month, per policy [A]). BR-FA-02: no depreciation below residual value. BR-FA-03: one posted run per period; a re-run replaces the draft only. BR-FA-04: posting goes into open periods only.
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-FA-01 | Depreciation starts in the acquisition month or the following month per the tenant's policy [A]; mid-month acquisitions are pro-rated by days when the policy says so | `DepreciationCalculator` |
+| BR-FA-02 | Net book value never falls below residual value; the final period absorbs rounding so that Σ depreciation = cost − residual exactly | Calculator (remainder carry) |
+| BR-FA-03 | One **posted** run per `(kind, period)`. Re-running replaces a draft only. A posted run is corrected by a reversal journal and a new run, never edited | `period_run` unique key, command |
+| BR-FA-04 | Runs post into open accounting periods only; a closed period returns 423 | Ledger closure check |
+| BR-FA-05 | Method, useful life and residual are fixed on the asset class. A change applies prospectively from the next period; retrospective restatement needs a checker and a reason | Command |
+| BR-FA-06 | Disposal: NBV = cost − accumulated depreciation at the disposal date; gain or loss = proceeds − NBV; the asset is excluded from later runs and keeps its history | Disposal command |
+| BR-FA-07 | Inter-branch transfer moves cost and accumulated depreciation between branch cost centres with a net-zero entity-level posting | Transfer command |
+| BR-FA-08 | Amortization schedules use equal monthly amounts with the rounding remainder in the last period, so Σ amortised = total exactly | `AmortizationCalculator` |
+| BR-FA-09 | The register ties to the GL: Σ cost per class = the class cost GL, and Σ accumulated depreciation = the accumulated-depreciation GL, checked at month-end COB. A variance is a reconciliation exception | COB invariant |
+| BR-FA-10 | Asset tags are unique and immutable. A fully depreciated asset stays in the register at residual value until disposed | Schema |
+| BR-FA-11 | Capitalisation threshold: purchases below the policy threshold [A] are expensed, not registered | Acquisition command |
 
 ## 5. Data model
 

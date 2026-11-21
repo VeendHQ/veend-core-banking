@@ -5,6 +5,7 @@
 > **Planning assumptions [A]:**
 > - Team: 4 backend engineers (TypeScript), 1 QA/SDET, 1 DevOps (shared), a finance/accounting SME (~40%), a product owner, and access to the LendLot production DB (read replica) and the `APICalls` logs.
 > - Durations are engineering weeks for this team. Calendar dates are set at kickoff.
+> - **ADR-011 (accepted 2026-11-21)**: P0 gains capability schemas and roles, the contract lint and deployment profiles (+2 weeks); P3 gains the account kernel and `LoanEngine` (+2 weeks); P5-D, P6-A, P6-C and P7-G shrink because deposit, payment and reporting work lands on shared kernel services (−6 weeks in total). Net: the first lending cut-over moves from about week 42 to about week 46, and the BankOne cut-over is unchanged at about week 67. Build depth per capability is decided (§8b). NIBSS, processor and PCI onboarding ownership is **deferred** by leadership (D11).
 > - **ADR-010 scope (full MFB CBS)** adds three parallel tracks: banking (P6-A/B/C), credit risk and regulatory (P7-R, P7-G), and enterprise and cards (P7-E, P7-K). These need a **second squad** (≈ 4 engineers + 1 SDET) from week 20, plus a compliance/regulatory SME and NIBSS/processor onboarding lead time. Without it, add about 40 weeks to the plan.
 
 ## 1. Phase overview
@@ -17,20 +18,20 @@ gantt
     section Discovery
     P-D Production discovery (LendLot data, reports, products)   :pd, 0, 3
     section Build
-    P0 Foundations (framework hardening, platform core)          :p0, 0, 6
+    P0 Foundations (framework, platform core, capability boundaries, profiles) :p0, 0, 8
     P1 Platform & party (org, clients, attributes, maker-checker) :p1, after p0, 4
     P2 Products, charges, schedule engine + golden harness       :p2, after p1, 6
-    P3 Ledger, loan lifecycle, transactions                       :p3, after p2, 8
+    P3 Ledger, account kernel, LoanEngine, transactions           :p3, after p2, 10
     P4 COB, write-off, provisioning                               :p4, after p3, 5
     P5 Reporting, events, compat facade, CbaClient SDK            :p5, after p4, 5
-    P5-D Fixed deposits (Giro) + savings compat                    :p5d, after p4, 6
+    P5-D Fixed deposits (Giro) + savings compat                    :p5d, after p4, 4
     section Banking track (squad 2)
-    P6-A Savings, current, commitment, overdrafts                  :p6a, after p4, 8
+    P6-A CASA and commitment engines, overdrafts                   :p6a, after p4, 6
     P6-B Posting mgmt, teller, vault, branch                       :p6b, after p6a, 6
-    P6-C Payments, NIBSS, bills, mandates                          :p6c, after p6a, 8
+    P6-C Payments, NIBSS, bills, mandates                          :p6c, after p6a, 7
     section Risk, regulatory, enterprise (squad 2)
     P7-R Collateral, guarantors, restructuring, recovery, mortgage :p7r, after p6b, 8
-    P7-G Regulatory returns, credit bureau, ECL                    :p7g, after p6c, 8
+    P7-G Regulatory returns, credit bureau, ECL                    :p7g, after p6c, 7
     P7-E Fixed assets, payroll, shareholders                       :p7e, after p7r, 6
     P7-K Cards and disputes                                        :p7k, after p7g, 6
     section Migrate
@@ -46,20 +47,20 @@ gantt
 | Phase | Milestone (exit gate) | Weeks |
 |---|---|---|
 | P-D | **G-D:** production facts captured (§2) | 3 |
-| P0 | **G0:** hardened framework; platform core green in CI; security baseline | 6 |
+| P0 | **G0:** hardened framework; platform core green in CI; security baseline; capability schemas and roles provisioned; contract lint active; `lender`/`treasury`/`bank` deployment profiles build | 8 |
 | P1 | **G1:** clients + compat C1–C4 contract-green | 4 |
 | P2 | **G2:** schedule engine 100% kobo-exact on golden set | 6 |
-| P3 | **G3:** end-to-end book → repay → reverse with balanced GL; golden allocation 100% | 8 |
+| P3 | **G3:** end-to-end book → repay → reverse with balanced GL; golden allocation 100%; **kernel API frozen** (`financial_account`, `ProductEngine`, `InterestMath`, holds, statements). Squad 2 starts deposit engines only after this gate | 10 |
 | P4 | **G4:** 400-day COB time-travel matches Fineract; write-off/provisioning postings approved by finance | 5 |
 | P5 | **G5:** compat facade passes the recorded-traffic contract suite; events delivered to veend-tenant staging; pen test passed (**G-SEC**) | 5 |
-| P5-D | **G5-D:** FD engine equals Giro's current figures exactly in legacy mode, and the native mode is approved by finance; Giro savings-compat corpus green; deposit sub-ledger equals GL | 6 (parallel to P5; needs +1 engineer, or extends the plan by about 4 weeks) |
+| P5-D | **G5-D:** `InvestorFdEngine` equals Giro's current figures exactly in legacy mode, and the native mode is approved by finance; Giro savings-compat corpus green; deposit sub-ledger equals GL | 4 (parallel to P5; needs +1 engineer, or extends the plan by about 3 weeks) |
 | P6 | **G6:** per-tenant cut-overs complete with zero reconciliation diffs | 8 |
 | P6-G | **G6-G:** Giro FD book migrated, opening liability approved by finance, Giro switched | 5 (parallel to P6) |
-| P6-A | **G6-A:** CASA products and interest golden vs Fineract savings; KYC-tier limits; overdraft classification; statement = ledger | 8 |
+| P6-A | **G6-A:** `CasaEngine`/`CommitmentEngine` interest golden vs Fineract savings through the shared `InterestMath`; KYC-tier limits; overdraft classification by the Credit-risk engine; statement = ledger | 6 |
 | P6-B | **G6-B:** posting desk, batch (duplicate-upload UAT), teller EOD balancing, inter-branch netting = 0 | 6 |
-| P6-C | **G6-C:** NIBSS certification passed [A]; bills providers live in sandbox; 100% payment reconciliation; no pending payment shown as success | 8 |
+| P6-C | **G6-C:** NIBSS connectivity certified through the chosen route (sponsor/aggregator or direct; decision deferred, see D11) [A]; bills providers live in sandbox; 100% payment reconciliation; no pending payment shown as success | 7 |
 | P7-R | **G7-R:** collateral/guarantor guards on approval; reschedule history preserved; PTP matching; mortgage product golden | 8 |
-| P7-G | **G7-G:** Pettysave's 30-Sep-2026 MMFBR set regenerated from migrated data, with every line reconciled or explained; bureau files accepted by all three bureaus; ECL model approved | 8 |
+| P7-G | **G7-G:** Pettysave's 30-Sep-2026 MMFBR set regenerated from the Insight snapshot, with every line reconciled or explained; bureau files accepted by all three bureaus; ECL model approved | 7 |
 | P7-E | **G7-E:** depreciation, payroll and dividend runs tie to GL; finance UAT | 6 |
 | P7-K | **G7-K:** processor certification [A]; PCI scope review; dispute workflow UAT | 6 |
 | P8-B | **G8-B:** Pettysave migrated from BankOne; TB, BS, PAR, CASA balances and CBN returns reconcile; regulator notification [A] | 8 |
@@ -77,6 +78,7 @@ gantt
 | D7 Business confirmations: top-up behaviour (DF-07), Vida repayment posting (DF-09), LoanDisk decommission, restructuring practice | Decision log | |
 | D8 **Giro FD discovery**: export Giro-tenant FD savings products (10, 12, 5, 6, 13, 11 and the active list), FD account counts by generation (G1 non-V3, G2 CBA-exclusive), open `Primelogs`, `interestPayouts`, expired-unrefunded accounts, pending `disbursement_failed`; scrubbed Giro `APICalls` for G-S*/G-C* | Snapshot + summary | Volumes and balances per generation known |
 | D10 **BankOne discovery (Pettysave)**: vendor data-access route (DB/API/export), data dictionary, product catalogue (CASA, TD, loans), entry codes, tellers/branches, NIBSS/card/bills provider contracts (Entrazact, PurePay), CBN return process; resolution of the 761 classification discrepancy | Discovery pack | Sizing for the P6-A..P8-B tracks confirmed; build-vs-buy re-confirmed (ADR-010 [A]) |
+| D11 **Certification onboarding**: name an owner and start date for NIBSS membership or sponsor/aggregator route, card processor and PCI-DSS scoping | Owner + start month | **Deferred by leadership (2026-11-21)** until the bank-tenant track is scheduled. Must start at least 6 months before P6-C begins [A lead time]; tracked as R-REG-03 |
 | D9 **FD policy workshop** (finance, treasury, product): balance-sheet owner of deposits, accrual start (funding vs deployment), tenure `'2'` meaning, premature closure, WHT on interest, quarter definition, Giro wallet in or out of scope | Signed decision sheet | All [A] items in fixed-deposits §14 closed |
 
 ## 3. Phase P0: Foundations
@@ -94,8 +96,10 @@ gantt
 | Platform | Business date | Get/advance/auto-roll | `business_date`, clock leader election | Tenancy | | Date never goes backwards | Unit | P0 |
 | Ops | Observability | Logs, metrics, traces, health | JSON logs with redaction; OTel; `/health/ready` | — | Dashboards v0 | No secrets in a log-capture test | Unit | P0 |
 | Ops | CI/CD | Pipeline | Lint, type-check, unit, integration, SBOM, image scan, deploy to dev | — | Pipeline | Green main; deploy to dev on merge | — | P0 |
+| Platform | Capability boundaries (ADR-011) | Schema-per-capability, roles, contract lint | Inside each tenant schema: one Postgres schema and DB role per capability (`lending`, `deposits`, `payments`, `cash`, `risk`, `finops`, `insight`, `kernel`); handlers run under their capability's role; ESLint rule allowing imports only from `contract.ts` files and from lower layers | Tenancy | Migration layout, lint rule | A handler reading another capability's table fails at runtime (permission) and at lint time | Integration + lint | P0 |
+| Ops | Deployment profiles (ADR-011) | `lender`, `treasury`, `bank` | Profile config selecting enabled capabilities and process set; `channel-api` process skeleton with the `pending_credit` queue; `report-worker` bound to the replica | Tenancy, CI/CD | Helm/compose profiles | Each profile boots with only its capabilities' routes registered (route-table test) | Integration | P0 |
 
-**G0 exit:** all of the above, plus a security review of auth and tenancy, plus `docs/` updated.
+**G0 exit:** all of the above, plus a security review of auth and tenancy, plus `docs/` updated. Duration 8 weeks (6 + 2 for ADR-011).
 
 ## 4. Phase P1: Platform and party
 
@@ -130,6 +134,9 @@ gantt
 | Accounting | CoA | Template seeding, CRUD | Tables, seeder from the production CoA export | P-D D2 | Module | Production CoA reproducible per tenant | Integration | P0 |
 | Accounting | Posting engine | Rules, mapping resolution, closures, balances | `PostingService`, `posting_rule` seed, deferred balance trigger, striping | CoA, products | Module | Unbalanced insert fails at commit; property test keeps the TB at 0 | Property | **P0** |
 | Accounting | Manual JE, closures, TB | Maker-checker JEs, closures, trial balance | Commands, queries | Posting | API | Closed period returns 423 | Integration | P1 |
+| Kernel | Account kernel (ADR-011) | `financial_account`, `ProductEngine<Terms>`, balance components | Account table and status-machine infrastructure; the `ProductEngine` contract; engine registry; holds model; statement service (running balance from ledger lines) | Posting, clients | `src/kernel/account` | Contract tests run against a stub engine; statement closing = ledger balance | Unit + property | **P0** |
+| Kernel | `InterestMath` | Day-count bases, rate conversion, rounding-remainder carry | One pure module used by every engine; golden against the schedule-engine fixtures and Fineract savings interest | — | `src/kernel/interest` | Schedule-engine golden suite still 100%; savings interest fixtures 100% | Golden + property | **P0** |
+| Lending | `LoanEngine` | Implement the contract for loans | Wrap the schedule engine, allocation and accrual as an engine; status machine with Fineract codes | Account kernel | Engine | Every P3 lifecycle and transaction test passes through the engine, not around it | Integration | **P0** |
 | Loan lifecycle | Submit/approve/undo/reject/withdraw | State machine | `LoanAggregate`, commands | Products, schedule, clients | Module | Exhaustive state × command matrix | Unit | P0 |
 | Loan lifecycle | Disburse/undo | Regenerate schedule, fees at disbursement, upfront accrual postings | Commands + postings | Posting | | GL lines equal Fineract golden journal by role | Golden | **P0** |
 | Loan lifecycle | Composite booking | `POST /v1/loans/book` | Command | Above | | Atomic: failure leaves no rows | Integration | P0 |
@@ -142,7 +149,7 @@ gantt
 | Compat | Loans + transactions | L3–L10, T1–T2 | Mappers incl. `[y,m,d]` dates, status booleans, derived idempotency | All above | Compat routes | Recorded corpus green on the consumed fields | Contract | P0 |
 | Investor | Design only | On-lending target model ADR | Workshop + ADR-010 | — | ADR | Signed by finance and legal | — | P1 |
 
-**G3 exit:** E2E scenario suite (book → partial → late → reversal → payoff) balanced and golden-equal. Finance sign-off on the posting matrix.
+**G3 exit:** E2E scenario suite (book → partial → late → reversal → payoff) balanced and golden-equal. Finance sign-off on the posting matrix. **Kernel API frozen**: `financial_account`, `ProductEngine`, `InterestMath`, holds and statements are versioned, and later changes need an ADR. Squad 2 starts the deposit engines only after this gate. Duration 10 weeks (8 + 2 for ADR-011).
 
 ## 7. Phase P4: COB and credit risk
 
@@ -157,6 +164,7 @@ gantt
 | Credit risk | Write-off / undo / recovery | Commands, routing of repayments to recovery | Commands + postings | P3 | Module + compat commands | Golden journals; maker-checker enforced | Golden | **P0** |
 | Credit risk | Provisioning | Criteria, monthly run, delta posting | Calculator, commands | COB DPD | | Σ deltas = required; maker-checker | Property | P1 |
 | Credit risk | Bulk write-off | Batch API | | Write-off | | 500 loans idempotent | Integration | P1 |
+| Credit risk | Classification engine (ADR-011) | Single owner for loans and overdrafts | `ClassificationEngine` consuming kernel account events; the COB arrears step calls it rather than classifying inline; exposure basis recorded per run | COB DPD, kernel | Module | PAR, provisioning and CBN 761 read one classification snapshot; the Pettysave 761/PAR discrepancy cannot recur structurally | Integration + golden | P0 |
 
 ## 8. Phase P5: Reporting, events, compat completion, client SDK
 
@@ -175,13 +183,13 @@ gantt
 
 ## 8a. Phase P5-D: Fixed deposits (Giro)
 
-Depends on P3 (accounting, clients) and P4 (COB framework). It can start once G4 is met.
+Depends on P3 (accounting, clients, the frozen kernel API) and P4 (COB framework). It can start once G4 is met. Fixed deposits are built as `InvestorFdEngine` and `TermDepositEngine` on the account kernel (ADR-011), which is why this phase is 4 weeks rather than 6.
 
 | Module | Feature | Sub-feature | Technical tasks | Depends on | Deliverables | Acceptance criteria | Testing | Prio |
 |---|---|---|---|---|---|---|---|---|
 | Fixed deposits | Products | Tenure units, rates/charts, windows, payout options, premature rules, GL mappings (savings roles) | Tables, versions, commands; seed from the D8 export | Accounting | Module | Every Giro FD product imports; tenure `'2'` resolved per D9 | Unit | P0 |
 | Fixed deposits | Accounts | Open, multi-tranche funding, activation with locked rate, expiry/refund | Commands, state machine, `(paymentType, externalRef)` uniqueness | Products, clients | Module | BR-FD-01..03, 06, 10 | Unit + concurrency | P0 |
-| Fixed deposits | Interest | SIMPLE (ACTUAL/365 etc.) + `LEGACY_GIRO_DAILY_ROUNDED` | `DepositInterestCalculator` | — | Library | **Legacy mode equals `aggregatePrimeOnlendData` on 500 real accounts exactly**; native mode property tests (Σ posted = round Σ exact) | Golden + property | **P0** |
+| Fixed deposits | Interest | SIMPLE (ACTUAL/365 etc.) + `LEGACY_GIRO_DAILY_ROUNDED` | `InvestorFdEngine.accrue()` over the kernel `InterestMath` (legacy mode is an engine option, not a second calculator) | — | Library | **Legacy mode equals `aggregatePrimeOnlendData` on 500 real accounts exactly**; native mode property tests (Σ posted = round Σ exact) | Golden + property | **P0** |
 | Fixed deposits | COB steps | Accrual, payout due (catch-up), maturity, window expiry | COB step registration | COB | Steps | A missed COB day still yields correct accrual and DUE payouts | Time-travel | P0 |
 | Fixed deposits | Payouts | Schedule, settlement API, worklist | Commands, query | COB steps | API | Settlement idempotent; amount mismatch needs override | Integration | P0 |
 | Fixed deposits | Deployments | Record and link to the lender-tenant loan; pending/compensated states | Command + inter-tenant record (minimal) | Platform | API | FD-09 scenario handled without changing the liability | Integration | P1 |
@@ -195,13 +203,23 @@ Each module spec lists its own requirements and tests. This table gives the deli
 
 | Phase | Modules | Depends on | Key technical tasks | Acceptance (gate) | Prio |
 |---|---|---|---|---|---|
-| P6-A | [savings-current-accounts](05-modules/savings-current-accounts.md), FD maturity instructions and retail TDs ([fixed-deposits](05-modules/fixed-deposits.md) FR-FD-16/17), [clients](05-modules/clients.md) FR-CLI-09..11, NUBAN | P3 ledger, P4 COB | Product versions, interest engine, holds, overdraft and its classification, commitment plans, standing instructions, dormancy, KYC tiers | G6-A | P0 |
+| P6-A | [savings-current-accounts](05-modules/savings-current-accounts.md), FD maturity instructions and retail TDs ([fixed-deposits](05-modules/fixed-deposits.md) FR-FD-16/17), [clients](05-modules/clients.md) FR-CLI-09..11, NUBAN | **G3 (kernel API frozen)**, P4 COB | `CasaEngine`, `CommitmentEngine` and `TermDepositEngine` on the account kernel (no new interest, holds or statement code); product versions; overdraft classification delegated to the Credit-risk engine; commitment plans; standing instructions; dormancy; KYC tiers | G6-A | P0 |
 | P6-B | [posting-management](05-modules/posting-management.md), [teller-branch-cash](05-modules/teller-branch-cash.md), [organisation](05-modules/organisation.md) FR-ORG-07 | P6-A | Multi-leg postings, batch pipeline, approvals inbox, entry codes, teller sessions, vault movements, inter-branch accounting, branch recon control | G6-B | P0 |
-| P6-C | [payments-transfers-bills](05-modules/payments-transfers-bills.md) | P6-A, reconciliation | NIBSS adapters (NE, FT, TSQ, inbound), institution directory, bills adapters (Entrazact, PurePay), bulk payments, e-mandates, settlement recon, disputes | G6-C | P0 |
+| P6-C | [payments-transfers-bills](05-modules/payments-transfers-bills.md) | P6-A, reconciliation, D11 (deferred: route decision needed before this phase is scheduled) | The single payment lifecycle, receipt register and dispute workflow (shared with cards); NIBSS adapters (NE, FT, TSQ, inbound via `channel-api` and the `pending_credit` queue), institution directory, bills adapters (Entrazact, PurePay), bulk payments, e-mandates, settlement recon | G6-C | P0 |
 | P7-R | [collateral-guarantors](05-modules/collateral-guarantors.md), [restructuring-rescheduling](05-modules/restructuring-rescheduling.md), [recovery-collections](05-modules/recovery-collections.md), mortgage ([loan-products](05-modules/loan-products.md) FR-LP-09), appraisal workflow ([loan-lifecycle](05-modules/loan-lifecycle.md) FR-LN-14/15), quick product (FR-LP-08) | P3, P4 | Coverage guards, schedule versioning, cure periods, case engine, PTP evaluator, commissions | G7-R | P1 |
-| P7-G | [regulatory-reporting](05-modules/regulatory-reporting.md), ECL ([writeoff-provisioning](05-modules/writeoff-provisioning.md) FR-WO-09/10), cash flow (FR-ACC-11), batch statements (FR-RPT-13), management reports (FR-RPT-14) | P6-A (deposit returns), P4 | Return mapping engine and validator, NDIC, AML CTR/STR hand-off, bureau files and enquiries, ECL model run | G7-G | P0 (BANK) |
+| P7-G | [regulatory-reporting](05-modules/regulatory-reporting.md), ECL ([writeoff-provisioning](05-modules/writeoff-provisioning.md) FR-WO-09/10), cash flow (FR-ACC-11), batch statements (FR-RPT-13), management reports (FR-RPT-14) | P6-A (deposit returns), P4 | Return mapping engine and validator over the **Insight snapshot** (one snapshot owner; no recomputation), NDIC, AML CTR/STR hand-off, bureau files and enquiries, ECL model run in Credit risk | G7-G | P0 (BANK) |
 | P7-E | [fixed-assets-amortization](05-modules/fixed-assets-amortization.md), [payroll](05-modules/payroll.md), [shareholder-management](05-modules/shareholder-management.md), account categories (FR-ACC-10) | P3 | Asset register and depreciation, amortization runs, payroll and PAYE, register/allotment/dividends, reserves | G7-E | P1–P2 |
-| P7-K | [card-management](05-modules/card-management.md) | P6-A, P6-C | Processor adapter, issuance files, auth holds, settlement, disputes | G7-K | P2 |
+| P7-K | [card-management](05-modules/card-management.md) | P6-A, P6-C, D11 (deferred) | Processor adapter (processor-hosted issuance), kernel auth holds, settlement, disputes on the shared workflow; no in-house PAN handling | G7-K | P2 |
+
+**Build depth (decided 2026-11-21, ADR-011 decision record).** Every F-nn stays in scope; depth sets how far beyond the minimum rule set each capability is built in this programme.
+
+| Capability | Depth | What "minimum" means here |
+|---|---|---|
+| Lending, kernel, ledger, Credit risk, Insight core and reconciliation, investor FDs | **Full** | Built to the complete spec, golden-tested against Fineract and Giro |
+| CASA, teller, posting desk, regulatory returns | **Minimum** | The rule set that passes CBN/NDIC and the recovery-team UAT pack; tiered interest slabs, multi-currency and escheat automation deferred to P9 |
+| Payments adapters | **Minimum** | Lifecycle, register and reconciliation in full; rails through a sponsor or aggregator first (route decision deferred, D11) |
+| Cards | **Minimum** | Processor-hosted issuance, auth-hold adapter, disputes on the shared workflow |
+| Payroll, shareholders, fixed assets | **Minimum** | GL-integrated register, period runs and journals; not an HR system or a registrar |
 
 ## 9. Phase P6: Migration and cut-over
 

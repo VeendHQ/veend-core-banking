@@ -63,15 +63,15 @@ The integration ([D2](02-current-state/architecture.md)) has **correctness probl
 
 ## 3. How we build it
 
-A **dependency-ordered roadmap** of about 42 engineering weeks to the first lending-tenant cut-over, for a team of 4 backend engineers, 1 SDET, shared DevOps and a finance SME [A] ([D5](06-roadmap.md)). The full-MFB scope runs as parallel tracks for a **second squad**, reaching the BankOne (Pettysave) cut-over at about week 70 [A]. Without the second squad, add about 40 weeks:
+A **dependency-ordered roadmap** of about 46 engineering weeks to the first lending-tenant cut-over (42 before [ADR-011](04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md) added the account kernel and capability boundaries), for a team of 4 backend engineers, 1 SDET, shared DevOps and a finance SME [A] ([D5](06-roadmap.md)). The full-MFB scope runs as parallel tracks for a **second squad**, reaching the BankOne (Pettysave) cut-over at about week 67 [A]. The code is organised as four layers and seven business capabilities over a shared account kernel (ADR-011, accepted 2026-11-21), so loans, deposits and investor FDs share one interest engine, one posting desk, one classification engine and one reporting snapshot. Without the second squad, add about 40 weeks:
 
 | Phase | Outcome | Gate |
 |---|---|---|
 | P-D (parallel) | Production facts: Fineract version, products, CoA, custom reports, traffic samples, finance policies | Facts captured |
-| P0 | Hardened framework + platform core | Security baseline |
+| P0 | Hardened framework + platform core + capability boundaries and deployment profiles | Security baseline |
 | P1 | Organisation, clients, attributes, maker-checker | Compat clients green |
 | P2 | Products, charges, **schedule engine** | **100% kobo-exact vs Fineract golden fixtures** |
-| P3 | Ledger, loan lifecycle, transactions | Balanced E2E, golden allocation parity |
+| P3 | Ledger, account kernel, `LoanEngine`, transactions | Balanced E2E, golden allocation parity, **kernel API frozen** |
 | P4 | COB, write-off, provisioning | 400-day time-travel parity |
 | P5 | Reporting, events, compat facade, SDK | Recorded-traffic contract suite + pen test |
 | P5-D (parallel) | Fixed deposits + Giro savings compat | Exact parity with Giro's current figures; sub-ledger = GL |
@@ -110,7 +110,8 @@ veend-tenant needs **no code change to cut over** (phase M0). Small change packa
 | 5 | Legal review: GPL-3.0 framework base; Apache NOTICE handling; external product name | Legal | External distribution |
 | 6 | On-lending target model (participation vs sale vs inter-tenant loan) | Finance, legal | P9 |
 | 7 | Fixed deposits: balance-sheet owner (treasury vs lender tenant), accrual start (funding vs deployment date), tenure "2" meaning, premature closure, WHT; and whether the Giro wallet ledger moves to the CBA | Finance, treasury, product | P5-D |
-| 9 | Approve a second squad, compliance SME and NIBSS/card-processor onboarding; sponsor-bank vs direct NIBSS model; identify Entrazact and PurePay contracts | Leadership, operations | P6-A…P8-B |
+| 9 | Approve a second squad, compliance SME and NIBSS/card-processor onboarding; sponsor-bank vs direct NIBSS model; identify Entrazact and PurePay contracts. **2026-11-21: onboarding owner and NIBSS route deferred by leadership** until the bank-tenant track is scheduled (roadmap D11); second squad and SME still open | Leadership, operations | P6-A…P8-B |
+| 10 | **Architecture review** ([ADR-011](04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md)): ✅ decided 2026-11-21: layered capability map and account kernel accepted; ✅ build depth per capability accepted (full for lending, ledger, insight, credit risk and investor FDs; minimum rule set for CASA, teller, posting desk, returns, cards, payroll, shareholders and fixed assets) | Engineering leadership | P0, P3 |
 | 8 | **Recovery-team input** ([review](09-input-reviews/recovery-team-2026-10.md)): (a) ✅ decided: all recovery-team features are in scope (ADR-010); (b) which entity is the unbalanced trial balance? (c) which classification basis is right for Pettysave's CBN 761: its own PAR report implies about ₦100m more provision; (d) is the guide input to configuring BankOne or to Fineract-Mod (build vs buy)? | Leadership, finance, compliance | Scope / ADR-001 |
 
 ## 6. Evidence and confidence

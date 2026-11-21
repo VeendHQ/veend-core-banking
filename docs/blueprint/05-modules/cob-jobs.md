@@ -1,6 +1,7 @@
 # Module: Close of Business (COB) and Scheduled Jobs
 
 > Phase: P4 · Priority: P0 · Status: Spec draft
+> Capability: **Platform (L1) for the runner; classification steps (FR-COB-07/09) belong to Credit risk** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `fineract-cob`, `fineract-provider/.../cob/loan/*` ([V] `CheckLoanRepaymentOverdueBusinessStep`, `UpdateLoanArrearsAgingBusinessStep`, `SetLoanDelinquencyTagsBusinessStep`, `ApplyChargeToOverdueLoansBusinessStep`, `AddPeriodicAccrualEntriesBusinessStep`), `LoanCOBPartitioner`, `InlineLoanCOBExecutorServiceImpl`, `DelinquencyBucket`/`DelinquencyRange` ([V] `fineract-core/.../delinquency/domain/`), `m_business_date`, `m_loan_arrears_aging`
 > veend-tenant touchpoints: none in the CBA today. veend-tenant computes arrears and defaults locally (`sweepLoanDefaults`, `markLoanDefaulted`, `checkOverdueTenureLoans` from the Aging report) ([V] D2.3 F7). [A] Whether LendLot runs Fineract's COB jobs in production is unknown; check `job` and `job_run_history`.
 

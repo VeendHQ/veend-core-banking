@@ -12,10 +12,12 @@ Fineract-Mod is a **modular monolith** in TypeScript, built on the `fineract-mod
 | `worker` | Bull job consumers: outbox dispatch, webhooks, COB partitions, reports | Horizontally |
 | `clock` | Single active scheduler (leader-elected via a Postgres advisory lock): triggers COB per tenant and periodic jobs | Active/standby |
 
+**Deployment profiles ([ADR-011](adr/ADR-011-layered-capabilities-account-kernel.md)).** The process set is selected by tenant type. `lender` and `treasury` profiles run the three processes above. The `bank` profile adds `channel-api`, which serves 24×7 inbound rails (NIP credits, card authorisations) and never blocks on COB locks because it enqueues credits into `pending_credit` for posting, and `report-worker`, bound to the read replica. Bank tenants run on their own cluster.
+
 **Why a monolith:**
 - The domain is tightly coupled transactionally. A repayment touches the loan, schedule, transaction, journal, audit and outbox in **one ACID transaction**.
 - The team is small, so microservices would add distributed-transaction risk with no benefit at Veend's current volume.
-- Module boundaries are enforced in code (lint rules on imports) so modules can be extracted later.
+- Module boundaries are enforced structurally (ADR-011): one Postgres schema and DB role per capability inside the tenant schema, a published `contract.ts` per capability, and a lint rule allowing imports only from contracts and lower layers. Capabilities can be extracted later; the ledger never is.
 
 ## 2. Context
 
@@ -46,6 +48,8 @@ flowchart LR
 Money rails (Giro, Remita, IPPIS, Paystack, …) stay integrated in **veend-tenant**, and investor funding and payouts stay in **Giro**: for these LENDER and TREASURY tenants, Fineract-Mod is the system of record and does not move money. **For BANK tenants** (licensed MFBs such as Pettysave), Fineract-Mod is a full core banking system that also moves money: NIBSS, bills, teller cash and cards ([ADR-010](adr/ADR-010-full-mfb-core-banking-scope.md)). Tenant type selects the enabled modules. See [integrations-payments](../05-modules/integrations-payments.md).
 
 ## 3. Module map and boundaries
+
+The modules below are grouped at build time into four layers and seven business capabilities over a shared account kernel; the mapping of every module to its capability is in [05-modules/README.md](../05-modules/README.md) and the rationale in the [architecture review](../10-architecture-review/modular-strategy.md).
 
 ```mermaid
 flowchart TB
@@ -126,6 +130,7 @@ flowchart TB
 3. `ledger` depends on nothing in lending. Lending modules call the ledger's `PostingService` with a **posting request** (a role-based set of lines), and the ledger resolves the GL accounts.
 4. Every write passes through `command bus`. Nothing writes to financial tables outside a command handler.
 5. `COMPAT` is an adapter only, with no business rules. It translates Fineract-shaped requests into native commands.
+6. Capabilities never import each other; they integrate through kernel contracts and events (ADR-011). Loans, CASA, commitment, term deposits and investor FDs are `ProductEngine` implementations on the kernel's `financial_account`, sharing one `InterestMath`, one holds model and one statement service.
 
 Code layout:
 
@@ -182,4 +187,4 @@ src/
 - [Security and tenancy](security-tenancy.md)
 - [Transaction processing, accounting, events, jobs](processing.md)
 - [Operations: logging, monitoring, deployment](operations.md)
-- ADRs: [001](adr/ADR-001-typescript-rebuild.md) · [002](adr/ADR-002-postgres-decimal-orm.md) · [003](adr/ADR-003-tenancy-model.md) · [004](adr/ADR-004-ledger-design.md) · [005](adr/ADR-005-command-pipeline.md) · [006](adr/ADR-006-outbox-events.md) · [007](adr/ADR-007-lendlot-compat-facade.md) · [008](adr/ADR-008-framework-hardening.md) · [009](adr/ADR-009-fineract-as-test-oracle.md) · [010](adr/ADR-010-full-mfb-core-banking-scope.md)
+- ADRs: [001](adr/ADR-001-typescript-rebuild.md) · [002](adr/ADR-002-postgres-decimal-orm.md) · [003](adr/ADR-003-tenancy-model.md) · [004](adr/ADR-004-ledger-design.md) · [005](adr/ADR-005-command-pipeline.md) · [006](adr/ADR-006-outbox-events.md) · [007](adr/ADR-007-lendlot-compat-facade.md) · [008](adr/ADR-008-framework-hardening.md) · [009](adr/ADR-009-fineract-as-test-oracle.md) · [010](adr/ADR-010-full-mfb-core-banking-scope.md) · [011](adr/ADR-011-layered-capabilities-account-kernel.md)

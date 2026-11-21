@@ -1,6 +1,7 @@
 # Module: Extensibility (typed attributes, replacing datatables)
 
 > Phase: P1 · Priority: P1 · Status: Spec draft
+> Capability: **Financial kernel (L2)** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `DatatablesApiResource`, `x_registered_table`, runtime DDL
 > veend-tenant touchpoints: datatable `userdata.email` ([V] `createBorrower`, `updateBorrower`) and datatable `loandata.{loanReason, channel, remitaMandateReference}` ([V] `createLoan`, `updateLoanDatatable`, 12 call sites)
 
@@ -29,9 +30,14 @@ This module lets tenants attach custom fields to clients, loans and products **w
 
 ## 4. Business rules
 
-- **BR-EXT-01.** Unknown attribute keys are rejected on the native API. On the compat API they are stored under `attributes._legacy` with a warning log, so that veend-tenant is not broken.
-- **BR-EXT-02.** Schema changes are additive within a version. Removing a field needs a migration that copies the data out.
-- **BR-EXT-03.** Attribute values are **never** used in financial calculations.
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-EXT-01 | Unknown attribute keys are rejected on the native API. On the compat API they are stored under `attributes._legacy` with a warning log, so that veend-tenant is not broken | Validator |
+| BR-EXT-02 | Schema changes are additive within a version. Removing a field needs a migration that copies the data out | Schema versioning |
+| BR-EXT-03 | Attribute values are **never** used in financial calculations | Code review rule, lint |
+| BR-EXT-04 | The attributes document is capped at 16 KB per entity; larger payloads are rejected with 413 | Validator |
+| BR-EXT-05 | Searchable attributes get their index through a migration, never at runtime | Migration runner |
+| BR-EXT-06 | `_legacy` keys are reported monthly and must be promoted to the schema or dropped before the compat facade is retired | Compat metrics |
 
 ## 5. Data model
 

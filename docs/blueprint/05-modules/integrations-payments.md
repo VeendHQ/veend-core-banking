@@ -1,6 +1,7 @@
 # Module: Integrations Boundary (payments, LendLot-compat facade, external services)
 
 > Phase: P5 (compat facade), P1 (payment types) · Priority: P0 for the compat facade · Status: Spec draft
+> Capability: **Payments (adapter catalogue) and Channels/adapters (L4) for the LendLot-compat facade** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: n/a (compatibility target is Fineract's own REST API)
 > veend-tenant touchpoints: all of `services/lendlot` (via compat); Remita, Giro, IPPIS, Paystack, Flutterwave, CoralPay, Cgate, OnePipe, Vida, LoanDisk, Stanbic integrations stay in veend-tenant ([V] D1.2 §2)
 

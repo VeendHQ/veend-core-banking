@@ -1,6 +1,7 @@
 # Module: Loan Transactions (repayment, allocation, reversal, adjustments)
 
 > Phase: P3 · Priority: P0 · Status: Spec draft
+> Capability: **Lending** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `LoanTransactionsApiResource:578-616`, `LoanAccountDomainServiceJpa.makeRepayment`, `LoanTransaction`, `LoanTransactionType` ([V] `:26-78`), `transactionprocessor/impl/*` (`FineractStyleLoanRepaymentScheduleTransactionProcessor` = `mifos-standard-strategy`), `m_loan_transaction_repayment_schedule_mapping`
 > veend-tenant touchpoints: `makeRepayment` (all repayment channels; `paymentTypeId:1`, date = today), `undoRepayment` (match by amount) ([V] D2.2 T1–T2, D2.3 F3–F4)
 

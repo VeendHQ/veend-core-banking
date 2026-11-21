@@ -1,6 +1,7 @@
 # Module: Payments, Transfers, Bills and NIBSS
 
 > Phase: **P6-C** · Priority: P0 for BANK tenants · Status: Spec draft
+> Capability: **Payments (owns the single payment lifecycle, dispute workflow and receipt register)** · Build depth: **minimum: lifecycle and register in full; rails via a sponsor or aggregator first [A]** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-47–F-54 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.6, §6 (inbound repayment flow, payment lifecycle)
 > Fineract reference: none for NIBSS/bills (Fineract has internal account transfers only, `AccountTransferDetails` [V])
 > **Boundary change:** for BANK tenants Fineract-Mod moves money (ADR-010 §3). LENDER and TREASURY tenants keep the earlier boundary ([integrations-payments](integrations-payments.md)).

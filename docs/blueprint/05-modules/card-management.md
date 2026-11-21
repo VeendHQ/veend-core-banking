@@ -1,6 +1,7 @@
 # Module: Card Management
 
 > Phase: **P7-K** · Priority: P2 · Status: Spec draft
+> Capability: **Payments (cards reuse the shared payment lifecycle and dispute workflow)** · Build depth: **minimum: processor-hosted issuance, auth-hold adapter, disputes on the shared workflow; no in-house PAN handling** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-57 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.7 "connect card profiles, card/cash disputes and card-related reports to the relevant customer accounts and payment transactions"
 > Fineract reference: none. Related existing code: Giro `Cardrequests`, `Cardprograms`, `Cardfiles`, `services/vervecard` ([V] `bill-payment-portal/controllers`, `services`)
 
@@ -36,7 +37,19 @@ Programmes · profiles · requests and issuance · authorisation holds · settle
 
 ## 4. Business rules & validations
 
-BR-CRD-01: PAN is tokenised by the processor, and only the token plus last 4 digits are stored. BR-CRD-02: an authorisation hold expires at T+N days if no clearing arrives [A scheme rules]. BR-CRD-03: dispute SLAs follow CBN consumer-protection timelines [A]. BR-CRD-04: a provisional credit is reversed if the dispute is lost.
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-CRD-01 | The PAN is tokenised by the processor. Fineract-Mod stores only the token, last 4 digits and expiry. No PAN, PIN or CVV ever appears in the database, logs, events or exports (PCI-DSS scope minimisation) | Schema, log redaction test |
+| BR-CRD-02 | An authorisation places a hold through the CASA holds model (FR-SAV-06) against **available** balance. If available balance is below the amount plus fees, the authorisation is declined with the scheme decline code; no partial holds | `ProcessorAdapter` |
+| BR-CRD-03 | A hold with no clearing expires at T+N days [A scheme rules] and is released automatically at COB. A late clearing after expiry posts against the account and raises a reconciliation exception; it never re-creates the hold | COB step |
+| BR-CRD-04 | Clearing matches an authorisation on `(rrn, stan)`. Duplicate settlement lines are rejected by the unique key. A clearing without an authorisation (offline) is posted, flagged `FORCE_POST`, and logged as an exception | Settlement poster |
+| BR-CRD-05 | Daily ATM, POS and web limits are enforced at authorisation. Card limits may not exceed product limits. Raising a card limit needs a checker | Authorisation, command |
+| BR-CRD-06 | Status machine: `REQUESTED → APPROVED → ISSUED → ACTIVE`, `ACTIVE ↔ BLOCKED`, and `ACTIVE/BLOCKED → HOT_LISTED | EXPIRED | CLOSED`. Hot-listing is irreversible. Only `ACTIVE` cards authorise | Kernel status-machine infrastructure |
+| BR-CRD-07 | A card is linked to one `ACTIVE` CASA account of the same client; one primary card per account per product [A]. Closing or freezing the account blocks the card | Command validation |
+| BR-CRD-08 | Disputes run on the **shared** dispute workflow (payments FR-PAY-12): one case table, one SLA clock per CBN consumer-protection timelines [A]. A provisional credit is optional, needs a checker, and is reversed automatically if the dispute is lost | Dispute workflow |
+| BR-CRD-09 | The daily settlement file for date D must reconcile to the clearings posted for D. Any variance is an exception (reconciliation module); it is never plugged in the GL | Reconciliation control |
+| BR-CRD-10 | A replacement card inherits the account, limits and channels; the old token is hot-listed in the same command | Command |
+| BR-CRD-11 | Card fees follow the product fee table and post through the charges module; a failed fee debit (insufficient funds) is queued, not forced | Charges, COB |
 
 ## 5. Data model
 

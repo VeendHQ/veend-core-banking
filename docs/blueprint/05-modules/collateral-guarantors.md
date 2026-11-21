@@ -1,6 +1,7 @@
 # Module: Collateral and Guarantors (incl. mortgage support)
 
 > Phase: **P7-R** (credit-risk track) · Priority: P1 · Status: Spec draft
+> Capability: **Lending** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-22, F-27, F-62 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.2 "collateral requirements", §8 "collateral"; PAR columns Collateral, Collateral Value, Guarantor 1/2 (name, phone, address, % and value of exposure) [V structure]
 > Fineract reference: `ClientCollateralManagement`, `LoanCollateralManagement` ([V] `fineract-loan/.../collateralmanagement`), `Guarantor` ([V] `fineract-provider/.../loanaccount/guarantor/domain/Guarantor.java`)
 
@@ -28,7 +29,19 @@ Types · register · valuations · pledges · coverage · holds · guarantors ·
 
 ## 4. Business rules & validations
 
-BR-COL-01: a loan approval fails if product coverage, LTV or guarantor rules are unmet (maker-checker override with reason). BR-COL-02: collateral pledged across loans may not exceed its value. BR-COL-03: guarantor exposure % across guarantors ≤ 100%. BR-COL-04: release only on a closed loan or with approval.
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-COL-01 | Loan approval fails if coverage < product minimum, LTV > product maximum, or guarantor count < required. An override needs `OVERRIDE_COLLATERALPOLICY` with a checker and a reason, and is reported | `CollateralPolicyGuard` on `ApproveLoan` |
+| BR-COL-02 | Σ `pledged_value` of one collateral item across loans ≤ value × (1 − haircut) at the latest valuation | Command validation |
+| BR-COL-03 | Σ guarantor `guaranteed_pct` per loan ≤ 100%; `guaranteed_amount` ≤ the loan's exposure at pledge time | Command validation |
+| BR-COL-04 | A valuation older than the type's `revalue_months` is stale: it counts as zero in coverage and blocks approval until revalued [A policy] | Coverage calculator, COB alert |
+| BR-COL-05 | Financial collateral (`FD_LIEN`, `CASA_LIEN`) places a kernel hold equal to the pledged value. The hold cannot be released and the FD cannot be prematurely closed while the loan is open | Deposits engines (holds) |
+| BR-COL-06 | Release of collateral or a guarantor is allowed only on a `CLOSED` or written-off loan, or with `RELEASE_COLLATERAL` plus a checker. Release completes a documentation checklist | Command |
+| BR-COL-07 | A guarantor who is a client with a loan in arrears triggers a warning; one with a loan classified Lost is blocked [A] | Command validation |
+| BR-COL-08 | Physical collateral without valid insurance counts as zero in coverage for `REAL_ESTATE` and `VEHICLE` [A policy]; expiry alerts fire 30 days ahead | Coverage calculator, COB alert |
+| BR-COL-09 | Collateral values never post to the GL. Pledges are memo items (MMFBR 996 where applicable). Realisation proceeds post only as a recovery or repayment through loan-transactions | Posting rules |
+| BR-COL-10 | Mortgage: LTV uses the lower of valuation and purchase price [A]; title perfection must be recorded before disbursement | Disbursement guard |
+| BR-COL-11 | Guarantor phone and address are encrypted at rest; every read of them is written to the PII access log | Schema, PII audit |
 
 ## 5. Data model
 

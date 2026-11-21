@@ -1,6 +1,7 @@
 # Module: Charges (fees and penalties)
 
 > Phase: P2 (definitions, schedule-time fees), P4 (overdue penalties) · Priority: P0 · Status: Spec draft
+> Capability: **Lending (loan charges); deposit charges are configured through the Deposits engines** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `fineract-charge` (`Charge`, `ChargeTimeType`, `ChargeCalculationType`), `m_charge`, `m_loan_charge`, `m_loan_installment_charge`, COB `ApplyChargeToOverdueLoans`
 > veend-tenant touchpoints: `createCharge` / `updateCharge` / `deleteCharge` (`Lendlotcharges` controller), product charges, `deleteLoanCharge` (dead). Defaults are `chargeTimeType: 8`, `chargeCalculationType: 2`, `chargeAppliesTo: 1`, `chargePaymentMode: 0` ([V] `lendlot/index.js:1098-1114`)
 

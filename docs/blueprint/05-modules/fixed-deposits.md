@@ -1,6 +1,7 @@
 # Module: Fixed Deposits (investor term deposits)
 
 > Phase: **P5-D** (MVP; parallel to P5) · Priority: P0 · Status: Spec draft
+> Capability: **Deposits (`InvestorFdEngine` and `TermDepositEngine` on the account kernel)** · Build depth: **full (investor FD); minimum (retail TD)** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `fineract-savings` (`FixedDepositProduct`, `DepositProductTermAndPreClosure`, `DepositAccountInterestRateChart(+Slabs)`, `SavingsAccountStatusType` incl. `MATURED(800)`, `PRE_MATURE_CLOSURE(700)` [V]), `AccountingConstants.AccrualAccountsForSavings` (SAVINGS_REFERENCE, SAVINGS_CONTROL, INTEREST_ON_SAVINGS, INCOME_FROM_PENALTIES, TRANSFERS_SUSPENSE, INTEREST_PAYABLE …; [V] `:311-326`)
 > Current owner: `bill-payment-portal` (Giro). Touchpoints: `createSubscriptionLoan`, `createFixedSavings`, `processLoanForOnlending`, `processDraftOnlendingFunds`, `checkLoanAccount`, `postInterest`, `misc.aggregatePrimeOnlendData`, the `Primelogs` model ([V] [D1.4](../01-assessment/bill-payment-portal.md), [D2.7](../02-current-state/fixed-deposits-current-state.md))
 

@@ -1,6 +1,7 @@
 # Module: Teller, Vault, Cash and Branch Operations
 
 > Phase: **P6-B** · Priority: P0 for BANK tenants with cash operations · Status: Spec draft
+> Capability: **Cash & branch** · Build depth: **minimum: the rule set that passes the UAT pack** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-11, F-59, F-60 ([register](../03-gap-analysis/recovery-team-feature-register.md)); call-over report (vault ↔ teller movements, entry codes C102/D102) [V]; TB lines "Vault", "Teller Overages" [V]; guide §3.7 branch access and branch-to-HO reconciliation; §10 "Branch vs head-office GL"
 > Fineract reference: `fineract-branch` teller and cashier (`Teller`, `Cashier` [V] `fineract-branch/.../organisation/teller/domain/`)
 

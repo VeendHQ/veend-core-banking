@@ -1,6 +1,7 @@
 # Module: Loan Lifecycle (origination → closure)
 
 > Phase: P3 · Priority: P0 · Status: Spec draft
+> Capability: **Lending (`LoanEngine` on the account kernel)** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `Loan`, `LoanStatus` ([V] `fineract-core/.../LoanStatus.java:28-39`), `LoansApiResource:688-698, 1357-1383`, `LoanWritePlatformServiceJpaRepositoryImpl.disburseLoan`, `LoanApplicationWritePlatformService`, `m_loan_topup`
 > veend-tenant touchpoints: `createLoan` (15 call sites), `approveLoan` (25), `disburseLoan` (24), `undoApproval` (4), `rejectLoan` (4), `getLoan` (30), `getLoanSchedule` (12) ([V] D2.2)
 

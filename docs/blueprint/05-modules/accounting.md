@@ -1,6 +1,7 @@
 # Module: Accounting (chart of accounts, journal entries, product mapping, closures)
 
 > Phase: P3 · Priority: P0 · Status: Spec draft
+> Capability: **Financial kernel (L2): `PostingService`, chart of accounts, closures. Manual journals are served through the Finance ops posting desk** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `fineract-accounting` (`JournalEntry`, `ProductToGLAccountMapping`, `GLClosure`, `AccountingProcessorHelper`), `GLAccount` / `GLAccountType` ([V] `:25-29`), `AccountingRuleType` ([V] `:30-33`), `AccrualBasedAccountingProcessorForLoan`, `CashBasedAccountingProcessorForLoan`, `AccountingConstants` (roles, [V] `:37-166`)
 > veend-tenant touchpoints: indirect. Hard-coded GL ids in `createLoanProduct` ([V] `lendlot/index.js:870-881`). No GL reads today.
 

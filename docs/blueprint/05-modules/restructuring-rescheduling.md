@@ -1,6 +1,7 @@
 # Module: Loan Restructuring, Rescheduling and Refinancing
 
 > Phase: **P7-R** (promoted from future; ADR-010) · Priority: P1 · Status: Spec draft
+> Capability: **Lending** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-28 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.2, §3.3, §12 ("restructuring, rescheduling, early settlement and write-offs … preserving history"); PAR columns Is Restructured, Is Refinanced, Restructured/Refinanced Tenure and Maturation Date [V structure; 5 restructured loans, ₦1.68m]
 > Fineract reference: `LoanRescheduleRequest` ([V] `fineract-loan/.../rescheduleloan/domain/`), `m_loan_term_variations`, `reAge`/`reAmortize` transaction types 29/30 ([V] `LoanTransactionType.java:67-68`), status `CLOSED_RESCHEDULE_OUTSTANDING_AMOUNT(602)`
 > veend-tenant touchpoints: mandate "restructuring" only (`Loans.restructuredRemitaMandateReferences`; [V])
@@ -34,7 +35,20 @@ Requests · preview · approval · schedule versioning · re-age · re-amortise 
 
 ## 4. Business rules & validations
 
-BR-RS-01: only ACTIVE loans; not inside a closed period; no pending backdated transactions. BR-RS-02: a restructure cannot reduce principal (that is a waiver or write-off). BR-RS-03: the cure period blocks automatic upgrade of the classification. BR-RS-04: total interest changes are posted as ACCRUAL/ACCRUAL_ADJUSTMENT (upfront rule) or flow through periodic accrual.
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-RS-01 | Only `ACTIVE` loans; not inside a closed accounting period; no pending backdated transactions on the loan | Command validation |
+| BR-RS-02 | A restructure never reduces principal; that is a waiver or a write-off through their own commands | Command validation |
+| BR-RS-03 | The cure period blocks automatic upgrade of the classification until N consecutive on-time installments [A CBN/finance policy] | Credit-risk classification hook |
+| BR-RS-04 | Interest changes are posted as `ACCRUAL` / `ACCRUAL_ADJUSTMENT` under the upfront rule, or flow through periodic accrual | Posting rules |
+| BR-RS-05 | Maker-checker is mandatory; the approver is not the requester; restructures above the policy threshold attach committee evidence [A] | Command pipeline |
+| BR-RS-06 | Applying a request creates schedule version n+1 and retains version n; transactions dated before the effective date are unchanged | `RescheduleService` |
+| BR-RS-07 | `restructure_count` increments and the restructured flag is never cleared; the original maturity is kept for reporting | Schema |
+| BR-RS-08 | Maximum restructures per loan is configured per product [A CBN guidance]; exceeding it needs a checker override | Command validation |
+| BR-RS-09 | Refinance: the new loan's proceeds settle the old loan through an internal clearing account in the same command (net zero cash). The old loan closes as 600 when fully settled or 602 when an outstanding amount is carried into the new loan | `RefinanceService` |
+| BR-RS-10 | Re-age moves arrears to the end without changing amounts; re-amortise spreads outstanding over the remaining installments; neither changes DPD history [A] | Transaction types 29/30 |
+| BR-RS-11 | Events `loan.rescheduled` and `loan.refinanced` are emitted; mandate recreation is a consumer concern, never done here | Outbox |
+| BR-RS-12 | Restructured and refinanced loans are reported separately on PAR and on MMFBR 761/771 | Insight snapshot flags |
 
 ## 5. Data model
 

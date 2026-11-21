@@ -1,6 +1,7 @@
 # Module: Platform Core
 
 > Phase: P0 (foundations) and P1 (maker-checker UI hooks) · Priority: P0 · Status: Spec draft
+> Capability: **Platform (L1)** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `fineract-core` (commands, tenants, business date, useradministration), `fineract-security`, `fineract-command*`
 > veend-tenant touchpoints: none directly. veend-tenant authenticates as a service client.
 

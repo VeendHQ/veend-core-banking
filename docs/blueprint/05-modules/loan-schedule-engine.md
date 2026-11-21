@@ -1,6 +1,7 @@
 # Module: Loan Schedule Engine
 
 > Phase: P2 · Priority: **P0, highest financial risk** · Status: Spec draft
+> Capability: **Financial kernel (L2): the schedule component of `LoanEngine` on the account kernel; uses the single `InterestMath`** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `LoanApplicationTerms`, `AbstractCumulativeLoanScheduleGenerator`, `CumulativeFlatInterestLoanScheduleGenerator`, `CumulativeDecliningBalanceInterestLoanScheduleGenerator`, `PaymentPeriodsInOneYearCalculator`, `ProgressiveEMICalculator` (future), `LoansApiResource:576-585` (`calculateLoanSchedule`)
 > veend-tenant touchpoints: `calculateLoan` (eligibility repayment figure, USSD quotes), and every booked loan's figures copied from the schedule ([V] D2.2 L2, §4)
 

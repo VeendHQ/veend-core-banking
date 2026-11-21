@@ -1,6 +1,7 @@
 # Module: Shareholder Management
 
 > Phase: **P7-E** · Priority: P2 · Status: Spec draft
+> Capability: **Finance ops** · Build depth: **minimum: GL-integrated register, allotments, dividends and journals; not a registrar** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-56 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.7 "record shareholding, share issuance and dividends, with appropriate approval and accounting entries"; Pettysave BS: Ordinary Shares ₦200m, Deposit for Shares ₦92m [V]; TB: Share Capital, Preference Shares, Share Premium, Deposit for Share, Statutory and Regulatory Risk Reserves, coupon payment expense [V]
 > Fineract reference: `ShareProduct`, `ShareAccount` ([V] `fineract-provider/.../portfolio/shareproducts`, `shareaccounts`)
 
@@ -27,7 +28,19 @@ Classes · register · deposit for shares · allotment · transfers · dividends
 
 ## 4. Business rules & validations
 
-BR-SHR-01: Σ issued units ≤ authorised. BR-SHR-02: allotment consumes the deposit for shares exactly (any excess is refunded). BR-SHR-03: dividends require board-approval evidence (attachment) plus maker-checker. BR-SHR-04: ownership above CBN thresholds flags for regulatory approval [A].
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-SHR-01 | Σ issued units per class ≤ authorised units | Command validation |
+| BR-SHR-02 | An allotment consumes the deposit for shares exactly; any excess is refunded through the payment lifecycle, never left on the liability | Allotment command |
+| BR-SHR-03 | Dividend declaration needs board-approval evidence (attachment) plus maker-checker | Command pipeline |
+| BR-SHR-04 | Holdings above CBN ownership thresholds are flagged for regulatory approval before the transaction completes [A] | Command validation |
+| BR-SHR-05 | The register ties to the GL: Σ units × nominal per class = the share-capital GL, and premium = the share-premium GL, checked at month-end COB | COB invariant |
+| BR-SHR-06 | A transfer cannot exceed the transferor's holding; the transferee's KYC must be complete; stamp duty is applied per policy [A] | Transfer command |
+| BR-SHR-07 | Dividends are computed on record-date holdings; WHT (10% [A]) is withheld to a payable; entitlements unclaimed after the statutory period [A] move to an unclaimed-dividends liability | `DividendCalculator` |
+| BR-SHR-08 | Preference coupons accrue monthly at the class rate; cumulative arrears are tracked per holder | COB step |
+| BR-SHR-09 | Reserve transfers are made only from a closed financial year's profit. Statutory reserve follows the CBN MFB percentage [A]; the regulatory risk reserve = max(0, prudential provision − IFRS impairment) using Credit-risk outputs | `ReserveTransferService` |
+| BR-SHR-10 | A deposit for shares can be refunded only before allotment | Command validation |
+| BR-SHR-11 | Every register change is a command with maker-checker and a journal reference | Command pipeline |
 
 ## 5. Data model
 

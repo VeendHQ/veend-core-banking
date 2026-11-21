@@ -1,6 +1,7 @@
 # Module: Reconciliation and Exception Management
 
 > Phase: P5 · Priority: P1 (P0 for go-live controls) · Status: Spec draft
+> Capability: **Insight** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Origin: recovery-team guide §6, §10 ([input review RT-09](../09-input-reviews/recovery-team-2026-10.md#4-requirements-adopted-into-the-blueprint)); clearing-account design ([processing §3](../04-target-architecture/processing.md#3-accounting-engine)); defects DF-12, FD-09
 > Fineract reference: none (Fineract has no reconciliation module)
 

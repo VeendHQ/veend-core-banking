@@ -1,6 +1,7 @@
 # Module: Loan Products
 
 > Phase: P2 · Priority: P0 (parity) · Status: Spec draft
+> Capability: **Lending** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `LoanProduct`, `m_product_loan` (+ `_charge`, `_configurable_attributes`, `_variations_borrower_cycle`, `_recalculation_details`), `acc_product_mapping`, `LoanProductsApiResource`
 > veend-tenant touchpoints: `createLoanProduct`, `updateLoanProduct`, `getLoanProducts`, `getLoanProductTemplate`, `GET /loans/template` ([V] D2.2 P1–P3, L1). Local `Loanproducts.externalId`.
 

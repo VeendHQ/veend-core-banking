@@ -1,6 +1,7 @@
 # Module: Savings, Current and Commitment-Savings Accounts (incl. overdrafts)
 
 > Phase: **P6-A** (banking track) · Priority: P0 for BANK tenants · Status: Spec draft
+> Capability: **Deposits (`CasaEngine` and `CommitmentEngine` on the account kernel)** · Build depth: **minimum: the rule set that passes CBN/NDIC and the UAT pack; tiered slabs, multi-currency and escheat automation deferred** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: recovery-team features F-17, F-18, F-19, F-33, F-58 ([register](../03-gap-analysis/recovery-team-feature-register.md)); ADR-010
 > Fineract reference: `fineract-savings` (`SavingsAccount` 3,801 lines, `SavingsProduct`; overdraft `allowOverdraft`/`overdraftLimit`, `minRequiredBalance`, `lockinPeriodFrequency`, `withHoldTax`; [V]), `RecurringDepositAccount` ([V] `fineract-provider/.../savings/domain/`), `SavingsAccountStatusType` (100–800), accounting roles `AccrualAccountsForSavings` ([V] `AccountingConstants.java:311-326`)
 > Current systems: BankOne at Pettysave MFB (BS: Demand ₦38.2m, Voluntary Savings ₦93.3m, Special ₦6.1m, Term ₦85.2m; CBN 201: 2,186 deposit accounts); unnamed-entity TB (Regular Savings, Eazy Savings, Regular Target Savings, Interest-free Savings); Giro wallet mirror ([D1.4 §2](../01-assessment/bill-payment-portal.md#2-what-giro-uses-fineract-for))

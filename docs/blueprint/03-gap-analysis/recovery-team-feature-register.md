@@ -2,6 +2,8 @@
 
 Every feature named in the recovery-team documents (`VeendHQ_Core_Banking_Application_Blueprint` DOCX/PPTX, plus the fields and report types in the Pettysave BankOne exports) mapped to the Fineract-Mod module that delivers it and its roadmap phase. **This register is the acceptance checklist for "all features stated in the recovery team's documents."**
 
+The **Module** column maps 1:1 onto the ADR-011 capabilities through each spec's `Capability` header; the spec's `Build depth` header says whether the feature is built to full depth or to the minimum rule set (decided 2026-11-21). Either way the feature has an acceptance test.
+
 Source refs: §n = guide section; PAR = Portfolio-at-Risk report columns; CBN = MMFBR returns; CO = call-over report; TB/BS/PL = financial reports.
 
 | # | Feature (as named by the recovery team) | Source | Module | Phase |

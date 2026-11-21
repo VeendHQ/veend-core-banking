@@ -1,6 +1,7 @@
 # Module: Regulatory and Credit-Bureau Reporting
 
 > Phase: **P7-G** (core CBN returns already in P5 via reporting) · Priority: P0 for BANK tenants · Status: Spec draft
+> Capability: **Insight (reads the Insight snapshot and the Credit-risk classification; no local recomputation)** · Build depth: **minimum: the return set, validations and bureau files required by CBN/NDIC and the bureaus** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-44, F-45 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.5 "CBN Reports", "Credit Bureau Reports", §12 ("How are CBN and credit-bureau reporting definitions validated?"); Pettysave CBN workbook: MMFBR 300, 1000, 001, 141, 201, 202, 221, 311, 312, 321, 322, 451, 501, 641, 642, 651, 711, 746, 761, 762, 763, 764, 771, 811, 933, 951, 980, 996, AML/KYC [V sheet list]
 > Fineract reference: `CreditBureau*` ([V] `fineract-provider/.../infrastructure/creditbureau/domain/CreditBureau.java`), stretchy reports
 
@@ -32,7 +33,20 @@ Return catalogue (all MMFBR schedules + AML/KYC) · mapping management · genera
 
 ## 4. Business rules & validations
 
-BR-REG-01: returns are generated only from a **closed** month (GL closure posted). BR-REG-02: amounts in N'000 with documented rounding (half-up to the nearest thousand), plus a rounding-difference line reconciled. BR-REG-03: the classification basis and provisioning rates are printed on 761/771. BR-REG-04: bureau files exclude customers without valid consent where the law requires it [A].
+| ID | Rule | Enforced at |
+|---|---|---|
+| BR-REG-01 | Returns are generated only from a **closed** month (GL closure posted) and from the Insight month-end snapshot | Run command |
+| BR-REG-02 | Amounts are in N'000, rounded half-up to the nearest thousand, with a rounding-difference line reconciled per return | `ReturnGenerator` |
+| BR-REG-03 | The classification basis and provisioning rates are printed on 761 and 771 | Layout |
+| BR-REG-04 | Bureau files exclude customers without valid consent where the law requires it [A] | `BureauFileBuilder` |
+| BR-REG-05 | Validation rules FR-REG-03 (a)–(f) must pass before export. An override needs a compliance checker and a reason, and is stored on the run | `ReturnValidator` |
+| BR-REG-06 | Mapping changes are versioned. A run binds to the mapping version in force on its reporting date; a change is effective from the next reporting date unless a rerun is approved | Mapping tables |
+| BR-REG-07 | Every return line is traceable: the run stores the set of source rows (hash and count) per line for drill-down | Run storage |
+| BR-REG-08 | An approved run's file hash is immutable. A correction is a new run that references the original and carries a diff | Run command |
+| BR-REG-09 | Classification figures come only from the Credit-risk classification snapshot; this capability never recomputes DPD, buckets or provisions | Dependency rule (ADR-011) |
+| BR-REG-10 | Bureau files include every facility active, or closed, in the period, cut at month-end COB. Bureau rejections must be resolved before the next submission | Bureau submission |
+| BR-REG-11 | CTR threshold is configuration (₦5m individual, ₦10m corporate [A]); STR handling is restricted to compliance roles and excluded from general views | CTR detector, IAM |
+| BR-REG-12 | Non-CBA inputs (placements, borrowings, staff counts) are entered through manual-input screens with maker-checker and an evidence attachment | Manual-input command |
 
 ## 5. Data model
 

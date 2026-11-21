@@ -1,6 +1,7 @@
 # Module: Posting Management (manual, batch, transfers, approvals, reversals)
 
 > Phase: **P6-B** · Priority: P0 for BANK tenants · Status: Spec draft
+> Capability: **Finance ops (the single posting desk: manual journals, batches, cash legs, approvals, reversals)** · Build depth: **minimum: the rule set that passes the UAT pack** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Scope origin: F-09, F-10, F-12–F-15 ([register](../03-gap-analysis/recovery-team-feature-register.md)); guide §3.1 "Posting Management includes account posting, batch uploads, cash posting, funds transfers, loan repayment posting, posting approvals and reversals"
 > Fineract reference: `JournalEntriesApiResource` (manual JEs), `AccountTransfers*` ([V] `AccountTransferDetails`), batch API
 

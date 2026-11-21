@@ -28,23 +28,23 @@ From roadmap P-D. This must be completed before the ETL design is final.
 
 ## 3. Existing integration points and their replacements
 
-| # | Current integration point ([V] D2) | Phase M0 (compat, no veend change) | Target replacement (native) | veend-tenant change |
+| # | Current integration point ([V] D2) | Phase M0 (same Fineract API, no veend change; ADR-012) | Target improvement (same API, better use of it) | veend-tenant change |
 |---|---|---|---|---|
-| 1 | `new Lendlot(user, pass, baseUrl, tenantId, ref)` × 85 | Same; `lendlotBaseUrl` points at Fineract-Mod compat | `CbaClient` interface (`services/cba/index.js`) with LendLot and FineractMod implementations | M1 |
-| 2 | `createBorrower` (search + create) | Compat C1/C2 with server-side dedupe | `cba.clients.ensure({externalId, mobileNo, …})` | M1 |
-| 3 | `calculateLoan` | Compat L2 | `cba.schedules.calculate()` | M1 |
-| 4 | `createLoan` → `approveLoan` → `getLoan` (11+ copies) | Compat L3/L4/L8 | `cba.loans.book({…, approve:true})`, one atomic call, `externalId = Loans._id` | M2 |
-| 5 | `disburseLoan` after rail confirmation | Compat L5 | `cba.loans.disburse(id, {date: railValueDate, paymentType, externalRef: railRef})` | M2 |
-| 6 | `undoApproval` + `rejectLoan` (errors swallowed) | Compat L6/L7 | `cba.loans.reject(id)`; errors surfaced | M2 |
-| 7 | `makeRepayment` (date today, `paymentTypeId:1`) | Compat T1 + derived idempotency | `cba.loans.repay(id, {amount, valueDate, paymentType, externalRef})` | **M2 (fixes DF-01/02/12)** |
-| 8 | `undoRepayment` (matched by amount) | Compat T2 | `cba.transactions.reverseByRef({paymentType, externalRef})` | M2 (fixes DF-05) |
-| 9 | `updateLoanDatatable` (`remitaMandateReference`) | Compat datatable | `cba.loans.patchAttributes()` | M1 |
-| 10 | Product and charge CRUD | Compat P1–P6 | `cba.products.*`, `cba.charges.*` with explicit GL mapping templates | M1 |
-| 11 | Reports `ActiveLoansSummary`, `Aging Detail` (positional) | Compat R1–R3 | `cba.reports.run('portfolio.summary' \| 'portfolio.aging')` (named columns) | M4 |
-| 12 | Local write-off (`isWriteOff`) | — | `cba.loans.writeOff(id, {date, reason})`; local flag set from the event | **M3 (fixes DF-04)** |
+| 1 | `new Lendlot(user, pass, baseUrl, tenantId, ref)` × 85 | Same; `lendlotBaseUrl` points at Fineract-Mod | `CbaClient` interface (`services/cba/index.js`) over the same Fineract API, optionally via `@veend/cba-client` | M1 |
+| 2 | `createBorrower` (search + create) | C1/C2 with server-side dedupe | `POST /clients` with `externalId`; `GET /clients?externalId=` instead of `/search` | M1 |
+| 3 | `calculateLoan` | L2 | Unchanged (`POST /loans?command=calculateLoanSchedule`) | — |
+| 4 | `createLoan` → `approveLoan` → `getLoan` (11+ copies) | L3/L4/L8 | One `POST /batches?enclosingTransaction=true` (create → approve, chained by `$.loanId`), `externalId = Loans._id` | M2 |
+| 5 | `disburseLoan` after rail confirmation | L5 | Same endpoint with the real `actualDisbursementDate`, `paymentTypeId` and `externalId = railRef` | M2 |
+| 6 | `undoApproval` + `rejectLoan` (errors swallowed) | L6/L7 | Same endpoints; errors surfaced | M2 |
+| 7 | `makeRepayment` (date today, `paymentTypeId:1`) | T1 + derived idempotency | Same endpoint with the real `transactionDate`, the right `paymentTypeId`, `externalId = provider ref` and an `Idempotency-Key` | **M2 (fixes DF-01/02/12)** |
+| 8 | `undoRepayment` (matched by amount) | T2 | Look up by `GET /loans/{id}/transactions/external-id/{externalId}` [A version], then adjust by id | M2 (fixes DF-05) |
+| 9 | `updateLoanDatatable` (`remitaMandateReference`) | `/datatables/loandata/{id}` as-is | Unchanged | — |
+| 10 | Product and charge CRUD | P1–P6 as-is | Unchanged; GL mapping fields are the Fineract product fields | — |
+| 11 | Reports `ActiveLoansSummary`, `Aging Detail` (positional) | R1–R3 as-is | Unchanged; optionally `genericResultSet=false` for named columns | M4 (optional) |
+| 12 | Local write-off (`isWriteOff`) | — | `POST /loans/{id}/transactions?command=writeoff`; local flag set from the event | **M3 (fixes DF-04)** |
 | 13 | Closure detection by polling (`getLoan`, Remita/IPPIS jobs) and local float math (`payoff`) | Unchanged | Webhooks `loan.closed`, `loan.repayment_posted`; local mirror updated from events | M4 |
-| 14 | Arrears via the Aging report into `Cbaloanarrears` | Compat R3 | Events `loan.overdue`, `loan.delinquency_changed`; `cba.loans.delinquency()` | M4 |
-| 15 | On-lending cross-tenant booking | Compat on the funding tenant (unchanged) | Inter-tenant funding (P9) | M5+ |
+| 14 | Arrears via the Aging report into `Cbaloanarrears` | R3 as-is | Events `loan.overdue`, `loan.delinquency_changed`; `GET /loans/{id}?associations=delinquency` [A version] | M4 |
+| 15 | On-lending cross-tenant booking | Unchanged on the funding tenant | Inter-tenant funding (P9) | P9 |
 
 ### veend-tenant change packages (to be scheduled with the veend-tenant team; **not part of this phase**)
 
@@ -54,11 +54,11 @@ From roadmap P-D. This must be completed before the ETL design is final.
 | **M2: references and value dates** | Pass `externalId` on create, `externalId`/`externalRef` and the real value date on repayments and disbursements; replace the `Date.now()` references in `payoff` with provider references; fix the payoff payload mismatch (DS-06); composite booking | Medium | Partly: LendLot supports `transactionDate` and `externalId` |
 | **M3: credit events to the CBA** | Write-off and recovery via the CBA; insurance claims as recoveries; Vida repayments posted (DF-09) | Medium (finance policy) | Yes, on LendLot too |
 | **M4: event-driven mirror** | Webhook endpoint; replace polling jobs; read balances from the CBA instead of float-updating them | Medium | No |
-| **M5: native API** | Switch `CbaClient` to native `/v1`; retire compat usage | Low | No |
+| ~~M5: native API~~ | Removed by [ADR-012](04-target-architecture/adr/ADR-012-fineract-api-as-is.md): the Fineract API is permanent, so there is nothing to migrate to | — | — |
 
 ## 4. API compatibility considerations
 
-| Topic | Compat behaviour | Difference from LendLot (documented, intentional) |
+| Topic | Fineract-Mod behaviour | Difference from LendLot (documented, intentional) |
 |---|---|---|
 | Duplicate repayment within 24 h with identical (loan, amount, date, note, paymentType) and no `externalId` | Returns the original transaction | LendLot would post twice. **Intentional (DF-02).** [A] Product to confirm no legitimate identical same-day payments exist without distinct notes |
 | `editDisbursements` with a malformed body | 400 | LendLot accepted it and ignored it (DF-08) |
@@ -101,7 +101,7 @@ flowchart LR
 | `m_appuser`, `m_role`, `m_permission` | `app_user` (forced password reset or IdP), `role`, `role_permission` | Permission codes are the same vocabulary |
 | `m_business_date` | `business_date` | |
 
-`legacy_fineract_id` on every migrated entity keeps the compat facade answering with the **same ids** that veend-tenant stores (`Users.clientId`, `Loans.loanId`, `Loanproducts.externalId`, `Lendlotcharges.lendlotChargeId`, `VidaBnplLoans.cbaLoanId`). [R] Simplest option: **reuse Fineract ids as primary keys** for migrated rows and start the sequences above the max id. Then no id translation is needed anywhere.
+`legacy_fineract_id` on every migrated entity keeps the API answering with the **same ids** that veend-tenant stores (`Users.clientId`, `Loans.loanId`, `Loanproducts.externalId`, `Lendlotcharges.lendlotChargeId`, `VidaBnplLoans.cbaLoanId`). [R] Simplest option: **reuse Fineract ids as primary keys** for migrated rows and start the sequences above the max id. Then no id translation is needed anywhere.
 
 ### 5.3 Historical-record preservation rules
 
@@ -144,7 +144,7 @@ Every diff is logged to `migration_exception(tenant, level, entity, id, expected
 ```mermaid
 sequenceDiagram
     participant VT as veend-tenant
-    participant PX as Compat facade (shadow proxy mode)
+    participant PX as Fineract-Mod API (shadow proxy mode)
     participant LL as LendLot (primary)
     participant FM as Fineract-Mod (shadow)
     VT->>PX: POST /loans/{id}/transactions?command=repayment
@@ -156,7 +156,7 @@ sequenceDiagram
     PX->>PX: compare loan summary after txn, record in shadow_diff table
 ```
 
-- **Shadow mode.** The facade can run as a **proxy**: LendLot stays primary, and Fineract-Mod receives the same writes asynchronously with deterministic keys. The `shadow_diff` table records any divergence. Reads always come from the primary.
+- **Shadow mode.** The Fineract-Mod API layer can run as a **proxy**: LendLot stays primary, and Fineract-Mod receives the same writes asynchronously with deterministic keys. The `shadow_diff` table records any divergence. Reads always come from the primary.
 - **Cut-over flips primary and shadow per tenant.** After the flip, LendLot keeps receiving shadow writes during the rollback window, so a rollback is possible without data loss.
 - **Ordering.** The shadow replay preserves per-loan order (Bull group by loan id).
 - **Failure in the shadow** never affects the primary response. It alerts, and a backfill is replayed from `APICalls`.
@@ -170,7 +170,7 @@ sequenceDiagram
 | C-0 T-60m | Pause veend-tenant clock jobs for the tenant (`requeryDisbursement`, `pushRepayments`, repayment sweeps); drain kue queues for that tenant | Ops | 15 min |
 | T-45m | Final reconciliation run (delta since last) | Eng | 20 min |
 | T-25m | Go/no-go #2 | PO, finance | 5 min |
-| T-20m | Flip the facade to Fineract-Mod primary for the tenant (proxy config); LendLot becomes shadow | Eng | 1 min |
+| T-20m | Flip the proxy to Fineract-Mod primary for the tenant; LendLot becomes shadow | Eng | 1 min |
 | T-15m | Smoke tests: book a ₦1 test loan in the sandbox twin; read 20 random loans and compare; run the compat reports | QA | 15 min |
 | T-0 | Resume the veend-tenant clock jobs | Ops | — |
 | T+1d … T+30d | Hypercare: daily reconciliation (Fineract-Mod vs LendLot shadow); webhook DLQ = 0; COB green | Eng | 30 d |
@@ -192,7 +192,7 @@ Rollback triggers: any loan-level diff > ₦0 not explained within 24 h; trial b
 ## 10. Validation procedures (acceptance for each tenant)
 
 1. Reconciliation suite green (§6), and exceptions closed or approved.
-2. Compat contract corpus (≥ 200 per endpoint) green against the tenant's migrated data.
+2. API contract corpus (≥ 200 per endpoint) green against the tenant's migrated data.
 3. Business smoke scenarios executed in staging with a copy of the tenant's data: eligibility quote, book, disburse confirm, Remita deduction posting, card repayment webhook, reversal, payoff, write-off (M3), dashboard reports.
 4. Finance sign-off on the trial balance and portfolio report at T-25m.
 4a. The recovery-team UAT pack (roadmap P5) executed on the tenant's migrated data, with evidence retained: transaction reference, before/after balances, GL entries, report output, exception log.
@@ -200,9 +200,9 @@ Rollback triggers: any loan-level diff > ₦0 not explained within 24 h; trial b
 
 ## 11. Backward compatibility guarantees
 
-- veend-tenant code at the cut-over commit works **unchanged** against the facade (M0).
+- veend-tenant and Giro code at the cut-over commit works **unchanged**, because Fineract-Mod serves the same Fineract API (M0, ADR-012).
 - Ids veend-tenant stores keep resolving (§5.2).
-- The facade is supported for at least **6 months after the last tenant cut-over**. Retirement requires zero compat calls for 30 days (FR-INT-08 metrics).
+- The Fineract API is the permanent API of Fineract-Mod (ADR-012). There is no retirement date and no forced migration to another API. API changes are additive only; a breaking change needs an ADR and a deprecation period of at least 6 months.
 
 ## 12. Giro fixed-deposit migration
 
@@ -249,8 +249,8 @@ Policy changes (native SIMPLE mode, rate locking, calendar quarters, funding-dat
 | Package | Content | Can ship before Fineract-Mod? |
 |---|---|---|
 | **G1: client hygiene** | Stateless client; redact headers in logs; remove secret defaults from config (FD-11); delete dead methods (`deposit`, `accountTransfer`) | Yes |
-| **G2: CBA-reported money** | Report each FD funding, deployment and payout to the CBA with `externalRef` (`/v1/deposit-accounts/{id}/deposits`, `/deployments`, `/payouts/{n}/settlement`), instead of keeping them only in Primelogs | No (needs P5-D) |
-| **G3: CBA-driven schedule** | Replace `dailyCheckLoanAccounts`/`checkLoanAccount`/`postInterest*` with the CBA payout worklist (`GET /v1/deposit-payouts?status=DUE`) and `deposit.*` webhooks. Giro keeps executing transfers, notifications, partner `webhookURL` callbacks and referral commissions | No |
+| **G2: CBA-reported money** | Report each FD funding, deployment and payout to the CBA with `externalId` (`POST /fixeddepositaccounts/{id}/transactions?command=deposit`, `[Extension]` `/fixeddepositaccounts/{id}/deployments` and `/fixeddepositaccounts/{id}/payouts/{n}?command=settle`), instead of keeping them only in Primelogs | No (needs P5-D) |
+| **G3: CBA-driven schedule** | Replace `dailyCheckLoanAccounts`/`checkLoanAccount`/`postInterest*` with the CBA payout worklist (`[Extension]` `GET /fixeddepositaccounts/payouts?status=DUE`) and `deposit.*` webhooks. Giro keeps executing transfers, notifications, partner `webhookURL` callbacks and referral commissions | No |
 | G4 (optional, per D9) | Wallet ledger to the CBA | No (P9) |
 
 ### 12.5 Cut-over
@@ -258,7 +258,7 @@ Policy changes (native SIMPLE mode, rate locking, calendar quarters, funding-dat
 1. Pause the Giro FD jobs: `dailyCheckLoanAccounts`, `postInterestOnAccounts`, `postInterestOnUserAccounts`, `processDraftOnlendingFunds`, `retryPendingOnlendingDisburseLoan`. Block FD creation for about 30 minutes.
 2. Load the final delta: new tranches and payouts since the rehearsal.
 3. Reconcile (§12.3). Finance signs the opening deposit liability.
-4. Switch Giro to Fineract-Mod: base URL for compat calls, then enable packages G2/G3 by flag.
+4. Switch Giro to Fineract-Mod: change the base URL and credentials, then enable packages G2/G3 by flag.
 5. Resume jobs in their CBA-driven form.
 
 **Rollback:** until the first CBA-computed payout is settled, Giro can revert to its own computation, because no Giro data was mutated. After that point, a rollback requires replaying the settled payouts into Giro's `interestPayouts`.

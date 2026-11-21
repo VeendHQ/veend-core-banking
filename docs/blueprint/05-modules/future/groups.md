@@ -23,7 +23,7 @@ A client may belong to N groups per policy. GLIM children share their terms. Gro
 `client_group`, `group_member`, `center`, `glim_account` (parent of `loan`).
 
 ## 6. API endpoints
-`/v1/groups`, `/v1/centers`, `/v1/groups/{id}/members`, `/v1/glim-accounts`, `/v1/collection-sheets`.
+Fineract as-is (ADR-012): `/groups`, `/centers`, `/groups/{id}?command=associateClients`, `/loans?loanType=glim`, `/collectionsheet`.
 
 ## 7. Service-layer responsibilities
 Group commands; GLIM repayment splitter.

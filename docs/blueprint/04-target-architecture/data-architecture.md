@@ -23,7 +23,7 @@
 | In code | `decimal.js` (`Decimal`) only. Sequelize returns DECIMAL as **string**, parsed at the repository boundary. The JS `number` type is banned for money by ESLint (`no-restricted-syntax` on arithmetic over `Money`-typed values) |
 | Currency precision | Each currency defines `digits_after_decimal` (NGN = 2) and `in_multiples_of`. Rounding happens **only** at defined points: installment component calculation and transaction allocation. Intermediate values keep full precision |
 | Rounding mode | Per product: `HALF_EVEN` (default, as in Fineract `MoneyHelper`) or `HALF_UP`. [A] Verify the rounding mode configured in production LendLot (`c_configuration`) |
-| API representation | Amounts as JSON **strings** in `/v1` (`"12500.00"`). The compat facade emits numbers, as Fineract does, so veend-tenant keeps working |
+| API representation | Amounts as JSON **numbers** at currency scale, as Fineract emits them (ADR-012); serialised exactly from `NUMERIC(19,6)`, never from a JS float computation |
 | Dates | `DATE` for business and value dates (no time zone). `TIMESTAMPTZ` for created/updated audit times. The business date per tenant comes from `business_date` |
 
 ## 3. Core tenant schema (MVP)

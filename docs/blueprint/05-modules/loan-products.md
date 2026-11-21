@@ -94,14 +94,16 @@ interface LoanProductTerms {
 
 ## 6. API endpoints
 
-- **Native:**
-  - `GET /v1/loan-products?includeSystem=false`, `POST /v1/loan-products`
-  - `GET/PATCH /v1/loan-products/{id}`, `GET /v1/loan-products/{id}/versions/{v}`
-  - `GET /v1/loan-products/template`, `GET /v1/loan-products/{id}/template?clientId=`
-  - `GET/PUT /v1/loan-products/{id}/gl-mappings`
-- **Compat:**
-  - `GET /loanproducts`, `GET /loanproducts/{id}?template=true`, `GET /loanproducts/template`, `POST /loanproducts` (returns `{resourceId}`), `PUT /loanproducts/{id}` (returns `{resourceId, changes}`)
-  - `GET /loans/template?...&templateType=individual`: response includes `termPeriodFrequencyType{id}`, `repaymentEvery`, `repaymentFrequencyType{id}`, `interestRatePerPeriod`, `amortizationType{id}`, `interestType{id}`, `interestCalculationPeriodType{id}`, `transactionProcessingStrategyCode` and `transactionProcessingStrategyId` [A: whichever field the production Fineract version returns], `charges[{chargeId, amount, …}]`, `transactionProcessingStrategyOptions[]`
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET /loanproducts`, `GET /loanproducts/{id}`, `GET /loanproducts/{id}?template=true`, `GET /loanproducts/template` (P1–P3) | Fineract [V] | Fineract product shape including `accountingRule`, GL mapping fields (`fundSourceAccountId`, `loanPortfolioAccountId`, `interestOnLoanAccountId`, ...), `transactionProcessingStrategyCode` [A version: `...StrategyId` on older releases] |
+| `POST /loanproducts` → `{resourceId}`; `PUT /loanproducts/{id}` → `{resourceId, changes}` | Fineract [V] | Product versions are kept internally; the API shows the current version |
+| `GET /loans/template?clientId=&productId=&templateType=individual` (L1) | Fineract [V] | Fields listed in D2.2 L1 |
+| `GET/POST /loanproducts/{id}/productmix` | Fineract [V] | Optional |
+| `GET /loanproducts/{id}/versions`, `GET /loanproducts/{id}/versions/{v}` | [Extension] | Read-only history of product versions |
+| `GET /loanproducts/{id}?template=true` includes mortgage and quick-product fields (FR-LP-08/09) | Additive fields |  |
 
 ## 7. Service-layer responsibilities
 

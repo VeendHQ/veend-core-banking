@@ -33,7 +33,7 @@ The foundations are right and should not be reopened: one ACID command per state
 | W6 | **Provisioning spans loans and overdrafts** but lives in a loan-named module; classification logic sits in `cob-jobs`, rates in `writeoff-provisioning`, overdraft DPD in `savings-current-accounts`. | FR-WO-10, FR-SAV-07, FR-COB-07 | The CBN 761 discrepancy that the recovery team found (R-REG-01) is exactly what happens when classification has more than one owner. |
 | W7 | **11 of 29 modules have no business rules** (BR=0): all the ADR-010 additions except CASA, posting, teller, payments. They are feature lists, not specs. | FR/BR counts above | Not yet "implementation-ready" by the brief's own standard; estimates for squad 2 are soft. |
 | W8 | **Module boundaries are enforced only by a lint rule on imports** (`overview.md §3`). With 29 modules sharing one schema and one transaction, a handler can reach any table. | `processing.md` R2 | The ADR-005 "no bypass" guarantee depends on discipline, not structure. |
-| W9 | **Single process shape for very different runtime profiles**: 24×7 NIP inbound (latency-critical, must not wait on COB locks), nightly COB (throughput), reporting (long queries). All share `api`/`worker`/`clock`. | `overview.md §1`, `processing.md §5` BR-COB-09 | A COB partition lock returning `503 COB_IN_PROGRESS` is acceptable for a lender's API; it is not acceptable for an inbound NIP credit, which must be acknowledged in seconds. |
+| W9 | **Single process shape for very different runtime profiles**: 24×7 NIP inbound (latency-critical, must not wait on COB locks), nightly COB (throughput), reporting (long queries). All share `api`/`worker`/`clock`. | `overview.md §1`, `processing.md §5` BR-COB-09 | A COB partition lock returning 409 (as Fineract `COBApiFilter`) is acceptable for a lender's API; it is not acceptable for an inbound NIP credit, which must be acknowledged in seconds. |
 | W10 | **Tenant type is a flag, not an architecture**. `LENDER/TREASURY/BANK` gates routes and COB steps (`security-tenancy.md`), but the deployment, data model and SLAs are identical. | ADR-010 §3 | A Veend lender tenant carries the operational weight (and attack surface) of a bank tenant it will never use. |
 
 ### 2.3 Delivery-plan weaknesses [R]
@@ -50,8 +50,8 @@ The foundations are right and should not be reopened: one ACID command per state
 ```mermaid
 flowchart TB
     subgraph L4[Layer 4 - Channels and adapters]
-        CMP[LendLot / Giro compat facades]
-        NAT[Native /v1 API]
+        CMP[Fineract API layer, as-is, ADR-012]
+        NAT[Extension resources, Fineract style]
         CHN[Branch UI, digital banking, USSD, Metabase views]
         EXTA[External adapters: NIBSS, bills, card processor, bureaus, CBN/NDIC, SMS]
     end
@@ -153,7 +153,7 @@ The existing module files stay as the detailed specs; add a one-line "Capability
 | `treasury` | same as lender | Giro |
 | `bank` | `api` (branch/back-office), **`channel-api`** (NIP inbound, card auth, USSD: separate pool, no COB-lock wait, p99 < 2 s), `worker`, `clock`, **`report-worker`** (read replica) | MFB tenants |
 
-Design consequence for BR-COB-09: on `channel-api`, a COB lock conflict on an account does **not** return 503. The credit is written to the kernel's `pending_credit` queue with the value date and applied by the COB partition when it releases the lock (or by inline catch-up after COB). Inbound money is never refused because of a batch.
+Design consequence for BR-COB-09: on `channel-api`, a COB lock conflict on an account does **not** return 409. The credit is written to the kernel's `pending_credit` queue with the value date and applied by the COB partition when it releases the lock (or by inline catch-up after COB). Inbound money is never refused because of a batch.
 
 Physical isolation: BANK tenants run on their own cluster (the ADR-003 escape hatch, made the default for the bank profile) so a bank's 24×7 load and PCI scope never touch lender tenants.
 

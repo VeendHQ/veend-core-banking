@@ -8,7 +8,7 @@
 |---|---|---|
 | **Service client** | OAuth2 client-credentials. Short-lived JWT (10 min), `aud=fineract-mod`, claims `tenant`, `client_id`, `scopes`. mTLS optional for production | veend-tenant workers and API (one client per tenant, or one platform client with an explicit `tenant` claim limited to an allowlist) |
 | **Human user** | OIDC (authorization code + PKCE) against the corporate IdP or the built-in user store. MFA (TOTP) mandatory for checker, finance and admin roles | Back-office UI |
-| **Legacy Basic** | Username/password mapped to a service client, compat routes only, IP allowlist | veend-tenant before M1 |
+| **Basic (Fineract `/authentication`)** | Username/password mapped to a tenant-scoped service client; allow-listed clients and IPs; argon2 hashes; rate-limited | veend-tenant and Giro as they are today; back-office tools that already use Basic (ADR-012) |
 
 Token validation is a single Express middleware. It sets `req.principal = {tenantKey, actorType, actorId, permissions[]}`. This replaces the framework's unset `req.accountId/appId/developer` (G6).
 
@@ -32,6 +32,15 @@ Token validation is a single Express middleware. It sets `req.principal = {tenan
 | `AUDITOR` | Read-only everything, including the audit log |
 | `TENANT_ADMIN` | Users, roles, products, charges, config |
 | `PLATFORM_ADMIN` | Tenant provisioning (platform schema only; no access to tenant business data by default) |
+| `SERVICE_DEPOSITS` (Giro) | Fixed-deposit and savings commands for the Giro tenant; payout settlement; holds |
+| `SERVICE_CHANNEL` (bank channels, `channel-api`) | Inbound credits, name enquiry, transfers within limits; no back-office commands |
+| `TREASURY_OFFICER` | FD products and rate charts (maker), deployments, premature closures (maker) |
+| `RECON_ANALYST` | Reconciliation exceptions; corrective journals linked to an exception (maker) |
+| `COB_OPERATOR` | View COB and jobs; retry failed partitions; no data changes |
+| `TELLER`, `HEAD_TELLER`, `BRANCH_MANAGER` | Teller sessions and cash; vault movements; branch approvals ([teller-branch-cash](../05-modules/teller-branch-cash.md)) |
+| `RECOVERY_OFFICER`, `RECOVERY_SUPERVISOR`, `RECOVERY_AGENCY` | Recovery cases; never balances ([recovery-collections](../05-modules/recovery-collections.md)) |
+| `COMPLIANCE_OFFICER` | Classification and provisioning criteria (with finance), return runs and overrides, bureau submissions, AML alerts |
+| `HR_PAYROLL` | Payroll (restricted data) |
 
 ## 3. Maker-checker
 
@@ -62,8 +71,8 @@ Token validation is a single Express middleware. It sets `req.principal = {tenan
 |---|---|
 | Transport | TLS 1.2+ everywhere, HSTS. No `rejectUnauthorized:false` in clients |
 | Secrets | From a secret manager or env injection. **Boot fails if a required secret is missing.** No default credentials (fixes DS-02) |
-| Input validation | zod schemas on every route (body, query, params). Reject unknown fields on the native API |
-| Output | No stack traces. `problem+json` with `requestId` |
+| Input validation | zod schemas on every route (body, query, params). Unknown fields are ignored and logged, as Fineract does (ADR-012); known-bad payloads (DF-08) are rejected |
+| Output | No stack traces. Errors in Fineract's `ApiGlobalErrorResponse` shape (ADR-012), with `X-Request-Id` echoed |
 | Logging | Pino/winston redaction of `authorization`, `cookie`, `password`, `bvn`, `nin`, `accountNumber` (fixes DS-01) |
 | PII | BVN and NIN encrypted (AES-256-GCM, KMS-wrapped data key) plus HMAC hash for lookup. Phone and email in clear (needed for search) but excluded from logs |
 | Webhooks | HMAC-SHA256 signature (`X-FM-Signature: t=<ts>,v1=<hex>`), 5 min timestamp tolerance, per-subscription secret rotation |

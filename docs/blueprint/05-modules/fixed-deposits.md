@@ -124,24 +124,23 @@ erDiagram
 
 ## 6. API endpoints
 
-**Native:**
-- `GET/POST /v1/deposit-products`, `GET/PATCH /v1/deposit-products/{id}`
-- `POST /v1/deposit-accounts` (Idempotency-Key; `{clientId, productId, targetAmount, payoutFrequency, externalId, attributes}`)
-- `GET /v1/deposit-accounts/{id}?include=tranches,schedule,transactions,deployments`, `GET /v1/deposit-accounts/external/{externalId}`
-- `POST /v1/deposit-accounts/{id}/deposits` (`{amount, valueDate, paymentType, externalRef}`)
-- `POST /v1/deposit-accounts/{id}/deployments` (`{amount, valueDate, targetTenant, targetLoanRef, externalRef}`)
-- `POST /v1/deposit-accounts/{id}/payouts/{seq}/settlement` (`{externalRef, valueDate, paymentType}`)
-- `POST /v1/deposit-accounts/{id}/premature-closure` (maker-checker), `POST /v1/deposit-accounts/{id}/refund-settlement`
-- `GET /v1/deposit-accounts/{id}/summary` (deposits, accruedToDate, paid, payable, expectedAtMaturity, maturityDate, nextPayout)
-- `GET /v1/deposit-payouts?status=DUE&dueBefore=`: Giro's payout worklist, replacing `dailyCheckLoanAccounts`
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
 
-**Compat** (Giro tenant; shapes per Fineract savings API):
-- `POST /savingsaccounts` → `{savingsId, resourceId}`; `?command=approve` and `?command=activate` are no-ops returning success. Activation is driven by funding (FR-FD-04), and compat callers do not fund through the CBA in G2.
-- `GET /savingsproducts`: FD products in Fineract savings-product shape (`id, name, nominalAnnualInterestRate, lockinPeriodFrequency, lockinPeriodFrequencyType`).
-- `GET /savingsaccounts/{id}?associations=…`: `summary.{accountBalance, availableBalance, totalInterestPosted}`, `nominalAnnualInterestRate`, `status.{active, matured, closed}`, `transactions[]`.
-- `GET /savingsaccounts/{id}/transactions/{txId}`.
-- `POST /savingsaccounts/{id}?command=postInterest`: a no-op that returns the current state (interest is accrued by COB).
-- `GET /clients/{id}/accounts` → `savingsAccounts[]` with FD and wallet accounts.
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT/DELETE /fixeddepositproducts`, `/fixeddepositproducts/{id}`, `/fixeddepositproducts/template` | Fineract [V] | Tenure as `minDepositTerm`/`maxDepositTerm` with `...TypeId` (days/weeks/months/years); the legacy Giro tenure `'2'` maps per D9 |
+| `GET/POST/PUT/DELETE /interestratecharts`, `/interestratecharts/{chartId}/chartslabs` | Fineract [V] | Rate charts and slabs; the locked rate is recorded on the account |
+| `POST /fixeddepositaccounts` (`clientId`, `productId`, `depositAmount`, `depositPeriod`, `depositPeriodFrequencyId`, `externalId`, `interestPayoutFrequency`...) | Fineract [V] | `Idempotency-Key`; returns `{savingsId, resourceId}` |
+| `GET /fixeddepositaccounts/{id}?associations=all|transactions`, `GET /fixeddepositaccounts/{id}/template`, `GET /fixeddepositaccounts?externalId=` | Fineract [V] | `summary.{accountBalance, totalInterestPosted, ...}`, `maturityDate`, `status{...}` |
+| `POST /fixeddepositaccounts/{id}?command=approve|undoapproval|reject|withdrawnByApplicant|activate|calculateInterest|postInterest|calculatePrematureAmount|prematureClose|close` | Fineract [V] (`FixedDepositAccountsApiResource`) | Activation also happens automatically on funding (FR-FD-04); `postInterest` is a no-op when COB has already accrued |
+| `POST /fixeddepositaccounts/{id}/transactions?command=deposit|withdrawal` [A version] | Fineract [V] resource root | Multi-tranche funding = repeated `deposit` with `externalId`; refunds = `withdrawal` |
+| `POST /fixeddepositaccounts/{id}/transactions/{txId}?command=undo` [A version] | Fineract [V] |  |
+| `GET /clients/{id}/accounts` | Fineract [V] | FD and wallet accounts for Giro (G-C2) |
+| `POST /fixeddepositaccounts/{id}/deployments` (`{amount, valueDate, targetTenant, targetLoanRef, externalId}`) | [Extension] | On-lending deployment record (FR-FD-09) |
+| `GET /fixeddepositaccounts/{id}/payouts`, `POST /fixeddepositaccounts/{id}/payouts/{seq}?command=settle` (`{externalId, valueDate, paymentTypeId}`) | [Extension] | Payout schedule and settlement |
+| `GET /fixeddepositaccounts/payouts?status=DUE&dueBefore=` | [Extension] | Giro's payout worklist, replacing `dailyCheckLoanAccounts` |
+| `POST /fixeddepositaccounts/{id}?command=settleRefund` | [Extension] command | Expired-window refund settlement |
+| `GET /savingsaccounts/{id}` and friends for Giro's in-flight FD accounts (G-S1..G-S6) | Fineract [V] | Giro created FDs as savings accounts; those ids keep answering on `/savingsaccounts/*` with the savings shape until maturity; new accounts use `/fixeddepositaccounts` |
 
 ## 7. Service-layer responsibilities
 

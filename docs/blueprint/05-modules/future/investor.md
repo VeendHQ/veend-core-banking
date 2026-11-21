@@ -29,7 +29,7 @@ The funder's share of principal equals the funded amount. Interest is split per 
 `platform.funding_agreement`, `platform.inter_tenant_transfer(id, from_tenant, to_tenant, type, amount, status, saga_state)`, `loan_funding(loan_id, agreement_id, share_pct, funded_amount)`.
 
 ## 6. API endpoints
-`/platform/funding-agreements`, `POST /v1/loans/{id}/funding`, `GET /v1/funding/settlements`.
+`[Extension]` `/fundingagreements`, `POST /loans/{id}/funding`, `GET /fundingsettlements` (Fineract conventions, ADR-012); Fineract's `/external-asset-owners` is the reference for loan sale/participation.
 
 ## 7. Service-layer responsibilities
 `InterTenantSaga` (two local transactions + outbox-driven compensation); `RepaymentWaterfall`.

@@ -8,7 +8,7 @@ Fineract-Mod is a **modular monolith** in TypeScript, built on the `fineract-mod
 
 | Process | Role | Scales by |
 |---|---|---|
-| `api` | HTTP: native `/v1` API plus the LendLot-compat facade | Horizontally, stateless |
+| `api` | HTTP: the Fineract API as-is at `/fineract-provider/api/v1` plus `[Extension]` resources in the same style ([ADR-012](adr/ADR-012-fineract-api-as-is.md)) | Horizontally, stateless |
 | `worker` | Bull job consumers: outbox dispatch, webhooks, COB partitions, reports | Horizontally |
 | `clock` | Single active scheduler (leader-elected via a Postgres advisory lock): triggers COB per tenant and periodic jobs | Active/standby |
 
@@ -23,8 +23,8 @@ Fineract-Mod is a **modular monolith** in TypeScript, built on the `fineract-mod
 
 ```mermaid
 flowchart LR
-    VT[veend-tenant] -- OAuth2 client credentials<br/>LendLot-compat API, later /v1 --> API
-    GIRO[Giro / bill-payment-portal] -- OAuth2 client credentials<br/>savings-compat API, later /v1 deposits --> API
+    VT[veend-tenant] -- Basic or OAuth2<br/>Fineract API as-is --> API
+    GIRO[Giro / bill-payment-portal] -- Basic or OAuth2<br/>Fineract savings and fixed-deposit API --> API
     BO[Back-office UI<br/>finance / ops / audit] -- OIDC users --> API
     subgraph FM[Fineract-Mod]
         API[api]
@@ -104,7 +104,7 @@ flowchart TB
         COB[COB: accrual, arrears,<br/>delinquency, penalties]
         CR[write-off, recovery, provisioning]
         RPT[reporting]
-        COMPAT[LendLot-compat facade]
+        COMPAT[Fineract API layer<br/>as-is paths and shapes, ADR-012]
     end
     LN --> LP & CHG & SCH & CLI & OFF
     LTX --> LN & SCH
@@ -129,19 +129,10 @@ flowchart TB
 2. `schedule engine` is **pure**: no I/O, deterministic, and runnable in isolation for golden tests.
 3. `ledger` depends on nothing in lending. Lending modules call the ledger's `PostingService` with a **posting request** (a role-based set of lines), and the ledger resolves the GL accounts.
 4. Every write passes through `command bus`. Nothing writes to financial tables outside a command handler.
-5. `COMPAT` is an adapter only, with no business rules. It translates Fineract-shaped requests into native commands.
+5. The API layer is an adapter only, with no business rules. It translates Fineract-shaped requests into commands and command results into Fineract-shaped responses (ADR-012).
 6. Capabilities never import each other; they integrate through kernel contracts and events (ADR-011). Loans, CASA, commitment, term deposits and investor FDs are `ProductEngine` implementations on the kernel's `financial_account`, sharing one `InterestMath`, one holds model and one statement service.
 
-Code layout:
-
-```
-src/
-  platform/{tenancy,iam,commands,audit,idempotency,business-date,config,outbox,attributes}/
-  modules/<module>/{api,commands,queries,domain,repo,events,__tests__}/
-  compat/lendlot/{routes,mappers,reports}/
-  jobs/{cob,outbox,reports}/
-  db/migrations/{platform,tenant}/
-```
+Code layout: see the authoritative layout in the [engineering hand-off §4](../11-handoff/engineering-handoff.md#4-stack-and-repository), which follows the layers and capabilities of ADR-011 (`platform/`, `kernel/`, `capabilities/`, `api/fineract`, `api/extensions`, `adapters/`, `jobs/`).
 
 ## 4. Retain / customize / build
 
@@ -158,7 +149,8 @@ src/
 | Multi-tenancy | **Customize**: schema per tenant instead of DB per tenant | — | Tenant resolver, migration runner |
 | Datatables | **Replace** with typed JSONB attributes | — | |
 | Stretchy reports | **Replace** with versioned SQL report modules | — | Compat report adapters |
-| Auth | **Replace** Basic auth with OAuth2/OIDC | helmet, rate-limit | IAM module |
+| Auth | **Retain** Fineract's `/authentication` Basic flow for allow-listed service clients; **add** OAuth2/OIDC | helmet, rate-limit | IAM module |
+| API surface | **Retain** the Fineract REST API as-is: paths, `command=` transitions, envelopes, errors, date arrays, `genericResultSet` reports (ADR-012) | Express routing | `[Extension]` resources for features Fineract lacks |
 | CRUD generator, Mongo Trash, GET cache, MCP CRUD | — | **Disable** for financial modules | — |
 | Request/response skeleton, logger, Docker, CI | — | **Retain** | — |
 | Fixed deposits | **Retain** the FD status codes (100–800), savings accounting roles and rate-chart concept; **customize** with explicit tenure units, a locked rate, payout schedules, and a legacy Giro parity calculator | — | TypeScript module (P5-D) |
@@ -187,4 +179,4 @@ src/
 - [Security and tenancy](security-tenancy.md)
 - [Transaction processing, accounting, events, jobs](processing.md)
 - [Operations: logging, monitoring, deployment](operations.md)
-- ADRs: [001](adr/ADR-001-typescript-rebuild.md) · [002](adr/ADR-002-postgres-decimal-orm.md) · [003](adr/ADR-003-tenancy-model.md) · [004](adr/ADR-004-ledger-design.md) · [005](adr/ADR-005-command-pipeline.md) · [006](adr/ADR-006-outbox-events.md) · [007](adr/ADR-007-lendlot-compat-facade.md) · [008](adr/ADR-008-framework-hardening.md) · [009](adr/ADR-009-fineract-as-test-oracle.md) · [010](adr/ADR-010-full-mfb-core-banking-scope.md) · [011](adr/ADR-011-layered-capabilities-account-kernel.md)
+- ADRs: [001](adr/ADR-001-typescript-rebuild.md) · [002](adr/ADR-002-postgres-decimal-orm.md) · [003](adr/ADR-003-tenancy-model.md) · [004](adr/ADR-004-ledger-design.md) · [005](adr/ADR-005-command-pipeline.md) · [006](adr/ADR-006-outbox-events.md) · [007](adr/ADR-007-lendlot-compat-facade.md) · [008](adr/ADR-008-framework-hardening.md) · [009](adr/ADR-009-fineract-as-test-oracle.md) · [010](adr/ADR-010-full-mfb-core-banking-scope.md) · [011](adr/ADR-011-layered-capabilities-account-kernel.md) · [012](adr/ADR-012-fineract-api-as-is.md)

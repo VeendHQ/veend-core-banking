@@ -50,4 +50,4 @@ Repository: `quantinum/fineract-mod`, HEAD `61fdfc3`. **This repo is not a Finer
 | TypeScript strict config, ESLint | MCP: **read-only**, authenticated, admin tenants only; off in production by default (G8) | Payload "encryption", replaced by TLS + OAuth2 (G11) |
 | | Request logging, moved to a synchronous, append-only audit table for commands (G9) | Mongo-mandatory bootstrap, made optional (G13); Trash, replaced by soft-delete/immutable history in Postgres |
 
-The concrete hardening tasks are P0 in the [roadmap](../06-roadmap.md#phase-p0--foundations).
+The concrete hardening tasks are P0 in the [roadmap](../06-roadmap.md#3-phase-p0-foundations).

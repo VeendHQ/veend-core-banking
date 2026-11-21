@@ -65,10 +65,15 @@ CREATE TABLE recon_exception (id BIGSERIAL PRIMARY KEY, type TEXT NOT NULL, seve
 
 ## 6. API endpoints
 
-- `POST /v1/receipts` (upsert by channel + providerRef), `GET /v1/receipts?status=&from=&to=`
-- `POST /v1/statement-imports` (multipart CSV + mapping profile), `GET /v1/statement-imports/{id}`
-- `GET /v1/recon-runs?date=`, `POST /v1/recon-runs` (re-run a control for a date)
-- `GET /v1/recon-exceptions?status=&type=&ageGt=`, `PATCH /v1/recon-exceptions/{id}` (assign, comment), `POST /v1/recon-exceptions/{id}/resolution`
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `POST /receipts` (upsert by `channel` + `providerRef`), `GET /receipts?status=&fromDate=&toDate=&channel=` | [Extension] | Receipt register (shared with the payment lifecycle) |
+| `POST /statementimports` (multipart CSV + mapping profile), `GET /statementimports/{id}` | [Extension] | Bank statement imports; follows the `/imports` upload pattern |
+| `GET /reconruns?date=`, `POST /reconruns` (`{date, control}`) | [Extension] | Re-run a control for a date |
+| `GET /reconexceptions?status=&type=&ageGt=`, `GET /reconexceptions/{id}`, `POST /reconexceptions/{id}?command=assign|comment|resolve|escalate` | [Extension] | Resolution needs a checker for money-moving outcomes |
+| `GET /runreports/ClearingAccountRecon?R_paymentTypeId=&R_fromDate=&R_toDate=` | Fineract [V] mechanism | Clearing-account reconciliation report |
 
 ## 7. Service-layer responsibilities
 

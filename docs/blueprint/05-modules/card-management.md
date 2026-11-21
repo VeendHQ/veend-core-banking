@@ -65,7 +65,18 @@ CREATE TABLE card_dispute (id BIGSERIAL PRIMARY KEY, card_id BIGINT, auth_id BIG
 
 ## 6. API endpoints
 
-`GET/POST /v1/card-products`, `POST /v1/card-requests`, `POST /v1/card-requests/batch`, `GET /v1/cards/{id}`, `POST /v1/cards/{id}/block|unblock|replace`, `PATCH /v1/cards/{id}/limits`, `POST /internal/card-processor/authorisations` (mTLS), `POST /v1/card-settlements` (file), `GET/POST /v1/card-disputes`, `POST /v1/card-disputes/{id}/resolve`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT /cardproducts`, `/cardproducts/{id}`, `/cardproducts/template` | [Extension] | Scheme, BIN, fees, limits |
+| `POST /cardrequests`, `GET /cardrequests/{id}`, `POST /cardrequests/{id}?command=approve|reject|issue|activate`, `POST /batches` with card requests | [Extension] | Issuance workflow; bulk via `/batches` |
+| `GET /cards/{id}`, `GET /cards?clientId=&accountId=&status=`, `PUT /cards/{id}` (limits, channels) | [Extension] | Token and last 4 only |
+| `POST /cards/{id}?command=block|unblock|hotlist|replace|renew` | [Extension] commands |  |
+| `POST /internal/cardprocessor/authorisations`, `POST /internal/cardprocessor/reversals` | Fineract `/internal/*` convention [V] | mTLS; holds through `savingsaccounts ... holdAmount|releaseAmount` internally |
+| `POST /cardsettlements` (file), `GET /cardsettlements/{id}` | [Extension] | Daily scheme settlement |
+| `POST /paymentdisputes` with `channel: CARD|ATM`, `?command=...` | [Extension] (shared with payments) | No separate card-dispute resource |
+| `GET /runreports/CardsIssued`, `/runreports/CardDisputeAgeing` | Fineract [V] mechanism |  |
 
 ## 7. Service-layer responsibilities
 

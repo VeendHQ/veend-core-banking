@@ -61,7 +61,18 @@ ALTER TABLE loan ADD COLUMN restructure_count INT DEFAULT 0, ADD COLUMN original
 
 ## 6. API endpoints
 
-`POST /v1/loans/{id}/reschedule-requests`, `GET …/{rid}/preview`, `POST …/{rid}/approve|reject`, `POST /v1/loans/{id}/re-age`, `POST /v1/loans/{id}/re-amortize`, `POST /v1/loans/{id}/refinance`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `POST /rescheduleloans` (`loanId`, `rescheduleFromDate`, `adjustedDueDate`, `graceOnPrincipal`, `graceOnInterest`, `extraTerms`, `newInterestRate`, `rescheduleReasonId`, `submittedOnDate`) | Fineract [V] | Reason is a code value |
+| `GET /rescheduleloans/{id}`, `GET /rescheduleloans/{id}?command=previewLoanReschedule` | Fineract [V] (`RescheduleLoansApiResource`) | Old vs new schedule preview |
+| `POST /rescheduleloans/{id}?command=approve|reject` | Fineract [V] | Maker-checker mandatory |
+| `GET /rescheduleloans/template`, `GET /rescheduleloans?loanId=&command=pending|approved|rejected|all` | Fineract [V] |  |
+| `POST /loans/{id}/transactions?command=reAge|reAmortize` [A version] | Fineract [V] (`LoanApiConstants`, `LoanTransactionsApiResource`) | Types 29/30; `undoReAge|undoReAmortize` where supported |
+| `POST /loans` with `isTopup: true, loanIdToClose` | Fineract [V] | Refinance / top-up: the new loan closes the old one in the same command |
+| `GET /loans/{id}/schedule/versions`, `GET .../versions/{v}` | [Extension] | Preserved schedule history (FR-RS-02) |
+| `GET /loans/{id}` additive fields `restructureCount`, `originalMaturityDate`, `refinancedFromLoanId`, `cureUntil` | Additive fields | PAR columns |
 
 ## 7. Service-layer responsibilities
 

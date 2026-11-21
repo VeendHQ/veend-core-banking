@@ -24,7 +24,7 @@ Each spec header states its **Capability**, its layer and its agreed **build dep
 | | Savings, current and commitment accounts: `CasaEngine`, `CommitmentEngine` (incl. overdrafts) | P6-A | P0 (BANK) | Giro wallet mirror | minimum | [savings-current-accounts.md](savings-current-accounts.md) |
 | **L3 Payments** (squad 2) | Payments, transfers, bills and NIBSS (single payment lifecycle, dispute workflow, receipt register) | P6-C | P0 (BANK) | No | minimum | [payments-transfers-bills.md](payments-transfers-bills.md) |
 | | Card management (on the shared lifecycle and dispute workflow) | P7-K | P2 | No | minimum | [card-management.md](card-management.md) |
-| | Integrations boundary, adapter catalogue and LendLot-compat facade (L4 adapter) | P5 | P0 | **Yes** (all) | full | [integrations-payments.md](integrations-payments.md) |
+| | Integrations boundary, adapter catalogue and the Fineract API layer (L4 adapter, ADR-012) | P5 | P0 | **Yes** (all) | full | [integrations-payments.md](integrations-payments.md) |
 | **L3 Cash & branch** (squad 2) | Teller, vault, cash and branch operations | P6-B | P0 (BANK) | No | minimum | [teller-branch-cash.md](teller-branch-cash.md) |
 | **L3 Credit risk** (squad 1) | Classification engine (loans and overdrafts), write-off, provisioning, ECL | P4 | P0 | No (fixes DF-04) | full | [writeoff-provisioning.md](writeoff-provisioning.md) |
 | | Recovery and collections case management | P7-R | P1 | No | full | [recovery-collections.md](recovery-collections.md) |
@@ -65,7 +65,7 @@ flowchart LR
     ACC --> RPT[reporting]
     COB --> RPT
     PC --> EVT[events]
-    LN & TXN & CLI & LP & CHG & RPT --> COMPAT[compat facade]
+    LN & TXN & CLI & LP & CHG & RPT --> COMPAT[Fineract API layer]
     CLI & ACC & COB --> FD[fixed-deposits]
     FD --> COMPAT
     CLI & ACC & COB --> CASA[savings-current]

@@ -32,7 +32,7 @@ Asset classes · register · acquisition/addition/transfer · depreciation run �
 | BR-FA-01 | Depreciation starts in the acquisition month or the following month per the tenant's policy [A]; mid-month acquisitions are pro-rated by days when the policy says so | `DepreciationCalculator` |
 | BR-FA-02 | Net book value never falls below residual value; the final period absorbs rounding so that Σ depreciation = cost − residual exactly | Calculator (remainder carry) |
 | BR-FA-03 | One **posted** run per `(kind, period)`. Re-running replaces a draft only. A posted run is corrected by a reversal journal and a new run, never edited | `period_run` unique key, command |
-| BR-FA-04 | Runs post into open accounting periods only; a closed period returns 423 | Ledger closure check |
+| BR-FA-04 | Runs post into open accounting periods only; a closed period returns 403 (closed-period code) | Ledger closure check |
 | BR-FA-05 | Method, useful life and residual are fixed on the asset class. A change applies prospectively from the next period; retrospective restatement needs a checker and a reason | Command |
 | BR-FA-06 | Disposal: NBV = cost − accumulated depreciation at the disposal date; gain or loss = proceeds − NBV; the asset is excluded from later runs and keeps its history | Disposal command |
 | BR-FA-07 | Inter-branch transfer moves cost and accumulated depreciation between branch cost centres with a net-zero entity-level posting | Transfer command |
@@ -55,7 +55,17 @@ CREATE TABLE period_run (id BIGSERIAL PRIMARY KEY, kind TEXT, period DATE, statu
 
 ## 6. API endpoints
 
-`GET/POST /v1/asset-classes`, `GET/POST /v1/fixed-assets`, `POST /v1/fixed-assets/{id}/disposal`, `POST /v1/fixed-assets/{id}/transfer`, `POST /v1/depreciation-runs` (`{period}`), `POST /v1/depreciation-runs/{id}/post`, `GET/POST /v1/amortization-schedules`, `POST /v1/amortization-runs`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT /assetclasses`, `/assetclasses/{id}`, `/assetclasses/template` | [Extension] | Method, life, residual, GL mapping |
+| `GET/POST/PUT /fixedassets`, `/fixedassets/{id}`, `GET /fixedassets?classId=&officeId=&status=` | [Extension] | Register |
+| `POST /fixedassets/{id}?command=dispose|transfer|revalue|writeoff` | [Extension] commands |  |
+| `POST /depreciationruns` (`{period}`), `GET /depreciationruns/{id}`, `POST /depreciationruns/{id}?command=approve|post|reverse` | [Extension] | One posted run per period |
+| `GET/POST/PUT /amortizationschedules`, `POST /amortizationruns` (`{period}`), `POST /amortizationruns/{id}?command=post` | [Extension] | Prepayments, intangibles, deferred income |
+| `POST /journalentries` (acquisition from payable/bank) | Fineract [V] | Through the posting desk |
+| `GET /runreports/FixedAssetRegister`, `/runreports/DepreciationSchedule`, `/runreports/NBVByClass` | Fineract [V] mechanism | Feeds CBN 300 fixed-asset lines |
 
 ## 7. Service-layer responsibilities
 
@@ -84,7 +94,7 @@ Optional import from the procurement/AP system [A].
 
 ## 12. Error handling & edge cases
 
-Mid-month acquisition and pro-rating per policy; a depreciation run in a closed period → 423; a disposed asset is excluded from later runs.
+Mid-month acquisition and pro-rating per policy; a depreciation run in a closed period is rejected with 403; a disposed asset is excluded from later runs.
 
 ## 13. Testing requirements
 

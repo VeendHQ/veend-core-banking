@@ -89,14 +89,21 @@ interface PostingRequest {
 
 ## 6. API endpoints
 
-- `GET/POST /v1/gl-accounts`, `PATCH /v1/gl-accounts/{id}`, `GET /v1/gl-accounts/{id}/ledger?from&to`
-- `GET /v1/journal-entries?account&office&from&to&loanId&sourceType&sourceId`
-- `POST /v1/journal-entries` (manual), `POST /v1/journal-entries/{id}/reversal`
-- `GET/POST /v1/gl-closures`, `DELETE /v1/gl-closures/{id}`
-- `GET /v1/trial-balance?asOf&office`
-- `GET/PUT /v1/financial-activity-mappings`
-- `GET /v1/posting-rules` (read-only catalogue)
-- Compat: none required ([V] veend-tenant never calls `/journalentries`).
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET /glaccounts?type=&usage=&manualEntriesAllowed=&disabled=`, `GET /glaccounts/{id}`, `GET /glaccounts/template`, `POST /glaccounts`, `PUT /glaccounts/{id}`, `DELETE /glaccounts/{id}` | Fineract [V] | Chart of accounts; `type`, `usage` enums as Fineract |
+| `GET /journalentries?glAccountId=&officeId=&fromDate=&toDate=&loanId=&savingsId=&transactionId=&entityType=&manualEntriesOnly=&offset=&limit=`, `GET /journalentries/{entryId}?transactionDetails=true` | Fineract [V] | Lines grouped by `transactionId` |
+| `POST /journalentries` (manual: `officeId`, `transactionDate`, `credits[]`, `debits[]`, `paymentTypeId`, `referenceNumber`, `comments`) | Fineract [V] | Maker-checker; served by the Finance ops posting desk |
+| `POST /journalentries/{transactionId}?command=reverse` | Fineract [V] | Contra entries, never deletes |
+| `GET/POST/DELETE /glclosures`, `/glclosures/{id}` | Fineract [V] | Posting into a closed period fails |
+| `GET/POST/PUT/DELETE /accountingrules` | Fineract [V] | Templates for manual entries (entry codes) |
+| `GET/POST/PUT/DELETE /financialactivityaccounts` | Fineract [V] | Financial-activity mappings |
+| `POST /runaccruals` | Fineract [V] | Periodic accrual up to a date |
+| `GET /runreports/TrialBalance`, `GET /runreports/GeneralLedgerReport` [A stock report names] | Fineract [V] mechanism | Trial balance and GL detail via `/runreports` |
+| `GET /glaccounts/{id}/balance?asOf=` | [Extension] | Striped balance read |
+| `GET /postingrules` | [Extension] (read-only) | Role-based posting matrix catalogue |
 
 ## 7. Service-layer responsibilities
 
@@ -124,7 +131,7 @@ This module *is* the accounting implication. The posting matrix is in [processin
 | Case | Behaviour |
 |---|---|
 | Hot account contention (FUND_SOURCE) | Striped `gl_balance` rows (stripe = txn id mod 8), summed on read |
-| Posting into a closed period from a backdated repayment | 423, unless the tenant has `post_to_first_open_date=true` |
+| Posting into a closed period from a backdated repayment | 403 (closed-period code), unless the tenant has `post_to_first_open_date=true` |
 | Migrated unbalanced Fineract groups | Quarantined to `migration_exception` and reported. They are posted against a `MIGRATION_SUSPENSE` account only with finance approval |
 | A product mapping changed mid-life | Applies to new entries only. The reversal of an old transaction uses the **original entry's accounts** (mirror), not the current mapping |
 

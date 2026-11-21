@@ -23,7 +23,7 @@ gantt
     P2 Products, charges, schedule engine + golden harness       :p2, after p1, 6
     P3 Ledger, account kernel, LoanEngine, transactions           :p3, after p2, 10
     P4 COB, write-off, provisioning                               :p4, after p3, 5
-    P5 Reporting, events, compat facade, CbaClient SDK            :p5, after p4, 5
+    P5 Reporting, events, Fineract API completion, JS client      :p5, after p4, 5
     P5-D Fixed deposits (Giro) + savings compat                    :p5d, after p4, 4
     section Banking track (squad 2)
     P6-A CASA and commitment engines, overdrafts                   :p6a, after p4, 6
@@ -42,7 +42,7 @@ gantt
     P9 Groups, participation accounting, Kafka sink...            :p9, after p8b, 12
 ```
 
-**Critical path:** P0 → P2 (schedule-engine parity) → P3 (ledger + transactions) → P5 (compat facade) → P6. P-D runs in parallel with P0 and **must finish before P2 starts**, because golden fixtures need production product configurations.
+**Critical path:** P0 → P2 (schedule-engine parity) → P3 (ledger + transactions) → P5 (Fineract API completion, ADR-012) → P6. P-D runs in parallel with P0 and **must finish before P2 starts**, because golden fixtures need production product configurations.
 
 | Phase | Milestone (exit gate) | Weeks |
 |---|---|---|
@@ -52,7 +52,7 @@ gantt
 | P2 | **G2:** schedule engine 100% kobo-exact on golden set | 6 |
 | P3 | **G3:** end-to-end book → repay → reverse with balanced GL; golden allocation 100%; **kernel API frozen** (`financial_account`, `ProductEngine`, `InterestMath`, holds, statements). Squad 2 starts deposit engines only after this gate | 10 |
 | P4 | **G4:** 400-day COB time-travel matches Fineract; write-off/provisioning postings approved by finance | 5 |
-| P5 | **G5:** compat facade passes the recorded-traffic contract suite; events delivered to veend-tenant staging; pen test passed (**G-SEC**) | 5 |
+| P5 | **G5:** the Fineract API passes the recorded-traffic contract suite (veend-tenant and Giro) and the oracle diff suite; events delivered to veend-tenant staging; pen test passed (**G-SEC**) | 5 |
 | P5-D | **G5-D:** `InvestorFdEngine` equals Giro's current figures exactly in legacy mode, and the native mode is approved by finance; Giro savings-compat corpus green; deposit sub-ledger equals GL | 4 (parallel to P5; needs +1 engineer, or extends the plan by about 3 weeks) |
 | P6 | **G6:** per-tenant cut-overs complete with zero reconciliation diffs | 8 |
 | P6-G | **G6-G:** Giro FD book migrated, opening liability approved by finance, Giro switched | 5 (parallel to P6) |
@@ -79,6 +79,7 @@ gantt
 | D8 **Giro FD discovery**: export Giro-tenant FD savings products (10, 12, 5, 6, 13, 11 and the active list), FD account counts by generation (G1 non-V3, G2 CBA-exclusive), open `Primelogs`, `interestPayouts`, expired-unrefunded accounts, pending `disbursement_failed`; scrubbed Giro `APICalls` for G-S*/G-C* | Snapshot + summary | Volumes and balances per generation known |
 | D10 **BankOne discovery (Pettysave)**: vendor data-access route (DB/API/export), data dictionary, product catalogue (CASA, TD, loans), entry codes, tellers/branches, NIBSS/card/bills provider contracts (Entrazact, PurePay), CBN return process; resolution of the 761 classification discrepancy | Discovery pack | Sizing for the P6-A..P8-B tracks confirmed; build-vs-buy re-confirmed (ADR-010 [A]) |
 | D11 **Certification onboarding**: name an owner and start date for NIBSS membership or sponsor/aggregator route, card processor and PCI-DSS scoping | Owner + start month | **Deferred by leadership (2026-11-21)** until the bank-tenant track is scheduled. Must start at least 6 months before P6-C begins [A lead time]; tracked as R-REG-03 |
+| D12 **Pin the API contract** (ADR-012): confirm the exact Fineract version LendLot and the Giro tenant run; export that version's OpenAPI document; list every path and field our consumers use against it | `docs/api/fineract-openapi-<version>.yaml` (produced in P0) + diff of consumer usage | Every endpoint in D2.2 §2 and D2.7 §4 exists in the pinned document with the same field names; version-sensitive [A] items in the specs closed |
 | D9 **FD policy workshop** (finance, treasury, product): balance-sheet owner of deposits, accrual start (funding vs deployment), tenure `'2'` meaning, premature closure, WHT on interest, quarter definition, Giro wallet in or out of scope | Signed decision sheet | All [A] items in fixed-deposits §14 closed |
 
 ## 3. Phase P0: Foundations
@@ -123,7 +124,7 @@ gantt
 | Schedule engine | Flat | Equal installments, last-period adjust | `FlatScheduleGenerator` | Products | Library | 100% golden parity (all components, all periods) | Golden + property | **P0** |
 | Schedule engine | Declining | EMI, equal principal, DAILY/period interest | Generators | Products | Library | 100% golden parity | Golden + property | P1 |
 | Schedule engine | Calendar | Holiday policies, month-end clamp | Integrate `CalendarService` | Org | | Edge-case suite (Jan 31, Feb 29, Dec 31) | Golden | P0 |
-| Schedule engine | Calculate API | Native + compat L2 | `CalculateScheduleQuery` | Above | API | Compat L2 corpus: totals equal to the kobo | Contract | P0 |
+| Schedule engine | Calculate API | `POST /loans?command=calculateLoanSchedule` (Fineract as-is, L2) | `CalculateScheduleQuery` | Above | API | L2 corpus: totals equal to the kobo | Contract | P0 |
 
 **G2 exit:** schedule parity 100%, plus finance SME sign-off on 20 hand-checked cases.
 
@@ -133,20 +134,20 @@ gantt
 |---|---|---|---|---|---|---|---|---|
 | Accounting | CoA | Template seeding, CRUD | Tables, seeder from the production CoA export | P-D D2 | Module | Production CoA reproducible per tenant | Integration | P0 |
 | Accounting | Posting engine | Rules, mapping resolution, closures, balances | `PostingService`, `posting_rule` seed, deferred balance trigger, striping | CoA, products | Module | Unbalanced insert fails at commit; property test keeps the TB at 0 | Property | **P0** |
-| Accounting | Manual JE, closures, TB | Maker-checker JEs, closures, trial balance | Commands, queries | Posting | API | Closed period returns 423 | Integration | P1 |
+| Accounting | Manual JE, closures, TB | Maker-checker JEs, closures, trial balance | Commands, queries | Posting | API | Closed period returns 403 (closed-period code) | Integration | P1 |
 | Kernel | Account kernel (ADR-011) | `financial_account`, `ProductEngine<Terms>`, balance components | Account table and status-machine infrastructure; the `ProductEngine` contract; engine registry; holds model; statement service (running balance from ledger lines) | Posting, clients | `src/kernel/account` | Contract tests run against a stub engine; statement closing = ledger balance | Unit + property | **P0** |
 | Kernel | `InterestMath` | Day-count bases, rate conversion, rounding-remainder carry | One pure module used by every engine; golden against the schedule-engine fixtures and Fineract savings interest | — | `src/kernel/interest` | Schedule-engine golden suite still 100%; savings interest fixtures 100% | Golden + property | **P0** |
 | Lending | `LoanEngine` | Implement the contract for loans | Wrap the schedule engine, allocation and accrual as an engine; status machine with Fineract codes | Account kernel | Engine | Every P3 lifecycle and transaction test passes through the engine, not around it | Integration | **P0** |
 | Loan lifecycle | Submit/approve/undo/reject/withdraw | State machine | `LoanAggregate`, commands | Products, schedule, clients | Module | Exhaustive state × command matrix | Unit | P0 |
 | Loan lifecycle | Disburse/undo | Regenerate schedule, fees at disbursement, upfront accrual postings | Commands + postings | Posting | | GL lines equal Fineract golden journal by role | Golden | **P0** |
-| Loan lifecycle | Composite booking | `POST /v1/loans/book` | Command | Above | | Atomic: failure leaves no rows | Integration | P0 |
+| Loan lifecycle | Composite booking | `POST /batches?enclosingTransaction=true` (Fineract batch API as-is: create → approve → disburse chained by `$.loanId`) | Batch executor over the command bus | Above | | Atomic: failure leaves no rows | Integration | P0 |
 | Loan lifecycle | Top-up | Atomic close of the previous loan | Command (flag) | Transactions | | Old loan CLOSED, new ACTIVE, clearing nets 0 | Integration | P2 |
 | Loan transactions | Repayment | Allocation (mifos-standard + live strategies), idempotency, value dating | `AllocationStrategy`, `MakeRepayment`, unique external ref | Lifecycle | Module | 100% golden allocation parity; duplicate ref returns the original | Golden + concurrency | **P0** |
 | Loan transactions | Backdating + replay | Replay engine, delta postings | `ReplayEngine`, `PostingDeltaCalculator` | Repayment | | Permutation property: arrival order irrelevant | Property | P0 |
 | Loan transactions | Reversal | By id or ref, reopen, policy guards | `ReverseTransaction` | Replay | | Reopen + contra entries + events | Integration | P0 |
 | Loan transactions | Overpayment, refund, interest waiver | | Commands | Repayment | | Status 700 ↔ 600 transitions | Unit | P1 |
-| Loan transactions | Batch repayments | `POST /v1/repayments/batch` | Fan-out with per-item txn | Repayment | | 500 items under 10 s; per-item results | Perf | P1 |
-| Compat | Loans + transactions | L3–L10, T1–T2 | Mappers incl. `[y,m,d]` dates, status booleans, derived idempotency | All above | Compat routes | Recorded corpus green on the consumed fields | Contract | P0 |
+| Loan transactions | Batch repayments | `POST /batches` (non-enclosing) with one repayment request per item | Fan-out with per-item txn | Repayment | | 500 items under 10 s; per-item results | Perf | P1 |
+| API | Loans + transactions | L3–L10, T1–T2 as Fineract | Mappers incl. `[y,m,d]` dates, status booleans, derived idempotency | All above | Fineract routes | Recorded corpus green on the consumed fields; oracle diff green | Contract | P0 |
 | Investor | Design only | On-lending target model ADR | Workshop + ADR-010 | — | ADR | Signed by finance and legal | — | P1 |
 
 **G3 exit:** E2E scenario suite (book → partial → late → reversal → payoff) balanced and golden-equal. Finance sign-off on the posting matrix. **Kernel API frozen**: `financial_account`, `ProductEngine`, `InterestMath`, holds and statements are versioned, and later changes need an ADR. Squad 2 starts the deposit engines only after this gate. Duration 10 weeks (8 + 2 for ADR-011).
@@ -173,8 +174,8 @@ gantt
 | Reporting | Compat reports | ActiveLoansSummary, Aging Detail | Snapshot tables, adapters | P-D D3, COB | | Full diff vs LendLot on a seeded portfolio = 0 | Contract | **P0** |
 | Reporting | Native catalogue | TB, GL, BS, IS, PAR, aging, registers, clearing recon | Report modules | Accounting | | Finance UAT pass | UAT | P1 |
 | Events | Webhooks | Subscriptions, signing, retries, DLQ, replay | Deliverer, APIs | Outbox | | 10k events with 1% failure injection: all eventually delivered once-or-more, in per-loan order | Chaos | P1 |
-| Compat | Completion | Remaining endpoints, error shapes, usage metrics | | All | Facade | 100% of the recorded corpus | Contract | P0 |
-| SDK | `@veend/cba-client` | Typed native client, retries with idempotency keys, webhook verifier | Package | Native API | npm package | Used by the veend-tenant spike | Unit | P1 |
+| API | Completion (ADR-012) | Remaining Fineract endpoints in scope (§2 of api-design), error shapes, schema suite against the pinned OpenAPI, usage metrics per consumer | | All | API layer | 100% of the recorded corpus; schema suite green | Contract | P0 |
+| SDK | `@veend/cba-client` | Typed JavaScript client generated from the pinned Fineract OpenAPI plus extensions; retries with `Idempotency-Key`; webhook verifier. Optional for consumers | Package | Fineract API | npm package | Used by the veend-tenant spike | Unit | P1 |
 | Reconciliation | Receipt register, statement import, matching, controls (a)–(g), exceptions | See [spec](05-modules/reconciliation-exceptions.md) | Tables, matcher, control runner | Accounting, COB | Module | Injected drift detected; duplicate callback produces one posting and zero exceptions; pending receipt changes no balance | Integration + fault injection | P0 (controls) / P1 |
 | Reporting | Statements, call-over, report metadata, CBN core returns (300, 1000, 761, 771, 763), `rpt_views` | FR-RPT-08..12 | Report modules | Accounting, COB | Reports | CBN returns tie to TB; statement closing = ledger; historical rerun reproducible | UAT with compliance | P1 |
 | UAT | Recovery-team UAT pack (disbursement, repayment, duplicate upload, reversal, pending/failed, statement, loan book, TB, historical rerun) | Evidence template per scenario | — | All | Signed UAT pack | Every scenario passes with retained evidence | UAT | **P0 gate (G5)** |
@@ -194,8 +195,8 @@ Depends on P3 (accounting, clients, the frozen kernel API) and P4 (COB framework
 | Fixed deposits | Payouts | Schedule, settlement API, worklist | Commands, query | COB steps | API | Settlement idempotent; amount mismatch needs override | Integration | P0 |
 | Fixed deposits | Deployments | Record and link to the lender-tenant loan; pending/compensated states | Command + inter-tenant record (minimal) | Platform | API | FD-09 scenario handled without changing the liability | Integration | P1 |
 | Fixed deposits | Accounting | Deposit, accrual, payout, maturity, premature, deployment postings | Posting rules (savings roles + 2 treasury roles) | Accounting | Rules | Sub-ledger = GL per account; finance sign-off | Property + golden | **P0** |
-| Compat | Giro savings | G-C1, G-C2, G-S1..G-S6 (+ wallet-mirror stub, holds) | Mappers | Above | Routes | Giro `APICalls` corpus green | Contract | P0 |
-| SDK | Deposits client | `@veend/cba-client` deposits namespace | Package | Native API | npm | Used by the Giro spike | Unit | P1 |
+| API | Giro savings and fixed-deposit routes | G-C1, G-C2, G-S1..G-S6 as Fineract (+ wallet-mirror stub, holds); `/fixeddepositaccounts` for new accounts | Mappers | Above | Routes | Giro `APICalls` corpus green | Contract | P0 |
+| SDK | Deposits client | `@veend/cba-client` fixed-deposit namespace (`/fixeddepositaccounts`, payouts, deployments) | Package | Fineract API | npm | Used by the Giro spike | Unit | P1 |
 
 ## 8b. Banking, risk, regulatory and enterprise tracks (ADR-010)
 
@@ -260,7 +261,7 @@ See [07-migration-strategy.md §12](07-migration-strategy.md#12-giro-fixed-depos
 1. ~~Rescheduling~~ (moved into scope: P7-R, [spec](05-modules/restructuring-rescheduling.md))
 2. On-lending participation model ([spec](05-modules/future/investor.md))
 3. Interest recalculation and progressive loans
-4. veend-tenant M4–M5: event-driven mirror and native API; facade retirement
+4. veend-tenant M4: event-driven mirror (M5 removed by ADR-012: there is no native API to migrate to)
 5. Credit-bureau reporting extracts; regulator returns
 6. Kafka event sink
 7. Giro wallet ledger onto Fineract-Mod savings (if D9 decides it is in scope); recurring deposits; FD rollover and compounding

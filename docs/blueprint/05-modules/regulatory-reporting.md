@@ -61,7 +61,18 @@ CREATE TABLE bureau_enquiry (id BIGSERIAL PRIMARY KEY, client_id BIGINT, bureau 
 
 ## 6. API endpoints
 
-`GET /v1/regulatory-returns` (catalogue), `POST /v1/regulatory-returns/{code}/runs` (`{reportingDate}`), `GET …/runs/{id}` (validation and file), `POST …/runs/{id}/approve`, `POST …/runs/{id}/submitted` (portal ref), `GET/PUT /v1/regulatory-returns/{code}/mappings`, `POST /v1/bureau-submissions`, `POST /v1/bureau-enquiries`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT /CreditBureauConfiguration/...` (`creditBureau`, `mappings`, `organisationCreditBureau`, `configuration/{bureauId}`) | Fineract [V] (`CreditBureauConfiguration`) | Bureau setup (CRC, FirstCentral, CreditRegistry) |
+| `POST /creditBureauIntegration/creditReport`, `GET /creditBureauIntegration/creditReport?...`, `POST /creditBureauIntegration/addCreditReport` | Fineract [V] (`creditBureauIntegration`) | Bureau enquiries at appraisal (consent-gated); reports stored encrypted |
+| `POST /bureausubmissions` (`{bureau, period}`), `GET /bureausubmissions/{id}`, `POST /bureausubmissions/{id}?command=approve|submit|resubmit` | [Extension] | Monthly borrower and facility files |
+| `GET /regulatoryreturns` (catalogue), `GET /regulatoryreturns/{code}`, `GET/PUT /regulatoryreturns/{code}/mappings` | [Extension] | Versioned mappings (BR-REG-06) |
+| `POST /regulatoryreturns/{code}/runs` (`{reportingDate}`), `GET .../runs/{id}` (validation, file hash), `POST .../runs/{id}?command=approve|submit|override` | [Extension] | Validation rules a–f; compliance override with reason |
+| `GET /runreports/MMFBR300?R_reportingDate=` and one `/runreports` name per schedule | Fineract [V] mechanism | Read-only rendering of a run |
+| `POST /manualinputs` (placements, borrowings, staff counts), `?command=approve` | [Extension] | Non-CBA inputs with evidence (BR-REG-12) |
+| `GET /amlalerts?type=CTR|STR`, `POST /amlalerts/{id}?command=file|dismiss` | [Extension] | Restricted to compliance roles |
 
 ## 7. Service-layer responsibilities
 

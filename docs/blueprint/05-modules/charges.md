@@ -66,11 +66,15 @@ CREATE TABLE loan_installment_charge (loan_charge_id BIGINT REFERENCES loan_char
 
 ## 6. API endpoints
 
-- **Native:**
-  - `GET/POST /v1/charges`, `PATCH/DELETE /v1/charges/{id}`
-  - `POST /v1/loans/{id}/charges`
-  - `POST /v1/loans/{id}/charges/{lcId}/waiver` (`{installmentNumber?}`), `DELETE /v1/loans/{id}/charges/{lcId}` (pre-disbursement only)
-- **Compat:** `POST /charges` (returns `{resourceId}`), `PUT /charges/{id}` (returns `{resourceId, changes}`), `DELETE /charges/{id}` (returns `{resourceId}`).
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET /charges`, `GET /charges/{id}`, `GET /charges/template`, `POST /charges` → `{resourceId}`, `PUT /charges/{id}` → `{resourceId, changes}`, `DELETE /charges/{id}` (P4–P6) | Fineract [V] | Charge time and calculation type ids as Fineract |
+| `POST /loans/{id}/charges`, `GET /loans/{id}/charges`, `GET /loans/{id}/charges/{chargeId}`, `PUT /loans/{id}/charges/{chargeId}`, `DELETE /loans/{id}/charges/{chargeId}` (pre-disbursement) | Fineract [V] |  |
+| `POST /loans/{id}/charges/{chargeId}?command=waive|pay|adjustment` | Fineract [V] | `waive` takes `installmentNumber` for instalment fees |
+| `POST /savingsaccounts/{id}/charges`, `POST /savingsaccounts/{id}/charges/{chargeId}?command=pay|waive|inactivate` | Fineract [V] | Deposit charges (Deposits capability) |
+| `POST /clients/{id}/charges`, `?command=pay|waive` | Fineract [V] |  |
 
 ## 7. Service-layer responsibilities
 

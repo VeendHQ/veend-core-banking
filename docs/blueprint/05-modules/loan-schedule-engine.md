@@ -92,8 +92,13 @@ CREATE TABLE loan_installment (id BIGSERIAL PRIMARY KEY, loan_id BIGINT NOT NULL
 
 ## 6. API endpoints
 
-- Native: `POST /v1/loan-schedules/calculate` (`{productId, principal, numberOfRepayments, interestRatePerPeriod?, expectedDisbursementDate, charges?}`). The response has amounts as strings.
-- Compat: `POST /loans?command=calculateLoanSchedule` ([V] veend-tenant body fields listed in D2.2 L2).
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `POST /loans?command=calculateLoanSchedule` (L2) | Fineract [V] | Stateless; body fields as veend-tenant sends them (D2.2 L2); response is the Fineract `repaymentSchedule` shape with `periods[]` and totals |
+| `GET /loans/{id}/schedule` [A version] | Fineract [V] resource root | Current schedule for an existing loan |
+| `GET /loans/{id}?associations=repaymentSchedule` | Fineract [V] | The schedule as stored, with `periods[]` |
 
 ## 7. Service-layer responsibilities
 

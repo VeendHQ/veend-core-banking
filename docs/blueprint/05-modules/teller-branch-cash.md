@@ -56,7 +56,18 @@ CREATE TABLE interbranch_account (office_id BIGINT, counterparty_office_id BIGIN
 
 ## 6. API endpoints
 
-`GET/POST /v1/vaults`, `GET/POST /v1/tellers`, `POST /v1/tellers/{id}/sessions` (open), `POST /v1/teller-sessions/{id}/close`, `POST /v1/cash-movements`, `POST /v1/teller-sessions/{id}/cash-deposits`, `/cash-withdrawals`, `/loan-repayments`, `GET /v1/tellers/{id}/position`, `GET /v1/branch-reconciliation?date`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT/DELETE /tellers`, `/tellers/{tellerId}` | Fineract [V] (`TellerApiResource`) | A teller = a till/branch cash point |
+| `GET/POST/PUT/DELETE /tellers/{tellerId}/cashiers`, `/tellers/{tellerId}/cashiers/{cashierId}`, `GET .../cashiers/template` | Fineract [V] | Cashier assignment with start/end dates and hours |
+| `POST /tellers/{tellerId}/cashiers/{cashierId}/allocate`, `POST .../settle` | Fineract [V] | Open-of-day allocation from the vault; end-of-day settlement to the vault |
+| `GET /tellers/{tellerId}/cashiers/{cashierId}/transactions`, `GET .../summaryandtransactions`, `GET .../transactions/template` | Fineract [V] | Teller position and EOD balancing |
+| `POST /savingsaccounts/{id}/transactions?command=deposit|withdrawal` and `POST /loans/{id}/transactions?command=repayment` with the teller's `paymentTypeId` | Fineract [V] | Cash transactions post through the account commands, tagged to the cashier session |
+| `GET/POST /officetransactions` | Fineract [V] | Inter-branch cash movements |
+| `GET/POST /vaults`, `POST /vaults/{id}/movements` | [Extension] | Vault register and vault-to-till movements beyond `officetransactions` |
+| `GET /runreports/TellerPosition?R_tellerId=&R_date=`, `GET /runreports/BranchReconciliation?R_officeId=&R_date=` | Fineract [V] mechanism | Branch recon control |
 
 ## 7. Service-layer responsibilities
 

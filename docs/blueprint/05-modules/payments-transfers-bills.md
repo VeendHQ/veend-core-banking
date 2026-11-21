@@ -64,7 +64,21 @@ CREATE TABLE payment_dispute (id BIGSERIAL PRIMARY KEY, payment_id BIGINT, type 
 
 ## 6. API endpoints
 
-`GET /v1/institutions`, `POST /v1/name-enquiry`, `POST /v1/payments/transfers`, `POST /v1/payments/bulk`, `GET /v1/payments/{id}`, `POST /v1/payments/{id}/requery`, `GET /v1/billers?category`, `POST /v1/payments/bills/validate`, `POST /v1/payments/bills`, `POST /v1/mandates`, `POST /v1/mandates/{id}/debit`, `GET/POST /v1/payment-disputes`, `POST /internal/nibss/inbound` (provider callback, mTLS/IP-allowlisted).
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `POST /accounttransfers` | Fineract [V] | Internal transfers (same tenant) |
+| `GET /institutions`, `POST /institutions?command=refresh` | [Extension] | NIBSS institution directory |
+| `POST /nameenquiries` (`{accountNumber, institutionCode}`) | [Extension] | NIP name enquiry |
+| `POST /payments` (`{debitAccountId, beneficiary{...}, amount, narration, externalId, channel}`), `GET /payments/{id}`, `GET /payments?externalId=&status=&fromDate=&toDate=` | [Extension] | The single payment lifecycle (`INITIATED … DISPUTED`) |
+| `POST /payments/{id}?command=requery|cancel|retry` | [Extension] commands | TSQ requery |
+| `POST /batches` with `POST /payments` items | Fineract [V] | Bulk payments (salary, vendor); per-item results |
+| `GET /billers?category=`, `POST /billpayments?command=validate`, `POST /billpayments`, `GET /billpayments/{id}` | [Extension] | Entrazact / PurePay adapters behind one shape |
+| `POST /mandates`, `GET /mandates/{id}`, `POST /mandates/{id}?command=activate|debit|cancel` | [Extension] | e-Mandates |
+| `POST /paymentdisputes`, `GET /paymentdisputes?channel=&status=`, `POST /paymentdisputes/{id}?command=accept|reject|resolve|provisionalCredit` | [Extension] | The one dispute workflow (cards reuse it) |
+| `POST /internal/nibss/inbound`, `POST /internal/nibss/tsq` | Fineract `/internal/*` convention [V] | Inbound NIP credits via `channel-api` and the `pending_credit` queue; mTLS/IP allow-list |
+| `GET /runreports/PaymentRegister?R_fromDate=&R_toDate=&R_channel=` | Fineract [V] mechanism | Receipt register report |
 
 ## 7. Service-layer responsibilities
 

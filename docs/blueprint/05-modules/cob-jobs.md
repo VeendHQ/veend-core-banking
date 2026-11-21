@@ -58,7 +58,7 @@ It also hosts the scheduler for other periodic jobs.
 | BR-COB-06 | **Penalties** per [charges BR-CHG-05], unique per (loan_charge source, installment, occurrence) |
 | BR-COB-07 | **Invariant:** `loan.*_outstanding = Σ installments(due − paid − waived − written_off)`, and `Σ journal_line(LOAN_PORTFOLIO role accounts, loan_id) = principal_outstanding`. A violation sets the loan `integrity_hold=true` (blocking further commands except reads) and raises a P1 alert |
 | BR-COB-08 | COB for date D cannot start until COB for D−1 has SUCCEEDED for that tenant |
-| BR-COB-09 | During a partition's processing, online commands on its loans wait up to 3 s for the lock, then return 503 `COB_IN_PROGRESS` with `Retry-After` |
+| BR-COB-09 | During a partition's processing, online commands on its loans wait up to 3 s for the lock, then return 409, as Fineract's `COBApiFilter` does, with `Retry-After` |
 
 ## 5. Data model
 
@@ -78,12 +78,16 @@ CREATE TABLE loan_delinquency_history (id BIGSERIAL PRIMARY KEY, loan_id BIGINT,
 
 ## 6. API endpoints
 
-- `GET /v1/cob/runs?from&to`, `GET /v1/cob/runs/{date}`
-- `POST /v1/cob/runs/{date}/retry` (failed partitions)
-- `POST /v1/cob/pause`, `/resume`
-- `POST /v1/loans/{id}/catch-up` (inline COB)
-- `GET/POST /v1/delinquency-buckets`
-- `GET /v1/loans/{id}/delinquency`
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET /jobs`, `POST /jobs/{jobId}?command=executeJob`, `GET /jobs/{jobId}/runhistory` | Fineract [V] | The COB job (`Loan COB`) and periodic jobs are listed here |
+| `GET /businessdate`, `POST /businessdate` | Fineract [V] | `COB_DATE` advances when the run completes |
+| `GET/POST/PUT/DELETE /delinquency/ranges`, `/delinquency/buckets` | Fineract [V] | DPD buckets |
+| `GET /loans/{id}?associations=delinquency` [A version]; `POST /loans/{id}/delinquency-actions` [A version] | Fineract [V] route family | Delinquency tags and pauses |
+| `POST /internal/cob/...` | Fineract [V] (`/v1/internal/cob`) | Internal only: retry a partition, pause/resume, catch up one loan |
+| `GET /cobruns?fromDate=&toDate=`, `GET /cobruns/{date}` | [Extension] | Run and partition status; also as `/runreports/COBRunStatus` |
 
 ## 7. Service-layer responsibilities
 

@@ -104,6 +104,6 @@ The two can disagree. See [defects-and-debt](../02-current-state/defects-and-deb
 
 ## 9. Implications for Fineract-Mod
 
-- **Compatibility contract:** the 23 live endpoints and the specific response fields veend-tenant reads (documented in D2) define the minimum LendLot-compat facade.
+- **Compatibility contract:** the 23 live endpoints and the specific response fields veend-tenant reads (documented in D2) define the minimum set the Fineract-Mod API must serve as-is (ADR-012).
 - **Fixing via the facade [R]:** Fineract-Mod can fix several defects at the boundary without touching veend-tenant. Examples: server-side idempotency keys, accepting an explicit `transactionDate`, and rejecting duplicate external references.
 - **Moving rules into the CBA [R]:** write-off, default/NPA classification and top-up should become CBA operations. That way the GL reflects reality. These changes require small, explicit veend-tenant changes (see D6).

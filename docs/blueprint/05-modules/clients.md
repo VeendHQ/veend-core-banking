@@ -41,7 +41,7 @@ This module is the CBA party record for each borrower: identity, contact details
 | ID | Rule |
 |---|---|
 | BR-CLI-01 | `mobileNo` is normalised: strip spaces, convert a leading `0` to `+234`. Stored as E.164 |
-| BR-CLI-02 | When creating, if an ACTIVE client exists with the same normalised `mobileNo` **or** `bvn_hash`, return **the existing client** with `200` and `"deduplicated": true` on the compat API. This matches the current `createBorrower` search-then-create behaviour ([V] `lendlot/index.js:515-525`). The native API returns 409 `CLIENT_EXISTS` with the existing id |
+| BR-CLI-02 | When creating, if an ACTIVE client exists with the same normalised `mobileNo` **or** `bvn_hash`, return **the existing client** with `200` and `"deduplicated": true` on every create (the Fineract client shape plus the additive field). This matches the current `createBorrower` search-then-create behaviour ([V] `lendlot/index.js:515-525`). OAuth2 clients may send `?strictCreate=true` to get 409 `error.msg.client.duplicate` instead [Extension parameter] |
 | BR-CLI-03 | `activationDate` ≥ the office opening date and ≤ the business date |
 | BR-CLI-04 | A client cannot be closed while it has loans in status 100/200/300/700 |
 | BR-CLI-05 | `externalId` is unique per tenant. veend-tenant should send `Users._id` (M2) |
@@ -68,19 +68,22 @@ CREATE INDEX ix_client_name ON client (lower(display_name) text_pattern_ops);
 
 ## 6. API endpoints
 
-**Native:**
-- `POST /v1/clients` (Idempotency-Key)
-- `GET /v1/clients/{id}`
-- `GET /v1/clients?mobileNo=&externalId=&bvn=`: the `bvn` value is hashed server-side and never logged.
-- `PATCH /v1/clients/{id}`
-- `POST /v1/clients/{id}/activation`, `/closure`
-- `GET /v1/clients/{id}/summary`
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
 
-**Compat:**
-- **C1** `GET /search?resource=clients,...&query=` returns `[{entityId, entityType:'CLIENT', entityMobileNo, entityName, entityAccountNo}]`.
-- **C2** `POST /clients` returns `{officeId, clientId, resourceId}`. It accepts the `datatables:[{registeredTableName:'userdata', data:{email}}]` payload and maps it to `client.email`.
-- **C3** `GET /clients/{id}` returns the Fineract client shape (`id, accountNo, status{id,code,value}, active, activationDate[y,m,d], firstname, lastname, displayName, mobileNo, officeId, officeName, timeline{…}`).
-- **C4** `PUT /clients/{id}` returns `{clientId, resourceId, changes}`. `PUT /datatables/userdata/{id}` maps to the email and attributes update.
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET /search?query=&resource=clients,...` (C1) | Fineract [V] | Returns `[{entityId, entityType:'CLIENT', entityMobileNo, entityName, entityAccountNo}]` |
+| `POST /clients` (C2), with `datatables:[{registeredTableName:'userdata', data:{email}}]` | Fineract [V] | Returns `{officeId, clientId, resourceId}`; `Idempotency-Key` honoured, `externalId` unique per tenant |
+| `GET /clients/{id}` (C3), `GET /clients/external-id/{externalId}` [A version], `GET /clients?externalId=&displayName=&officeId=&offset=&limit=` | Fineract [V] | Fineract client shape with `status{id,code,value}`, `timeline`, `[y,m,d]` dates |
+| `PUT /clients/{id}` (C4) | Fineract [V] | Returns `{clientId, resourceId, changes}` |
+| `POST /clients/{id}?command=activate|close|reject|withdraw|reactivate|undoRejection|undoWithdrawal|assignStaff|unassignStaff` | Fineract [V] | Status codes as Fineract |
+| `GET/POST/PUT/DELETE /clients/{id}/identifiers` | Fineract [V] | BVN/NIN stored encrypted; the identifier type is a code value |
+| `GET /clients/{id}/accounts` | Fineract [V] | Loan, savings and FD accounts; used by Giro |
+| `GET/POST/PUT/DELETE /clients/{id}/familymembers` | Fineract [V] | Next of kin |
+| `/clients/{id}/documents`, `/clients/{id}/images` | Fineract [V] (`/{entityType}/{entityId}/documents|images`) | KYC documents, photo |
+| `GET /clients/{id}/charges`, `POST /clients/{id}/charges` | Fineract [V] | Client-level fees (BANK tenants) |
+| `GET /clients/{id}?associations=...` summary fields (`BVN hash`, KYC tier, risk rating) | Additive fields | Optional extras on the Fineract shape; never renamed |
+| `GET /clients?bvn=` (hashed server-side, never logged) | [Extension] query parameter | Dedupe by BVN |
 
 ## 7. Service-layer responsibilities
 

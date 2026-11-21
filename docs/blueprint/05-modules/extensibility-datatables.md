@@ -32,12 +32,12 @@ This module lets tenants attach custom fields to clients, loans and products **w
 
 | ID | Rule | Enforced at |
 |---|---|---|
-| BR-EXT-01 | Unknown attribute keys are rejected on the native API. On the compat API they are stored under `attributes._legacy` with a warning log, so that veend-tenant is not broken | Validator |
+| BR-EXT-01 | Unknown attribute keys from OAuth2 clients sending `strict=true` are rejected. Otherwise they are stored under `attributes._legacy` with a warning log, so that veend-tenant is not broken | Validator |
 | BR-EXT-02 | Schema changes are additive within a version. Removing a field needs a migration that copies the data out | Schema versioning |
 | BR-EXT-03 | Attribute values are **never** used in financial calculations | Code review rule, lint |
 | BR-EXT-04 | The attributes document is capped at 16 KB per entity; larger payloads are rejected with 413 | Validator |
 | BR-EXT-05 | Searchable attributes get their index through a migration, never at runtime | Migration runner |
-| BR-EXT-06 | `_legacy` keys are reported monthly and must be promoted to the schema or dropped before the compat facade is retired | Compat metrics |
+| BR-EXT-06 | `_legacy` keys are reported monthly and must be promoted to the schema or dropped within one quarter | API metrics |
 
 ## 5. Data model
 
@@ -50,9 +50,17 @@ CREATE INDEX ix_loan_attr_mandate ON loan ((attributes->>'remitaMandateReference
 
 ## 6. API endpoints
 
-- `GET/POST /v1/attribute-schemas/{entity}`
-- `PATCH /v1/{entity}/{id}/attributes` (JSON merge patch)
-- Compat: `PUT /datatables/loandata/{loanId}`, `PUT /datatables/userdata/{clientId}`, `GET /datatables/userdata/{clientId}?genericResultSet=true` (shape `{columnHeaders:[{columnName}], data:[{row:[…]}]}`).
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET /datatables`, `POST /datatables` (register a table definition: `{datatableName, apptableName, columns[]}`), `PUT /datatables/{datatableName}`, `DELETE /datatables/{datatableName}` | Fineract [V] | Definitions are stored as versioned JSON Schemas (FR-EXT-01), not as physical tables; the API shape is unchanged |
+| `POST /datatables/register/{datatable}/{apptable}`, `POST /datatables/deregister/{datatable}` | Fineract [V] |  |
+| `GET /datatables/{datatable}/{apptableId}?genericResultSet=true` | Fineract [V] | Returns `{columnHeaders:[{columnName, columnType}], data:[{row:[...]}]}` |
+| `POST /datatables/{datatable}/{apptableId}`, `PUT /datatables/{datatable}/{apptableId}` (one-to-one), `PUT /datatables/{datatable}/{apptableId}/{datatableId}` (one-to-many) | Fineract [V] | `loandata` and `userdata` writes map to the `attributes` JSONB; unknown keys go to `_legacy` (BR-EXT-01) |
+| `DELETE /datatables/{datatable}/{apptableId}` | Fineract [V] |  |
+| `POST /datatables/{datatable}/query` | Fineract [V] | Searchable attributes only (BR-EXT-05) |
+| `datatables[]` inside `POST /clients` and `POST /loans` | Fineract [V] | Same mapping |
 
 ## 7. Service-layer responsibilities
 

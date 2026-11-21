@@ -56,7 +56,18 @@ CREATE TABLE guarantor (id BIGSERIAL PRIMARY KEY, loan_id BIGINT, client_id BIGI
 
 ## 6. API endpoints
 
-`GET/POST /v1/collateral-types`, `GET/POST /v1/clients/{id}/collateral`, `POST /v1/collateral/{id}/valuations`, `POST /v1/loans/{id}/collateral`, `DELETE /v1/loans/{id}/collateral/{cid}`, `GET/POST /v1/loans/{id}/guarantors`, `GET /v1/loans/{id}/coverage`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT/DELETE /collateral-management`, `/collateral-management/{id}`, `/collateral-management/template` | Fineract [V] | Collateral products/types with quality, base price, unit type and `pctToBase` (the haircut) |
+| `GET/POST/PUT/DELETE /clients/{clientId}/collaterals`, `/clients/{clientId}/collaterals/{id}` | Fineract [V] | Client collateral register (quantity × base price) |
+| `GET/POST/PUT/DELETE /loans/{loanId}/collaterals`, `/loans/{loanId}/collaterals/{id}`, `GET /loan-collateral-management/{id}` | Fineract [V] | Pledges with `quantity`; coverage computed from pledged value |
+| `GET/POST/PUT/DELETE /loans/{loanId}/guarantors`, `/loans/{loanId}/guarantors/{guarantorId}`, `GET /loans/{loanId}/guarantors/template`, `GET /loans/{loanId}/guarantors/accounts/template` | Fineract [V] | Existing client or external person; `guarantorFundingDetails` for deposit-backed guarantees (holds) |
+| `POST /loans/{id}?command=recoverGuarantees` | Fineract [V] | Call a guarantee |
+| `POST /clients/{clientId}/collaterals/{id}/valuations`, `GET .../valuations` | [Extension] | Valuation history, valuer, insurance, perfection |
+| `GET /loans/{loanId}/collaterals/coverage` | [Extension] | Coverage ratio and policy result (BR-COL-01) |
+| `/clients/{id}/documents` for title and insurance documents | Fineract [V] |  |
 
 ## 7. Service-layer responsibilities
 

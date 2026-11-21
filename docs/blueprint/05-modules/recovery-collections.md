@@ -59,7 +59,17 @@ CREATE TABLE recovery_commission (id BIGSERIAL PRIMARY KEY, case_id BIGINT, reco
 
 ## 6. API endpoints
 
-`GET /v1/recovery-cases?bucket&assignee&status`, `POST /v1/recovery-cases`, `POST /v1/recovery-cases/{id}/assign`, `POST /v1/recovery-cases/{id}/activities`, `POST /v1/recovery-cases/{id}/ptp`, `POST /v1/recovery-cases/{id}/escalate`, `GET /v1/recovery-dashboard`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET /recoverycases?bucket=&assignee=&status=&officeId=&offset=&limit=`, `GET /recoverycases/{id}`, `POST /recoverycases` (manual open), `GET /recoverycases/template` | [Extension] | Balances in the case view are read from the loan (read-only) |
+| `POST /recoverycases/{id}?command=assign|reassign|escalate|close|reopen` | [Extension] commands | Escalation types: `LEGAL`, `COLLATERAL_REALISATION`, `GUARANTOR_CALL`, `RESTRUCTURE_PROPOSAL` |
+| `POST /recoverycases/{id}/activities`, `GET /recoverycases/{id}/activities` | [Extension] | Append-only (BR-RCV-10) |
+| `POST /recoverycases/{id}/promisestopay`, `GET .../promisestopay` | [Extension] | Evaluated at COB |
+| `POST /recoverycases/{id}/commissions?command=approve|pay` | [Extension] | Paid through `/payments` |
+| `/loans/{id}/notes` (`/{resourceType}/{resourceId}/notes`) | Fineract [V] | Free-text notes also visible on the loan |
+| `GET /runreports/CollectionsByOfficer`, `/runreports/PTPKeptRate`, `/runreports/RollRates` | Fineract [V] mechanism | Dashboards |
 
 ## 7. Service-layer responsibilities
 

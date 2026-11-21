@@ -75,14 +75,23 @@ CREATE TABLE standing_instruction (id BIGSERIAL PRIMARY KEY, from_account BIGINT
 
 ## 6. API endpoints
 
-- `GET/POST /v1/casa-products`
-- `POST /v1/casa-accounts`, `GET /v1/casa-accounts/{id}`, `/by-nuban/{nuban}`
-- `POST /v1/casa-accounts/{id}/deposits`, `/withdrawals`, `/transfers`, `/holds`, `DELETE …/holds/{holdId}`
-- `POST /v1/casa-accounts/{id}/overdraft` (set/renew), `/activation`, `/closure`, `/reactivation`
-- `GET /v1/casa-accounts/{id}/balance`, `/transactions`, `/statement?from&to`
-- `POST /v1/commitment-plans`, `POST /v1/casa-accounts/{id}/early-break`
-- `GET/POST /v1/standing-instructions`
-- Compat (Giro): `/savingsaccounts/*` wallet-mirror ids and `holdAmount`/`releaseAmount` (D2.7 §4, G-S8/G-S9)
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT/DELETE /savingsproducts`, `/savingsproducts/{id}`, `/savingsproducts/template` | Fineract [V] | Overdraft (`allowOverdraft`, `overdraftLimit`, `nominalAnnualInterestRateOverdraft`), min balance, lock-in, WHT, dormancy fields as Fineract |
+| `POST /savingsaccounts`, `GET /savingsaccounts/{id}?associations=all|transactions|charges`, `GET /savingsaccounts?externalId=&offset=&limit=`, `PUT /savingsaccounts/{id}` | Fineract [V] | Returns `{savingsId, resourceId}`; `accountNo` is the NUBAN for BANK tenants |
+| `POST /savingsaccounts/{id}?command=approve|undoapproval|reject|withdrawnByApplicant|activate|close|calculateInterest|postInterest|applyAnnualFees|updateWithHoldTax|assignSavingsOfficer|unassignSavingsOfficer` | Fineract [V] (`SavingsAccountsApiResource`) |  |
+| `POST /savingsaccounts/{id}?command=blockCredit|unblockCredit|blockDebit|unblockDebit|block|unblock` | Fineract [V] (`SavingsApiConstants`) | Freezes and PND |
+| `POST /savingsaccounts/{id}/transactions?command=deposit|withdrawal|holdAmount|releaseAmount|postInterestAsOn` | Fineract [V] | `holdAmount`/`releaseAmount` are the kernel holds (G-S8/G-S9) |
+| `POST /savingsaccounts/{id}/transactions/{txId}?command=undo|modify`, `GET /savingsaccounts/{id}/transactions/{txId}` | Fineract [V] |  |
+| `GET /savingsaccounts/{id}/onholdtransactions` | Fineract [V] |  |
+| `GET/POST /savingsaccounts/{id}/charges`, `POST .../charges/{chargeId}?command=pay|waive|inactivate` | Fineract [V] |  |
+| `POST /accounttransfers`, `GET /accounttransfers/{id}`, `GET /accounttransfers/template` | Fineract [V] | Internal transfers between accounts |
+| `GET/POST/PUT/DELETE /standinginstructions`, `GET /standinginstructionrunhistory` | Fineract [V] |  |
+| `GET/POST /recurringdepositproducts`, `/recurringdepositaccounts`, `POST /recurringdepositaccounts/{id}?command=...`, `/recurringdepositaccounts/{id}/transactions` | Fineract [V] | Commitment/target-savings plans are **recurring deposits** as-is (`CommitmentEngine`); early break = `prematureClose` |
+| `GET /savingsaccounts?accountNo={nuban}` | [Extension] query parameter | NUBAN lookup for inbound credits |
+| `GET /runreports/SavingsStatement?R_accountId=&R_fromDate=&R_toDate=` | Fineract [V] mechanism | Statement = ledger (BR-RPT-05) |
 
 ## 7. Service-layer responsibilities
 

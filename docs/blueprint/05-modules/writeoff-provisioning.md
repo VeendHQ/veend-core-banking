@@ -26,7 +26,7 @@ This module recognises credit losses correctly in the books. It covers:
 | FR-WO-07 | Reports: write-off register, recovery register, provisioning schedule |
 | FR-WO-09 | **Expected credit loss** (recovery-team F-37; phase P7-G): `ECL = EAD × PD × LGD (× discount)`. 12-month PD for Stage 1, lifetime PD for Stages 2–3. PD from roll-rate/transition matrices per product segment (from COB delinquency history), LGD from recovery history and collateral coverage. Forward-looking overlay as a management input. A monthly ECL run produces the IFRS impairment allowance; the **regulatory risk reserve** = max(0, prudential provision − IFRS ECL), transferred via [shareholder-management](shareholder-management.md) FR-SHR-07. Model parameters are versioned and approved [A: model validation by finance/risk] |
 | FR-WO-10 | **Provision billing / provision loans / provision overdrawn accounts** (F-31–F-33): the monthly run covers loans and overdrawn CASA (classification from FR-SAV-07), with per-account provision detail ("provision loans") and a posted summary ("provision billing") |
-| FR-WO-08 | Bulk write-off: `POST /v1/write-offs/batch` (up to 500 loans, per-item results) for the portfolio clean-up during migration |
+| FR-WO-08 | Bulk write-off: `POST /batches` with `writeoff` requests (up to 500 loans, per-item results) for the portfolio clean-up during migration |
 
 ## 3. Features
 
@@ -73,13 +73,20 @@ CREATE TABLE provisioning_entry_line (entry_id BIGINT REFERENCES provisioning_en
 
 ## 6. API endpoints
 
-- `POST /v1/loans/{id}/write-off` (`{date, reason, note}`), `DELETE /v1/loans/{id}/write-off`
-- `POST /v1/loans/{id}/recoveries` (`{amount, valueDate, paymentType, externalRef}`)
-- `POST /v1/write-offs/batch`
-- `POST /v1/loans/{id}/charge-off`, `DELETE /v1/loans/{id}/charge-off`
-- `GET/POST /v1/provisioning-criteria`
-- `POST /v1/provisioning-entries` (`{runDate}`, creates a DRAFT), `POST /v1/provisioning-entries/{id}/post`, `GET /v1/provisioning-entries/{id}`
-- Compat: `POST /loans/{id}/transactions?command=writeoff` and `?command=recoverypayment`, for veend-tenant change M3 when it moves from local flags to CBA write-offs.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `POST /loans/{id}/transactions?command=writeoff` (`transactionDate`, `note`) | Fineract [V] | Maker-checker; status 601 |
+| `POST /loans/{id}/transactions?command=undowriteoff` | Fineract [V] |  |
+| `POST /loans/{id}/transactions?command=recoverypayment` | Fineract [V] | Repayments on a written-off loan are routed here (D6 §4) |
+| `POST /loans/{id}/transactions?command=chargeOff|undoChargeOff` [A version] | Fineract [V] on newer releases | Charge-off where policy uses it |
+| `POST /batches` with `writeoff` requests | Fineract [V] | Bulk write-off |
+| `GET/POST/PUT/DELETE /provisioningcriteria`, `/provisioningcriteria/{id}`, `/provisioningcriteria/template` | Fineract [V] | CBN buckets and rates (BR-WO-04a basis recorded) |
+| `GET/POST /provisioningentries`, `GET /provisioningentries/{id}`, `GET /provisioningentries/{id}/entries`, `POST /provisioningentries/{id}?command=createjournalentry|recreateprovisioningentry` | Fineract [V] | Draft → posted |
+| `GET /provisioningcategory` | Fineract [V] |  |
+| `GET /loans/{id}/classification`, `GET /runreports/LoanClassification?R_asOf=&R_basis=` | [Extension] (Credit-risk engine output) | Single classification source for PAR, provisioning and CBN 761 |
+| `GET/POST /eclmodels`, `POST /eclruns`, `POST /eclruns/{id}?command=approve|post` | [Extension] | IFRS 9 ECL (FR-WO-09/10) |
 
 ## 7. Service-layer responsibilities
 

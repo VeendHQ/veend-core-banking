@@ -18,7 +18,7 @@ Every Fineract call veend-tenant can make. Source: `veend-tenant/services/lendlo
 | GET body leak | For GET, `data` (= `this.httpBody`) is sent as the **query string**. Because `httpBody` is shared and mutable, earlier POST fields leak into later GETs | [V] `services/request/index.js` (`options.qs = options.data`) |
 | Errors | Rejects with the Fineract error body (`err.response.body`) or `{type:'internal error'}` | [V] |
 
-## 2. Live endpoints (must be served by the Fineract-Mod LendLot-compat facade)
+## 2. Live endpoints (must be served as-is by the Fineract-Mod API, ADR-012)
 
 ### 2.1 Clients and datatables
 

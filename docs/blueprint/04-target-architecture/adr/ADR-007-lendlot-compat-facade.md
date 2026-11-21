@@ -1,6 +1,6 @@
 # ADR-007: LendLot-compatible API facade for zero-change cut-over
 
-- Status: Proposed [R]
+- Status: **Superseded in part by [ADR-012](ADR-012-fineract-api-as-is.md)** (2026-11-21). What remains in force: the API layer has no business rules; derived idempotency and strict schemas for known-bad payloads; the recorded-traffic contract suite as the cut-over gate; Giro as a second consumer. What is withdrawn: "only the live endpoints", the time-box, the removal six months after the last tenant, and the migration to a native `/v1`.
 
 ## Context
 

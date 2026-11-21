@@ -10,7 +10,8 @@ Likelihood (L) and Impact (I) are scored 1–5. Score = L × I. **≥ 15 = red**
 | R-ARC-02 | The modular monolith decays into coupling | 3 | 3 | 9 | Lint-enforced import boundaries; ledger independent of lending (ADR-004); architecture review per phase | Architect |
 | R-ARC-03 | Framework (template) upgrades conflict with hardening changes | 3 | 2 | 6 | Fork the hardened framework inside fineract-mod; upstream optional features only | Tech lead |
 | R-ARC-04 | Sequelize limits for complex SQL and locking | 3 | 3 | 9 | Raw SQL for posting, COB and reports (ADR-002); Kysely allowed in reporting | Tech lead |
-| R-ARC-05 | Compat facade becomes permanent | 3 | 3 | 9 | Usage metrics; time-boxed retirement (ADR-007); M5 on the roadmap | PO |
+| ~~R-ARC-05~~ | ~~Compat facade becomes permanent~~ Retired 2026-11-21: the Fineract API is the permanent API (ADR-012) | — | — | — | — | — |
+| R-API-01 | **Fineract version drift**: the API contract is pinned to the Fineract version LendLot runs, but sub-resource paths and command names differ between Fineract releases; consumers or docs may assume a different version | 3 | 3 | 9 | D12 pins the version and commits the OpenAPI document; schema suite in CI; specs mark version-sensitive items [A] until D12 closes | Architect |
 
 ## 2. Financial calculation risks
 

@@ -9,7 +9,7 @@ Every state change goes through `CommandBus.execute(command, principal)`.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant H as HTTP route (native or compat)
+    participant H as HTTP route (Fineract API layer, ADR-012)
     participant V as zod validation
     participant B as CommandBus
     participant I as Idempotency store
@@ -22,14 +22,14 @@ sequenceDiagram
     V->>B: execute(cmd, principal, idemKey)
     B->>I: lookup(tenant, client, key)
     alt seen with same hash
-        I-->>H: stored response (replay)
+        I-->>H: stored response, x-served-from-cache true
     else seen with different hash
-        I-->>H: 409 IDEMPOTENCY_KEY_REUSED
+        I-->>H: 409 idempotency key reused
     end
     B->>A: hasPermission(code)? needs approval?
     alt needs approval
         A->>TX: insert command_log PENDING_APPROVAL
-        A-->>H: 202 {commandId}
+        A-->>H: result with commandId, awaiting checker
     end
     B->>TX: BEGIN, SET LOCAL ROLE/search_path, insert command_log RUNNING
     TX->>HD: handle(cmd, ctx)
@@ -47,7 +47,7 @@ sequenceDiagram
 - **R1.** One command is one DB transaction. Any error rolls back everything, including the idempotency row, so a retry is safe.
 - **R2.** Domain logic is pure. It takes the loan aggregate plus inputs and returns the new state, postings and events. Handlers only orchestrate I/O.
 - **R3.** Lock order: `loan` row, then `client` (if needed). The GL is never locked: `gl_balance` uses `UPDATE … SET balance = balance + $1`, and row contention is bounded by the account count. For hot accounts (fund source) we use **striped balance rows** (N stripes summed on read) if contention exceeds 5 ms p95.
-- **R4.** Lock timeout `SET LOCAL lock_timeout = '3s'`. A timeout returns `409 CONCURRENT_MODIFICATION`, which is retryable.
+- **R4.** Lock timeout `SET LOCAL lock_timeout = '3s'`. A timeout returns 409 in Fineract's error shape, which is retryable.
 - **R5.** Statement timeout of 10 s for online commands; COB uses its own limits.
 
 ## 2. Loan transaction processing (the "replay" model)
@@ -71,7 +71,7 @@ flowchart LR
     MAP --> CL{GL closure check}
     CL -- ok --> JE[(journal_entry + lines)]
     JE --> BAL[(gl_balance)]
-    CL -- closed --> ERR[423 PERIOD_CLOSED]
+    CL -- closed --> ERR[403 closed period]
 ```
 
 **Posting rule table (MVP, accrual-based; mirrors [V] `AccrualBasedAccountingProcessorForLoan`):**
@@ -138,7 +138,7 @@ sequenceDiagram
 | Business date | `business_date(tenant, type ∈ {BUSINESS, COB}, date)`. BUSINESS defaults to "today in the tenant timezone" and is advanced by the clock at local midnight. COB date = BUSINESS − 1 |
 | COB trigger | The clock enqueues `cob.run(tenant, cobDate)` after the business date advances |
 | Partitioning | Active loans are split into partitions of 500 loan ids → Bull jobs `cob.partition(tenant, cobDate, [ids])` with concurrency N per tenant |
-| Per-loan steps (in order; mirrors [V] Fineract `cob/loan` steps) | 1. **Lock** (row-level `FOR UPDATE SKIP LOCKED`; online commands touching a locked loan return 503 `COB_IN_PROGRESS`) · 2. **CheckDueInstallments** → emit `loan.installment_due` · 3. **Overdue detection** and **arrears aging** (days past due by oldest unpaid installment) · 4. **Apply overdue penalties** (charges with time type OVERDUE_FEES(9)) · 5. **Periodic accrual** (ACCRUAL_PERIODIC products) · 6. **Delinquency classification** (buckets, NPA flag; interest suspension if configured) · 7. **Invariant check** (summary = schedule − allocations; sub-ledger = GL portfolio share) · 8. `last_cob_date = cobDate` |
+| Per-loan steps (in order; mirrors [V] Fineract `cob/loan` steps) | 1. **Lock** (row-level `FOR UPDATE SKIP LOCKED`; online commands touching a locked loan return 409 (as Fineract `COBApiFilter`)) · 2. **CheckDueInstallments** → emit `loan.installment_due` · 3. **Overdue detection** and **arrears aging** (days past due by oldest unpaid installment) · 4. **Apply overdue penalties** (charges with time type OVERDUE_FEES(9)) · 5. **Periodic accrual** (ACCRUAL_PERIODIC products) · 6. **Delinquency classification** (buckets, NPA flag; interest suspension if configured) · 7. **Invariant check** (summary = schedule − allocations; sub-ledger = GL portfolio share) · 8. `last_cob_date = cobDate` |
 | Deposit steps (per FD account, treasury tenant) | Funding-window expiry → daily interest accrual (Dr INTEREST_ON_SAVINGS / Cr INTEREST_PAYABLE) → payouts due → maturity. See [fixed-deposits §7](../05-modules/fixed-deposits.md#7-service-layer-responsibilities) |
 | Tenant-level steps | Snapshot reports (`rpt_aging`, `rpt_portfolio_summary` for compat), trial balance check, `cob.completed` event |
 | Resumability | `cob_run(tenant, date, status)` and `cob_partition(run_id, idx, status, attempts)`. Re-running a date only processes partitions not yet SUCCEEDED. Steps are idempotent per (loan, date) through a unique key on generated transactions `(loan_id, type, value_date, source='COB')` |

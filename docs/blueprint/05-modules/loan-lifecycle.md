@@ -27,14 +27,14 @@ This module manages the loan aggregate from application to closure: submission, 
 | FR-LN-12 | **Balance definitions** (RT-04; the recovery-team guide §3.3, §8). Every loan read model and report uses these exact fields, each documented in the API schema: `principalApproved`, `principalDisbursed`, `principalRepaid`, `principalNotYetDue` (BankOne's "Principal Bal."), `principalPastDue`, `totalPrincipalOutstanding` (= not-yet-due + past-due; BankOne's "Total Outst. Prin."), `interestAccrued`, `interestPastDue`, `feesUnpaid`, `penaltiesUnpaid`, `arrearsAmount` (= all past-due components), `totalOutstanding`, `daysPastDue`, `classification`, `eclStage`, `maturityDate`, `lastPaymentDate`, `lastPaymentAmount`, `nextDueDate`, `isRestructured`. **Never** substitute `totalPrincipalOutstanding` for `arrearsAmount` |
 | FR-LN-14 | **Application and appraisal workflow** (recovery-team F-34). Configurable stages per product, e.g. APPLICATION → DOCUMENTS → APPRAISAL (credit analysis: income, DTI, bureau report via [regulatory-reporting](regulatory-reporting.md) FR-REG-08, collateral coverage, risk score) → RECOMMENDATION → APPROVAL (tiered authority by amount: officer / branch manager / credit committee) → OFFER → ACCEPTANCE → DISBURSEMENT. A checklist, comments and documents are kept per stage. Auto-approval stays available for veend-tenant's digital flow (`BookLoan`) |
 | FR-LN-15 | **Loan tagging** for portfolio and regulatory reporting (F-63): account officer, economic sector (CBN sector list), lending model (individual/group/other), MDA and IPPIS number for payroll loans, repayment mode, region. As carried in the BankOne PAR [V structure] |
-| FR-LN-13 | **Recovery read model** `GET /v1/loans/recovery-view?classification=&dpdGte=`: the fields above plus client contact, product, officer and collateral/guarantor references, for the recovery team's tools. Read-only; recovery activity (calls, promises-to-pay, visits) stays in the recovery system and never changes balances |
+| FR-LN-13 | **Recovery read model** `GET /runreports/LoanRecoveryView?R_classification=&R_dpdGte=` (Fineract report mechanism): the fields above plus client contact, product, officer and collateral/guarantor references, for the recovery team's tools. Read-only; recovery activity (calls, promises-to-pay, visits) stays in the recovery system and never changes balances |
 
 ## 3. Features
 
 | Feature | Sub-feature | MVP? |
 |---|---|---|
 | Origination | Submit, modify (pre-approval), approve/undo, reject, withdraw | Yes |
-| Composite booking | `POST /v1/loans/book`; compat create → approve → (disburse) still supported | Yes |
+| Composite booking | `POST /batches?enclosingTransaction=true` (create → approve → disburse); separate calls still supported | Yes |
 | Disbursement | Single tranche, undo, net-of-fees | Yes |
 | Top-up | Atomic close of previous loan | Yes (flag; [A] business sign-off) |
 | Multi-tranche | | No |
@@ -46,7 +46,7 @@ This module manages the loan aggregate from application to closure: submission, 
 
 | ID | Rule |
 |---|---|
-| BR-LN-01 | State machine (see the diagram). Any other transition is 409 `INVALID_STATE` |
+| BR-LN-01 | State machine (see the diagram). Any other transition is rejected with 403 and a Fineract state code (for example `error.msg.loan.disbursal.not.allowed` [A exact code]) |
 | BR-LN-02 | Principal and repayments are within the product min/max. The rate is within min/max unless the product allows override [A] |
 | BR-LN-03 | The client must be ACTIVE on submit and disburse |
 | BR-LN-04 | Dates: `submittedOn ≤ approvedOn ≤ actualDisbursementDate ≤ businessDate`. A backdate beyond `max_backdate_days` needs maker-checker |
@@ -89,35 +89,21 @@ CREATE INDEX ix_loan_client ON loan(client_id); CREATE INDEX ix_loan_status ON l
 
 ## 6. API endpoints
 
-**Native:**
-- `POST /v1/loans`
-- `POST /v1/loans/book` (`{clientId, productId, principal, numberOfRepayments, interestRatePerPeriod?, submittedOn?, approve:true, disburse?:{date, paymentType, externalRef}, attributes, externalId}`)
-- `GET /v1/loans/{id}?include=schedule,transactions,charges`, `GET /v1/loans/external/{externalId}`
-- `GET /v1/clients/{id}/loans`
-- `POST /v1/loans/{id}/approval`, `DELETE /v1/loans/{id}/approval`, `POST /v1/loans/{id}/rejection`, `POST /v1/loans/{id}/withdrawal`
-- `POST /v1/loans/{id}/disbursements`, `DELETE /v1/loans/{id}/disbursements/last`
-- `GET /v1/loans/{id}/payoff-quote?date=`
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
 
-**Compat** (shapes per D2.2):
-- `POST /loans` returns `{officeId, clientId, loanId, resourceId}`.
-- `POST /loans/{id}?command=approve|undoApproval|reject|disburse` returns `{loanId, resourceId, changes}`.
-- `POST /loans/{id}/disbursements/editDisbursements` returns 400 unless a valid single-tranche payload is sent (DF-08).
-- `GET /loans/{id}?associations=all|repaymentSchedule`.
-
-Compat `GET /loans/{id}` must provide at minimum:
-
-```json
-{ "id": 48211, "accountNo": "000048211", "clientId": 902, "loanProductId": 7,
-  "principal": 100000, "approvedPrincipal": 100000, "interestRatePerPeriod": 4,
-  "status": {"id":300,"code":"loanStatusType.active","value":"Active","pendingApproval":false,"waitingForDisbursal":false,
-             "active":true,"closedObligationsMet":false,"closedWrittenOff":false,"closed":false,"overpaid":false},
-  "timeline": {"submittedOnDate":[2026,11,2],"approvedOnDate":[2026,11,2],"actualDisbursementDate":[2026,11,2],"expectedMaturityDate":[2027,5,2]},
-  "feeChargesAtDisbursementCharged": 2000,
-  "summary": {"totalRepayment": 0, "totalOutstanding": 124000, "principalOutstanding": 100000, "interestOutstanding": 24000, "feeChargesOutstanding": 0, "penaltyChargesOutstanding": 0},
-  "repaymentSchedule": {"totalPrincipalDisbursed":100000,"totalInterestCharged":24000,"totalFeeChargesCharged":2000,
-     "totalRepaymentExpected":126000,"totalRepayment":2000,"totalOutstanding":124000,"periods":[ ... ]},
-  "transactions": [{"id":990120,"type":{"id":1,"code":"loanTransactionType.disbursement"},"date":[2026,11,2],"amount":100000,"manuallyReversed":false}] }
-```
+| Endpoint | Source | Notes |
+|---|---|---|
+| `POST /loans` (L3) → `{officeId, clientId, loanId, resourceId}` | Fineract [V] | `externalId` unique per tenant; `Idempotency-Key`; `isTopup` + `loanIdToClose` for top-up/refinance |
+| `GET /loans/{id}?associations=all|repaymentSchedule|transactions|charges&exclude=guarantors` (L8) | Fineract [V] | Minimum shape below |
+| `GET /loans/external-id/{externalId}` [A version], `GET /loans?clientId=&externalId=&offset=&limit=` | Fineract [V] |  |
+| `POST /loans/{id}?command=approve|undoapproval|reject|withdrawnByApplicant|disburse|undodisbursal|undolastdisbursal|disburseToSavings|assignloanofficer|unassignloanofficer` (L4–L7) | Fineract [V] (`LoansApiResource`) | Returns `{loanId, resourceId, changes}` |
+| `PUT /loans/{id}` | Fineract [V] | Modify an application before approval |
+| `PUT /loans/{id}/disbursements/editDisbursements` | Fineract [V] | Multi-tranche only; malformed bodies return 400 (DF-08) |
+| `POST /batches?enclosingTransaction=true` with `POST /loans` → `POST /loans/$.loanId?command=approve` → `?command=disburse` | Fineract [V] (`BatchApiResource`) | Replaces the former bespoke `/loans/book`; one ACID transaction |
+| `GET /loans/{id}/transactions/template?command=prepayLoan&transactionDate=` (payoff quote) | Fineract [V] | Used by veend-tenant's `payoff` once M2 lands |
+| `POST /loans/{id}/transactions?command=close` | Fineract [V] | Close with obligations met where applicable |
+| `GET /clients/{id}/accounts` | Fineract [V] | Loans per client |
+| `GET /loans/{id}` additive fields: `delinquent`, `classification`, `restructureCount`, `appraisal` (FR-LN-12..15) | Additive fields | Optional extras |
 
 ## 7. Service-layer responsibilities
 
@@ -155,7 +141,7 @@ All of a command's entries share one `journal_entry` per transaction, dated with
 
 | Case | Behaviour |
 |---|---|
-| Disburse called twice (retry) | Idempotency replay. Without a key: 409 `INVALID_STATE` (already ACTIVE). The compat facade maps this to Fineract's error shape |
+| Disburse called twice (retry) | Idempotency replay. Without a key: 403 with Fineract's invalid-state code (already ACTIVE). Returned in Fineract's error shape |
 | Rail transfer fails after CBA disbursement | `DELETE /disbursements/last` (undo) by ops (maker-checker). Replaces today's missing path |
 | Booking composite fails at disbursement | The whole command rolls back; nothing is persisted. veend-tenant receives an error and can retry with the same key |
 | Rate override outside the range | 422 |

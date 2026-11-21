@@ -78,8 +78,16 @@ CREATE TABLE rpt_active_loans_summary (cob_date DATE, office_id BIGINT, currency
 
 ## 6. API endpoints
 
-- Native: `GET /v1/reports`, `GET /v1/reports/{code}?…` (`Accept: application/json | text/csv`).
-- Compat: `GET /runreports/{name}?R_*=…` (`genericResultSet=true` default).
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET /reports`, `GET /reports/{id}`, `GET /reports/template` | Fineract [V] | Catalogue is code-defined; no runtime SQL authoring (FR-RPT-01) |
+| `GET /runreports/ActiveLoansSummary?R_officeId=&R_currencyId=&R_parType=...` (R1), `GET /runreports/Aging%20Detail?R_officeId=1` (R2/R3) | Fineract [V] | Positional rows, column order pinned by contract tests |
+| `GET /runreports/{name}?R_*=&genericResultSet=true|false&exportCSV=true` | Fineract [V] | Every native report in §3 is a `/runreports` name: `TrialBalance`, `GeneralLedgerReport`, `BalanceSheet`, `IncomeStatement`, `PortfolioAtRisk`, `LoanStatement`, `SavingsStatement`, `CallOver`, `MMFBR300`, ... [A exact stock names from D12] |
+| `GET /runreports/{name}?...&exportPDF=true` [A version] | Fineract [V] where supported | Statements and call-over as PDF |
+| `POST /batchstatements`, `GET /batchstatements/{id}`, `GET /batchstatements/{id}/files` | [Extension] | Multiple and batch statements (FR-RPT-13) |
+| Report metadata (FR-RPT-08) returned as extra `columnHeaders` entries or an `x-report-metadata` response header | Additive | Never changes positional columns |
 
 ## 7. Service-layer responsibilities
 

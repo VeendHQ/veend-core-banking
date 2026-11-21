@@ -20,7 +20,7 @@ Numbered rules in the form `BR-<MOD>-NN`. Include the exact formulas, rounding, 
 The tables and key columns (types, constraints, indexes), plus a Mermaid ER diagram.
 
 ## 6. API endpoints
-The native `/v1` endpoints with request and response shapes, any LendLot-compat endpoints served, and their idempotency semantics.
+Endpoints under `/fineract-provider/api/v1`, Fineract as-is ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)), with `[Extension]` marking resources Fineract lacks; request and response shapes and idempotency semantics.
 
 ## 7. Service-layer responsibilities
 Commands, queries, domain services and the transaction boundaries.

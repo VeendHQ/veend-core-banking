@@ -60,7 +60,19 @@ CREATE TABLE entry_code (code TEXT PRIMARY KEY, description TEXT, direction CHAR
 
 ## 6. API endpoints
 
-`POST /v1/postings`, `GET /v1/postings/{id}`, `POST /v1/transfers/internal`, `POST /v1/batches` (upload), `GET /v1/batches/{id}`, `POST /v1/batches/{id}/submit`, `GET /v1/batches/{id}/result`, `GET /v1/approvals?type&status`, `POST /v1/reversals` (`{targetType, targetId, reason}`), `GET/POST /v1/entry-codes`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `POST /journalentries` (multi-leg: `debits[]`, `credits[]`, `referenceNumber`, `accountingRule`) | Fineract [V] | The single posting desk; maker-checker |
+| `POST /journalentries/{transactionId}?command=reverse` | Fineract [V] | Reversal of any posting, cash leg included |
+| `GET/POST/PUT/DELETE /accountingrules` | Fineract [V] | Entry codes = accounting rules (debit/credit account sets, tags) |
+| `GET/POST /codes`, `/codes/{id}/codevalues` | Fineract [V] | Narration and entry-code vocabularies |
+| `POST /accounttransfers` | Fineract [V] | Internal account-to-account transfers |
+| `POST /batches?enclosingTransaction=true|false` | Fineract [V] | Multi-posting batches with per-item results |
+| `GET /imports?entityType=journalEntries` [A], `POST /journalentries/uploadtemplate`, `GET /journalentries/downloadtemplate` | Fineract [V] bulk-import family | File batch upload (duplicate-upload guard by file hash and `Idempotency-Key`) |
+| `GET /makercheckers?...`, `POST /makercheckers/{auditId}?command=approve|reject` | Fineract [V] | The one approvals inbox |
+| `GET /journalentries?manualEntriesOnly=true&...`, `GET /runreports/CallOver?R_businessDate=` | Fineract [V] | Call-over |
 
 ## 7. Service-layer responsibilities
 

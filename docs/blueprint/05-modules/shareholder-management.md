@@ -57,7 +57,17 @@ CREATE TABLE dividend_entitlement (dividend_id BIGINT, shareholder_id BIGINT, gr
 
 ## 6. API endpoints
 
-`GET/POST /v1/share-classes`, `GET/POST /v1/shareholders`, `POST /v1/shareholders/{id}/share-deposits`, `POST /v1/share-allotments`, `POST /v1/share-transfers`, `POST /v1/dividends`, `POST /v1/dividends/{id}/pay`, `POST /v1/reserve-transfers`, `GET /v1/share-register`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT /products/share`, `/products/share/{id}`, `/products/share/template` | Fineract [V] (`/products/{type}`) | Share classes = share products (nominal, total shares, `minimumShares`, `nominalShares`, lock-in, dividend settings) |
+| `POST /accounts/share`, `GET /accounts/share/{id}`, `PUT /accounts/share/{id}`, `GET /accounts/share?offset=&limit=` | Fineract [V] (`/accounts/{type}`) | A shareholder = a client with a share account; `externalId` for the certificate number |
+| `POST /accounts/share/{id}?command=approve|undoapproval|reject|activate|close|applyadditionalshares|approveadditionalshares|rejectadditionalshares|redeemshares` [A verbs per version] | Fineract [V] (`ShareAccountApiConstants`) | Deposit for shares = `applyadditionalshares` pending approval; allotment = approval |
+| `POST /shareproduct/{productId}/dividend`, `GET /shareproduct/{productId}/dividend/{dividendId}`, `PUT .../dividend/{dividendId}?command=approve` | Fineract [V] | Dividend declaration, entitlements and WHT |
+| `POST /accounts/share/{id}?command=transfer` (`{toClientId, units, price}`) | [Extension] command | Transfers between holders; Fineract has no transfer |
+| `POST /journalentries` with accounting rule `STATUTORY_RESERVE` / `REGULATORY_RISK_RESERVE` | Fineract [V] | Reserve transfers through the posting desk; checker mandatory |
+| `GET /runreports/ShareRegister`, `/runreports/OwnershipAbove5Pct`, `/runreports/DividendSchedule` | Fineract [V] mechanism | CBN ownership reporting |
 
 ## 7. Service-layer responsibilities
 

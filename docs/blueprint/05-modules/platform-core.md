@@ -95,19 +95,24 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 
 ## 6. API endpoints
 
-| Method & path | Permission | Notes |
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
 |---|---|---|
-| `POST /platform/tenants` | PLATFORM_ADMIN | Body `{key, name, timezone, baseCurrency, coaTemplate}`. Idempotent on `key` |
-| `POST /oauth/token` | — | client_credentials |
-| `GET /v1/me` | any | principal, tenant, permissions |
-| `GET/POST/PATCH /v1/users`, `/v1/roles`, `GET /v1/permissions`, `PUT /v1/roles/{id}/permissions` | `*_USER`, `*_ROLE` | |
-| `GET /v1/maker-checker/config`, `PUT …/{permission}` | `UPDATE_MAKERCHECKER` | |
-| `GET /v1/commands?status=PENDING_APPROVAL` | `READ_MAKERCHECKER` | checker inbox |
-| `POST /v1/commands/{id}/approve` / `reject` | `<perm>_CHECKER` | |
-| `GET /v1/business-date`, `POST /v1/business-date/advance {to}` | `READ/UPDATE_BUSINESS_DATE` | |
-| `GET/PUT /v1/config/{key}` | `READ/UPDATE_CONFIGURATION` | |
-| `GET /v1/audit?entity&id` | `READ_AUDIT` | |
-| `GET /health/live`, `/health/ready` | — | |
+| `POST /authentication` (Basic → `base64EncodedAuthenticationKey`, `permissions[]`) | Fineract [V] | Allow-listed service clients only; argon2 hashes; rate-limited |
+| OAuth2 bearer tokens (client credentials / OIDC via the IdP); `GET /tenants/{tenantId}/oidc-config` | Fineract [V] resource; IdP is ours | Recommended for new clients |
+| `GET /userdetails` | Fineract [V] | Principal, tenant, permissions |
+| `GET/POST/PUT/DELETE /users`, `/users/{id}`, `/users/template`, `POST /users/{id}?command=...` [A version] | Fineract [V] | Password changes go to the IdP where OIDC is used |
+| `GET/POST/PUT /roles`, `/roles/{id}/permissions`, `POST /roles/{id}?command=enable|disable` | Fineract [V] |  |
+| `GET /permissions?makerCheckerable=true`, `PUT /permissions` (maker-checker config) | Fineract [V] | Replaces a bespoke `/maker-checker/config` |
+| `GET /makercheckers?...`, `GET /makercheckers/searchtemplate`, `POST /makercheckers/{auditId}?command=approve|reject`, `DELETE /makercheckers/{auditId}` | Fineract [V] | Checker inbox |
+| `GET /audits`, `GET /audits/{auditId}`, `GET /audits/searchtemplate` | Fineract [V] | Backed by `command_log`; before/after diff on the detail |
+| `GET /businessdate`, `POST /businessdate` (`{type: BUSINESS_DATE|COB_DATE, date}`) | Fineract [V] | Ops permission `UPDATE_BUSINESS_DATE` |
+| `GET/PUT /configurations`, `/configurations/{id}`, `/configurations/name/{name}` | Fineract [V] |  |
+| `GET /jobs`, `GET /jobs/{jobId}`, `POST /jobs/{jobId}?command=executeJob`, `GET /jobs/{jobId}/runhistory`, `PUT /jobs/{jobId}` | Fineract [V] | COB and periodic jobs appear here |
+| `POST /caches` | Fineract [V] | No-op acknowledgement |
+| `POST /tenants` (`{key, name, timezone, baseCurrency, coaTemplate}`) | [Extension] | Platform admin only; Fineract provisions tenants at DB level |
+| `GET /actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | Fineract (Spring actuator) [V] | Same path so existing probes work |
 
 ## 7. Service-layer responsibilities
 

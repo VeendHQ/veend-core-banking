@@ -64,13 +64,18 @@ CREATE TABLE working_days (id SMALLINT PRIMARY KEY DEFAULT 1, recurrence TEXT NO
 
 ## 6. API endpoints
 
-- `GET/POST /v1/offices`, `GET/PATCH /v1/offices/{id}`
-- `GET/POST /v1/staff`, `PATCH /v1/staff/{id}`
-- `GET /v1/currencies`, `PUT /v1/currencies` (enable/disable)
-- `GET/POST /v1/payment-types`, `PATCH /v1/payment-types/{id}`
-- `GET/POST /v1/holidays`, `POST /v1/holidays/{id}/activation`
-- `GET/PUT /v1/working-days`
-- Compat: none. The dead methods `getEmployers`, `createStaff`, etc. are **not** served.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT /offices`, `/offices/{id}`, `/offices/template` | Fineract [V] |  |
+| `GET/POST/PUT /staff`, `/staff/{id}` | Fineract [V] | `isLoanOfficer`, `isActive` as Fineract |
+| `GET /currencies`, `PUT /currencies` | Fineract [V] | Enable/disable |
+| `GET/POST/PUT/DELETE /paymenttypes`, `/paymenttypes/{id}` | Fineract [V] | Ids are stable per tenant (veend-tenant sends `paymentTypeId: 1`) |
+| `GET/POST/PUT/DELETE /holidays`, `/holidays/{id}`, `POST /holidays/{id}?command=activate` | Fineract [V] |  |
+| `GET/PUT /workingdays`, `GET /workingdays/template` | Fineract [V] |  |
+| `GET/POST /officetransactions` | Fineract [V] | Inter-office cash transfers; reused by Cash & branch |
+| Dead veend-tenant methods (`getEmployers`, `createStaff` variants) | — | Not served; 404 as documented in D2.2 |
 
 ## 7. Service-layer responsibilities
 

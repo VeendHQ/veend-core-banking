@@ -13,7 +13,7 @@ This module records every post-disbursement monetary event on a loan, allocates 
 
 | ID | Requirement |
 |---|---|
-| FR-TXN-01 | **Repayment:** `amount > 0`, `valueDate` (default = business date; ≤ business date; ≥ disbursement date), `paymentType` (code), `externalRef` (required on the native API), `note`. Returns the transaction id, the allocation, the new status and outstanding |
+| FR-TXN-01 | **Repayment:** `amount > 0`, `valueDate` (default = business date; ≤ business date; ≥ disbursement date), `paymentType` (code), `externalRef` (Fineract `externalId`; required for OAuth2 clients, derived for Basic-auth consumers), `note`. Returns the transaction id, the allocation, the new status and outstanding |
 | FR-TXN-02 | **Exactly-once:** `UNIQUE(payment_type_id, external_ref)` plus `Idempotency-Key` |
 | FR-TXN-03 | **Allocation** by strategy (MVP: `mifos-standard-strategy` = Penalties → Fees → Interest → Principal per installment, oldest due first, then future installments in order, then overpayment). Other strategies are added as live products require [A] |
 | FR-TXN-04 | **Backdated** transactions trigger replay of later transactions (see [processing §2](../04-target-architecture/processing.md#2-loan-transaction-processing-the-replay-model)) with delta postings |
@@ -37,7 +37,7 @@ This module records every post-disbursement monetary event on a loan, allocates 
 | Recovery repayment (after write-off) | Yes (see [writeoff-provisioning](writeoff-provisioning.md)) |
 | Re-age, re-amortize | Yes (P7-R, [restructuring-rescheduling](restructuring-rescheduling.md)) |
 | Charge-back, merchant refund, payout refund, goodwill | No (P9) |
-| Bulk repayment import | Yes: `POST /v1/repayments/batch` (up to 500 items, each idempotent; per-item results) for payroll files |
+| Bulk repayment import | Yes: `POST /batches` (up to 500 repayment requests, each idempotent; per-item results) for payroll files |
 
 ## 4. Business rules
 
@@ -70,16 +70,19 @@ CREATE INDEX ix_ltx_loan_date ON loan_transaction(loan_id, value_date, id) WHERE
 
 ## 6. API endpoints
 
-**Native:**
-- `POST /v1/loans/{id}/repayments`, `POST /v1/repayments/batch`
-- `GET /v1/loans/{id}/transactions`, `GET /v1/loans/{id}/transactions/{txId}`, `GET /v1/transactions?paymentType=&externalRef=`
-- `POST /v1/loans/{id}/transactions/{txId}/reversal`, `POST /v1/loans/{id}/transactions/reversal-by-ref`
-- `POST /v1/loans/{id}/refunds` (overpayment)
-- `POST /v1/loans/{id}/waivers/interest`
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
 
-**Compat:** T1 and T2 as in D2.2.
-- T1 accepts `paymentTypeId` (1 → MANUAL by default; mapping table per tenant), `transactionDate`, `note`, and optional `externalId` (a Fineract field), which maps to `externalRef`.
-- **Derived idempotency** when `externalId` is absent: `sha256(loanId|amount|transactionDate|note|paymentTypeId)` deduplicates within 24 h. This protects against DF-02 until veend-tenant sends references (M2). [R] A legitimate identical second payment on the same day with the same note is rare. veend-tenant's payroll references already differ by deduction date.
+| Endpoint | Source | Notes |
+|---|---|---|
+| `POST /loans/{id}/transactions?command=repayment` (T1) | Fineract [V] | `transactionDate`, `transactionAmount`, `paymentTypeId`, `externalId`, `note`; derived idempotency when `externalId` is absent (D6 §4) |
+| `POST /loans/{id}/transactions?command=goodwillCredit|payoutRefund|merchantIssuedRefund|interestPaymentWaiver|waiveinterest|chargeRefund|creditBalanceRefund|refundByCash|foreclosure|prepayLoan` | Fineract [V] (`LoanTransactionsApiResource`) | Overpayment refund = `creditBalanceRefund`; interest waiver = `waiveinterest` |
+| `GET /loans/{id}/transactions/{txId}`, `GET /loans/{id}/transactions/template?command=...` | Fineract [V] |  |
+| `POST /loans/{id}/transactions/{txId}` (adjust; `transactionAmount: 0` reverses) (T2) | Fineract [V] | Reversal posts contra entries and reopens the loan where needed |
+| `POST /loans/{id}/transactions/{txId}?command=undo` [A version] | Fineract [V] on newer releases | Explicit undo where the pinned version has it |
+| `GET /loans/{id}/transactions/external-id/{externalId}` [A version] | Fineract [V] route family | Reverse-by-reference: look up by `externalId`, then adjust by id |
+| `POST /batches` (non-enclosing) with repayment requests | Fineract [V] | Batch repayments; per-item result |
+| `GET /loans/{id}?associations=transactions` with `type{id, code, repayment...}`, `date[y,m,d]`, portions | Fineract [V] |  |
+| `GET /loans/{id}/transactions?paymentTypeId=&externalId=`  | [Extension] query parameters | Register lookup for reconciliation |
 
 ## 7. Service-layer responsibilities
 
@@ -117,11 +120,11 @@ All lines carry `loan_id` and `client_id`. The entry date is the value date.
 |---|---|
 | Same provider ref twice (webhook redelivery) | BR-TXN-01: the original is returned. Logged as a duplicate |
 | Concurrent repayments on the same loan | Serialised by `FOR UPDATE`. Both succeed in order |
-| Repayment on an APPROVED (not disbursed) loan | 409 `INVALID_STATE` |
+| Repayment on an APPROVED (not disbursed) loan | 403 with Fineract's invalid-state code |
 | Backdated repayment before a penalty's trigger date | Replay removes the penalty, with an ACCRUAL_ADJUSTMENT posting (see charges §12) |
 | Reverse a transaction on a CLOSED loan | Reopens to ACTIVE; emits `loan.reopened` |
 | Reverse when a later transaction has been reversed already | Replay considers only non-reversed transactions |
-| Value date in a closed period | 423 `PERIOD_CLOSED` |
+| Value date in a closed period | 403 with Fineract's closed-period code |
 | Repayment amount with 3 decimals for NGN | 400 |
 | Remita deduction posted twice by veend-tenant with the same `${loanId}_${date}` | The facade replays the first (derived key) and returns the same `resourceId` |
 

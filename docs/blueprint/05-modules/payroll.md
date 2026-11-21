@@ -55,7 +55,18 @@ CREATE TABLE payroll_line (run_id BIGINT, employee_id BIGINT, element_code TEXT,
 
 ## 6. API endpoints
 
-`GET/POST /v1/employees`, `GET/POST /v1/pay-elements`, `POST /v1/payroll-runs`, `POST /v1/payroll-runs/{id}/approve`, `POST /v1/payroll-runs/{id}/pay`, `GET /v1/payroll-runs/{id}/payslips`, `POST /v1/statutory-remittances`.
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT /employees`, `/employees/{id}`, `GET /employees/template` | [Extension] | Linked to `/staff`; restricted roles |
+| `GET/POST/PUT /payelements`, `/payelements/{code}` | [Extension] | Earnings, deductions, employer contributions, GL mapping, taxable flag |
+| `PUT /employees/{id}/payelements` | [Extension] | Per-employee amounts with effective dates |
+| `POST /payrollruns` (`{period, payGroup}`), `GET /payrollruns/{id}`, `GET /payrollruns/{id}/lines`, `GET /payrollruns/{id}/payslips` | [Extension] | Calculated preview |
+| `POST /payrollruns/{id}?command=calculate|approve|post|pay|reverse` | [Extension] commands | Maker-checker on `approve`; `pay` credits CASA or creates `/payments` bulk |
+| `POST /statutoryremittances` (`{type: PAYE|PENSION|NHF|NHIS, period, amount}`), `?command=pay` | [Extension] | Clears the payable GL |
+| `GET /taxes/component`, `GET /taxes/group` | Fineract [V] | Tax components reused for WHT configuration |
+| `GET /runreports/PayrollRegister`, `/runreports/StatutorySchedule?R_type=` | Fineract [V] mechanism |  |
 
 ## 7. Service-layer responsibilities
 

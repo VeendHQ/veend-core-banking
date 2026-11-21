@@ -35,7 +35,7 @@ The integration ([D2](02-current-state/architecture.md)) has **correctness probl
   - **double-entry accounting**
   - COB (arrears, delinquency, penalties, accruals)
   - write-off, recovery and provisioning
-  - reporting, events/webhooks, and a **LendLot-compatible API facade**
+  - reporting, events/webhooks, and the **Apache Fineract REST API served as-is** ([ADR-012](04-target-architecture/adr/ADR-012-fineract-api-as-is.md)), so existing integrations change only their base URL
   - **fixed deposits**: products with explicit tenure units, multi-tranche funding, a locked rate, daily accrual, payout schedules, maturity and premature closure, and deployment records to on-lending, booked with Fineract's savings accounting roles ([spec](05-modules/fixed-deposits.md)). Giro keeps moving the money; the CBA computes and books it
 - **Full microfinance-bank CBS** ([ADR-010](04-target-architecture/adr/ADR-010-full-mfb-core-banking-scope.md)). By stakeholder decision, Fineract-Mod must also provide **every feature in the recovery team's documents**: 67 features, tracked one by one in the [feature register](03-gap-analysis/recovery-team-feature-register.md). This adds 12 modules (about 31 in total):
   - savings, current and commitment accounts with overdrafts;
@@ -73,7 +73,7 @@ A **dependency-ordered roadmap** of about 46 engineering weeks to the first lend
 | P2 | Products, charges, **schedule engine** | **100% kobo-exact vs Fineract golden fixtures** |
 | P3 | Ledger, account kernel, `LoanEngine`, transactions | Balanced E2E, golden allocation parity, **kernel API frozen** |
 | P4 | COB, write-off, provisioning | 400-day time-travel parity |
-| P5 | Reporting, events, compat facade, SDK | Recorded-traffic contract suite + pen test |
+| P5 | Reporting, events, Fineract API completion, JS client | Recorded-traffic contract suite + oracle diff + pen test |
 | P5-D (parallel) | Fixed deposits + Giro savings compat | Exact parity with Giro's current figures; sub-ledger = GL |
 | P6 / P6-G | Migration and cut-over: lender tenants, and the Giro FD book (constructed, since it is off-ledger today) | Zero reconciliation diffs; finance-approved opening deposit liability |
 | P6-A / B / C (squad 2) | Savings, current and commitment accounts; posting management; teller and branch; payments, NIBSS and bills | Golden CASA interest; teller EOD; NIBSS certification; 100% payment recon |
@@ -88,7 +88,9 @@ A **dependency-ordered roadmap** of about 46 engineering weeks to the first lend
 4. A cut-over of about 60 minutes per tenant.
 5. A 30-day zero-data-loss rollback window.
 
-veend-tenant needs **no code change to cut over** (phase M0). Small change packages (M1–M3) fix the defects above, and can be shipped **on LendLot now**.
+veend-tenant needs **no code change to cut over** (phase M0), and neither does Giro, because Fineract-Mod serves the Fineract API as-is (ADR-012). Small change packages (M1–M3) fix the defects above, and can be shipped **on LendLot now**.
+
+**Hand-off:** each group's responsibilities, decisions due and sign-offs are in the [hand-off pack](11-handoff/README.md), starting with the [engineering hand-off](11-handoff/engineering-handoff.md).
 
 ## 4. Top risks ([D7](08-risk-register.md))
 
@@ -111,6 +113,7 @@ veend-tenant needs **no code change to cut over** (phase M0). Small change packa
 | 6 | On-lending target model (participation vs sale vs inter-tenant loan) | Finance, legal | P9 |
 | 7 | Fixed deposits: balance-sheet owner (treasury vs lender tenant), accrual start (funding vs deployment date), tenure "2" meaning, premature closure, WHT; and whether the Giro wallet ledger moves to the CBA | Finance, treasury, product | P5-D |
 | 9 | Approve a second squad, compliance SME and NIBSS/card-processor onboarding; sponsor-bank vs direct NIBSS model; identify Entrazact and PurePay contracts. **2026-11-21: onboarding owner and NIBSS route deferred by leadership** until the bank-tenant track is scheduled (roadmap D11); second squad and SME still open | Leadership, operations | P6-A…P8-B |
+| 11 | **API surface** ([ADR-012](04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): ✅ decided 2026-11-21: Fineract-Mod serves the Apache Fineract REST API **as-is** (paths, commands, envelopes, errors, date arrays, reports); features Fineract lacks are added as extensions in the same style; no separate native API | Engineering leadership | P1–P5, M0 |
 | 10 | **Architecture review** ([ADR-011](04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md)): ✅ decided 2026-11-21: layered capability map and account kernel accepted; ✅ build depth per capability accepted (full for lending, ledger, insight, credit risk and investor FDs; minimum rule set for CASA, teller, posting desk, returns, cards, payroll, shareholders and fixed assets) | Engineering leadership | P0, P3 |
 | 8 | **Recovery-team input** ([review](09-input-reviews/recovery-team-2026-10.md)): (a) ✅ decided: all recovery-team features are in scope (ADR-010); (b) which entity is the unbalanced trial balance? (c) which classification basis is right for Pettysave's CBN 761: its own PAR report implies about ₦100m more provision; (d) is the guide input to configuring BankOne or to Fineract-Mod (build vs buy)? | Leadership, finance, compliance | Scope / ADR-001 |
 

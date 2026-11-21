@@ -75,10 +75,16 @@ CREATE TABLE webhook_delivery (id BIGSERIAL PRIMARY KEY, subscription_id BIGINT,
 
 ## 6. API endpoints
 
-- `GET/POST /v1/webhook-subscriptions`, `PATCH/DELETE /v1/webhook-subscriptions/{id}`, `POST /v1/webhook-subscriptions/{id}/test`
-- `GET /v1/webhook-deliveries?status&subscription`, `POST /v1/webhook-deliveries/{id}/redeliver`
-- `POST /v1/events/replay` (`{from, to, types?, aggregateId?, subscriptionId}`)
-- `GET /v1/events/schemas`
+> All paths are under `/fineract-provider/api/v1` and follow Apache Fineract **as-is** ([ADR-012](../04-target-architecture/adr/ADR-012-fineract-api-as-is.md)): headers `Fineract-Platform-TenantId` and `Idempotency-Key`, `?command=` transitions, the `CommandProcessingResult` envelope, `ApiGlobalErrorResponse` errors, `dateFormat`/`locale` bodies and `[y,m,d]` dates. **[Extension]** marks resources Fineract does not have; they follow the [extension conventions](../04-target-architecture/api-design.md#3-extension-conventions). **[A version]** marks items whose exact path or verb depends on the Fineract release pinned by D12.
+
+| Endpoint | Source | Notes |
+|---|---|---|
+| `GET/POST/PUT/DELETE /hooks`, `/hooks/{id}`, `GET /hooks/template` | Fineract [V] | Web hooks: `name: 'Web'`, `config[{fieldName:'Payload URL'|'Content Type'}]`, `events[{entityName, actionName}]`; the HMAC secret is a config field |
+| `GET/PUT /externalevents/configuration` | Fineract [V] | Per-tenant on/off per event type |
+| `GET /notifications`, `PUT /notifications` (mark read) | Fineract [V] | In-app notifications for back-office users |
+| `GET /hooks/{id}/deliveries?status=`, `POST /hooks/{id}/deliveries/{deliveryId}?command=redeliver` | [Extension] | Delivery log and redelivery |
+| `POST /externalevents/replay` (`{fromDate, toDate, types[], aggregateId, hookId}`) | [Extension] | Replay window per BR-EVT-07 |
+| `GET /externalevents/schemas` | [Extension] | JSON Schemas per event type and version |
 
 ## 7. Service-layer responsibilities
 

@@ -20,6 +20,8 @@ RUN npm ci --omit=dev
 
 # Built output only (no source or devDependencies)
 COPY --from=builder /usr/src/app/dist ./dist
+# SQL migrations, run with: node dist/platform/db/cli.js (resolved relative to dist/platform/db)
+COPY --from=builder /usr/src/app/db ./db
 
 EXPOSE 8080
 

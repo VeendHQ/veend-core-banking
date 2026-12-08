@@ -20,7 +20,7 @@
 ## Decision
 
 **Schema per tenant**, with a `platform` schema for the registry and inter-tenant records:
-- Each tenant has a dedicated DB role. Transactions run `SET LOCAL ROLE tenant_x; SET LOCAL search_path = t_x, platform`.
+- Each tenant has a dedicated DB role. Transactions run `SET LOCAL ROLE tenant_x; SET LOCAL search_path = t_x, platform`. Roles are cluster-wide while schemas are per database, so the role name carries a deployment prefix: `<DB_ROLE_PREFIX>t_<key>`, default `fm_t_<key>` ([V] `src/platform/tenancy/tenant-key.ts`).
 - Tenant resolution comes only from the authenticated principal.
 - Cross-tenant flows (on-lending, participation) use a platform saga service. They never use cross-schema joins inside business commands.
 - Escape hatch: a very large tenant can be moved to its own cluster by changing its registry DSN. The schema layout is identical.

@@ -1,6 +1,6 @@
 # ADR-008: Harden the fineract-mod framework for financial workloads
 
-- Status: Proposed [R]
+- Status: **Accepted** (decided per [engineering hand-off §7](../../11-handoff/engineering-handoff.md#7-decisions-you-can-rely-on-and-open-items-that-block-you)). Implemented so far: G1, G13 (Mongo optional; moving Trash, RequestLogs and Clock to Postgres is still open), G14 (S1, 2026-12-08)
 
 ## Context
 

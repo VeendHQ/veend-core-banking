@@ -68,7 +68,8 @@ CREATE TABLE platform.tenant (key TEXT PRIMARY KEY, schema TEXT UNIQUE NOT NULL,
   sandbox_of TEXT REFERENCES platform.tenant(key), config JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ DEFAULT now());
 CREATE TABLE platform.oauth_client (client_id TEXT PRIMARY KEY, tenant_key TEXT REFERENCES platform.tenant(key),
   secret_hashes TEXT[] NOT NULL, scopes TEXT[] NOT NULL, legacy_basic_username TEXT UNIQUE, ip_allowlist CIDR[], active BOOLEAN DEFAULT true);
-CREATE TABLE platform.schema_migration_status (tenant_key TEXT, version TEXT, applied_at TIMESTAMPTZ, PRIMARY KEY (tenant_key, version));
+-- keyed by schema name ('platform' or 't_<key>'), so the platform schema's own history fits; mirrors each <schema>.schema_migrations [V] db/migrations
+CREATE TABLE platform.schema_migration_status (schema_name TEXT, version TEXT, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ, PRIMARY KEY (schema_name, version));
 
 -- tenant schema
 CREATE TABLE app_user (id BIGSERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, email TEXT, office_id BIGINT,

@@ -20,7 +20,7 @@
 | Rule | Detail |
 |---|---|
 | Storage type | `NUMERIC(19,6)` for amounts; `NUMERIC(9,6)` for rates (annual % per period) |
-| In code | `decimal.js` (`Decimal`) only. Sequelize returns DECIMAL as **string**, parsed at the repository boundary. The JS `number` type is banned for money by ESLint (`no-restricted-syntax` on arithmetic over `Money`-typed values) |
+| In code | `Money` and `Dec` from `src/platform/money` (decimal.js, isolated, 34 significant digits) only. node-postgres and Sequelize return NUMERIC as **string**; repositories parse it with `Money.fromDb` and write it with `toDb()`, which refuses values that would round or overflow. The JS `number` type is banned for money by two typed lint rules in `eslint-rules/money.js`: `money/no-coercion` (operators on `Money`/`Decimal`) and `money/no-number-money` (money-named values typed `number`). `Money` also throws at run time if coerced to a number. [A] InterestMath (P2) confirms the 34-digit intermediate precision against the golden fixtures |
 | Currency precision | Each currency defines `digits_after_decimal` (NGN = 2) and `in_multiples_of`. Rounding happens **only** at defined points: installment component calculation and transaction allocation. Intermediate values keep full precision |
 | Rounding mode | Per product: `HALF_EVEN` (default, as in Fineract `MoneyHelper`) or `HALF_UP`. [A] Verify the rounding mode configured in production LendLot (`c_configuration`) |
 | API representation | Amounts as JSON **numbers** at currency scale, as Fineract emits them (ADR-012); serialised exactly from `NUMERIC(19,6)`, never from a JS float computation |

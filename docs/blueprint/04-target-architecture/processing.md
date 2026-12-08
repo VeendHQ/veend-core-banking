@@ -47,8 +47,8 @@ sequenceDiagram
 - **R1.** One command is one DB transaction. Any error rolls back everything, including the idempotency row, so a retry is safe.
 - **R2.** Domain logic is pure. It takes the loan aggregate plus inputs and returns the new state, postings and events. Handlers only orchestrate I/O.
 - **R3.** Lock order: `loan` row, then `client` (if needed). The GL is never locked: `gl_balance` uses `UPDATE … SET balance = balance + $1`, and row contention is bounded by the account count. For hot accounts (fund source) we use **striped balance rows** (N stripes summed on read) if contention exceeds 5 ms p95.
-- **R4.** Lock timeout `SET LOCAL lock_timeout = '3s'`. A timeout returns 409 in Fineract's error shape, which is retryable.
-- **R5.** Statement timeout of 10 s for online commands; COB uses its own limits.
+- **R4.** Lock timeout `SET LOCAL lock_timeout = '3s'`. A timeout returns 409 in Fineract's error shape, which is retryable. Deadlocks and serialization failures are treated the same way ([V] `src/platform/tx`: `TxConflictError`).
+- **R5.** Statement timeout of 10 s for online commands; COB uses its own limits (`withTenantTx({ statementTimeoutMs })`). [A] The HTTP status for a statement timeout is not specified; `TxTimeoutError` uses 503 until the Fineract error mapping (P0 slice S5) settles it.
 
 ## 2. Loan transaction processing (the "replay" model)
 

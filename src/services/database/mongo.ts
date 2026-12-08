@@ -9,7 +9,11 @@ if (config.env === 'production') {
   mongooseConfig.autoIndex = false;
 }
 
-const db = mongoose.createConnection(config.mongoURL, mongooseConfig);
+// Mongo is optional (G13). When disabled, the connection object exists but never connects, so the
+// legacy models that hang off it can still be imported.
+const db = config.mongoEnabled
+  ? mongoose.createConnection(config.mongoURL, mongooseConfig)
+  : mongoose.createConnection();
 
 db.on('error', (err: Error) => {
   log.error(err);

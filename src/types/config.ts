@@ -46,6 +46,24 @@ export interface Config {
   enableMcp: boolean;
   /** MCP server name (used in Cursor/config and /mcp/info). Set via MCP_SERVER_NAME. */
   mcpServerName: string;
+  /** Fineract-Mod PostgreSQL settings (ADR-002, G14). */
+  database: DatabaseConfig;
+  /** Mongo is optional (G13); legacy framework features only. */
+  mongoEnabled: boolean;
+}
+
+export interface DatabaseConfig {
+  url: string;
+  replicaUrl?: string;
+  poolMax: number;
+  poolMin: number;
+  poolIdleMs: number;
+  poolAcquireMs: number;
+  lockTimeoutMs: number;
+  statementTimeoutMs: number;
+  assumeTenantRole: boolean;
+  rolePrefix: string;
+  migrationsDir?: string;
 }
 
 export type Environment = 'development' | 'production' | 'test';

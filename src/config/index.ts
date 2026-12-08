@@ -45,7 +45,21 @@ const config: Config = {
   logglyTag: env.LOGGLY_TAG,
   cleanUpFailedJobs: env.CLEANUP_FAILED_JOBS,
   enableMcp: env.ENABLE_MCP === true || env.NODE_ENV === 'development',
-  mcpServerName: env.MCP_SERVER_NAME
+  mcpServerName: env.MCP_SERVER_NAME,
+  database: {
+    url: env.DATABASE_URL,
+    replicaUrl: env.DATABASE_REPLICA_URL,
+    poolMax: env.DB_POOL_MAX,
+    poolMin: env.DB_POOL_MIN,
+    poolIdleMs: env.DB_POOL_IDLE_MS,
+    poolAcquireMs: env.DB_POOL_ACQUIRE_MS,
+    lockTimeoutMs: env.DB_LOCK_TIMEOUT_MS,
+    statementTimeoutMs: env.DB_STATEMENT_TIMEOUT_MS,
+    assumeTenantRole: env.DB_ASSUME_TENANT_ROLE,
+    rolePrefix: env.DB_ROLE_PREFIX,
+    migrationsDir: env.MIGRATIONS_DIR
+  },
+  mongoEnabled: env.MONGO_ENABLED
 };
 
 export default config;

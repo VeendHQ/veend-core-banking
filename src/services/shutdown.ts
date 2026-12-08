@@ -8,7 +8,8 @@ import log from './logger/index.js';
 import mongo from './database/mongo.js';
 import logMongo from './database/logMongo.js';
 import redis from './database/redis.js';
-import sql from './database/sql.js';
+import { closePools } from '../platform/db/pg.js';
+import { closeSequelize } from '../platform/db/sequelize.js';
 import { getQueue } from './queue/bull.js';
 import { Server } from 'http';
 
@@ -77,8 +78,8 @@ async function closeDatabaseConnections(): Promise<void> {
   // Close SQL connection
   try {
     closePromises.push(
-      sql.close().then(() => {
-        log.info('SQL connection closed');
+      Promise.all([closeSequelize(), closePools()]).then(() => {
+        log.info('PostgreSQL connections closed');
       }).catch((err: unknown) => {
         log.error('Error closing SQL:', err);
       })

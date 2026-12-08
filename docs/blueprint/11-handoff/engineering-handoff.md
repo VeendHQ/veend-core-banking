@@ -55,7 +55,7 @@ Breaking any of these fails code review. Each has an automated check where one i
 | Processes | `api`, `worker`, `clock`; `channel-api` and `report-worker` in the `bank` profile | Overview §1 |
 | Events | Transactional outbox → Fineract-style `/hooks` web hooks (HMAC) | ADR-006 |
 | Auth | Fineract `/authentication` Basic for allow-listed service clients; OAuth2/OIDC | Security §1 |
-| Tests | Vitest/Jest unit, Testcontainers integration, fast-check property, golden replay, contract replay | §8 |
+| Tests | mocha + chai (the framework's runner, kept) for unit and integration; PostgreSQL via `DATABASE_URL`/`TEST_DATABASE_URL` locally and a PG 16 service container in CI; fast-check property; golden replay, contract replay. `npm run test:platform` runs the platform suite without Mongo or Redis | §8 |
 
 Target layout (authoritative; the overview links here):
 

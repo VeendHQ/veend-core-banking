@@ -63,7 +63,37 @@ export const EnvSchema = z.object({
     .default('false')
     .transform((v) => v === 'true' || v === 'yes'),
   /** MCP server name (identifier in Cursor, /mcp/config, /mcp/info). */
-  MCP_SERVER_NAME: z.string().default('express-api-framework-mcp')
+  MCP_SERVER_NAME: z.string().default('express-api-framework-mcp'),
+
+  /* ---- Fineract-Mod platform database (ADR-002: PostgreSQL only) ---- */
+  /** Primary PostgreSQL connection string. */
+  DATABASE_URL: z.string().default('postgres://localhost:5432/fineract_mod'),
+  /** Optional read replica for reports and long reads (G14). Falls back to the primary when unset. */
+  DATABASE_REPLICA_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  DB_POOL_MAX: z.coerce.number().int().positive().default(20),
+  DB_POOL_MIN: z.coerce.number().int().min(0).default(0),
+  DB_POOL_IDLE_MS: z.coerce.number().int().positive().default(10000),
+  DB_POOL_ACQUIRE_MS: z.coerce.number().int().positive().default(30000),
+  /** Per-transaction limits (processing §1 R4, R5). COB and reports pass their own. */
+  DB_LOCK_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
+  DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+  /**
+   * Run tenant transactions under the tenant's DB role (ADR-003). Off until the tenant provisioner (S6)
+   * creates the roles; then on everywhere.
+   */
+  DB_ASSUME_TENANT_ROLE: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === 'yes'),
+  /** Prefix for cluster-wide role names, so two databases on one cluster never share a tenant role. */
+  DB_ROLE_PREFIX: z.string().regex(/^[a-z][a-z0-9_]{0,15}$/).default('fm_'),
+  /** Directory holding db/migrations/{platform,tenant}. Defaults to <repo>/db/migrations. */
+  MIGRATIONS_DIR: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /** Mongo is optional for Fineract-Mod (G13). Only the legacy framework features (Trash, request logs, clock rows) use it. */
+  MONGO_ENABLED: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === 'yes')
 });
 
 export type Env = z.infer<typeof EnvSchema>;

@@ -2,12 +2,33 @@ import tsPlugin from '@typescript-eslint/eslint-plugin';
 import tsParser from '@typescript-eslint/parser';
 import { fileURLToPath } from 'url';
 import path from 'path';
+import moneyPlugin from './eslint-rules/money.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/**
+ * Banking non-negotiables enforced as syntax restrictions on src/** (engineering hand-off §3).
+ * Exported so test/platform/lint tests can prove each restriction fires.
+ */
+export { moneyPlugin };
+
+/** N1 money rules (eslint-rules/money.js); typed, so they run where projectService is on. */
+export const moneyRules = {
+  'money/no-coercion': 'error',
+  'money/no-number-money': 'error'
+};
+
+export const bankingRestrictedSyntax = [
+  {
+    // G1 / ADR-002: schemas change only through versioned migrations in db/migrations.
+    selector: "CallExpression[callee.property.name='sync']",
+    message: 'Model.sync() is banned (G1). Change the schema with a migration in db/migrations.'
+  }
+];
+
 export default [
   {
-    ignores: ['node_modules/', 'coverage/', 'template/', 'views/', 'docs/', 'dist/', '**/*.js']
+    ignores: ['node_modules/', 'coverage/', 'template/', 'views/', 'docs/', 'dist/', '**/*.js', 'test/platform/lint/fixtures/']
   },
   {
     files: ['src/**/*.d.ts'],
@@ -40,11 +61,13 @@ export default [
       },
       globals: {}
     },
-    plugins: { '@typescript-eslint': tsPlugin },
+    plugins: { '@typescript-eslint': tsPlugin, money: moneyPlugin },
     rules: {
       ...tsPlugin.configs.recommended.rules,
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
-      'no-console': 'off'
+      'no-console': 'off',
+      'no-restricted-syntax': ['error', ...bankingRestrictedSyntax],
+      ...moneyRules
     }
   },
   {

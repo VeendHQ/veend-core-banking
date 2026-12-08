@@ -4,25 +4,29 @@
  * Ensures all database connections are established before the application starts
  */
 
+import type { Connection } from 'mongoose';
 import log from '../logger/index.js';
 import mongo from './mongo.js';
 import logMongo from './logMongo.js';
 import redis from './redis.js';
-import sql from './sql.js';
+import { getPool } from '../../platform/db/pg.js';
 import config from '../../config/index.js';
 import { retryWithBackoff } from './retry.js';
 
 export interface DatabaseConnectionStatus {
+  postgres: boolean;
   mongo: boolean;
   logMongo: boolean;
   redis: boolean;
-  sql: boolean;
 }
+
+/** Set once PostgreSQL has answered; health checks that need a live probe use pingDatabase(). */
+let postgresReady = false;
 
 /**
  * Wait for MongoDB connection to be ready
  */
-function waitForMongoConnection(connection: any, name: string): Promise<void> {
+function waitForMongoConnection(connection: Connection, name: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       reject(new Error(`Timeout waiting for ${name} MongoDB connection`));
@@ -85,134 +89,63 @@ async function waitForRedisConnection(): Promise<void> {
 }
 
 /**
- * Wait for SQL connection to be ready
+ * Wait for PostgreSQL to accept queries (ADR-002: the only store Fineract-Mod needs).
  */
-async function waitForSQLConnection(): Promise<void> {
-  try {
-    await sql.authenticate();
-    log.info('SQL database connection established');
-  } catch (err: any) {
-    // If SQL is not configured, log warning but don't fail
-    if (config.SQLDriver && config.SQLHost !== '127.0.0.1') {
-      throw err;
-    } else {
-      log.warn('SQL database not configured, skipping SQL connection');
-    }
-  }
+async function waitForPostgres(): Promise<void> {
+  const pool = getPool();
+  await pool.query('SELECT 1');
+  postgresReady = true;
+  log.info('PostgreSQL connection established');
 }
 
 /**
- * Initialize all database connections
- * Returns connection status for each database
+ * Initialize all database connections.
+ * PostgreSQL is required. Mongo is awaited only when MONGO_ENABLED (G13). Redis is required in production.
  */
 export async function initializeDatabases(): Promise<DatabaseConnectionStatus> {
   log.info('Initializing database connections...');
-  
+
   const status: DatabaseConnectionStatus = {
+    postgres: false,
     mongo: false,
     logMongo: false,
-    redis: false,
-    sql: false
+    redis: false
   };
+  const backoff = { maxRetries: 5, initialDelay: 2000, maxDelay: 30000 };
 
-  const connectionPromises: Promise<void>[] = [];
+  const critical: Promise<void>[] = [
+    retryWithBackoff(() => waitForPostgres(), backoff).then(() => {
+      status.postgres = true;
+    })
+  ];
 
-  // Initialize MongoDB connections with retry logic
-  try {
-    connectionPromises.push(
-      retryWithBackoff(
-        () => waitForMongoConnection(mongo, 'Main'),
-        {
-          maxRetries: 5,
-          initialDelay: 2000,
-          maxDelay: 30000
-        }
-      ).then(() => {
+  if (config.mongoEnabled) {
+    critical.push(
+      retryWithBackoff(() => waitForMongoConnection(mongo, 'Main'), backoff).then(() => {
         status.mongo = true;
-      })
-    );
-  } catch (err: any) {
-    log.error('Failed to initialize main MongoDB after retries:', err);
-    throw err;
-  }
-
-  try {
-    connectionPromises.push(
-      retryWithBackoff(
-        () => waitForMongoConnection(logMongo, 'Log'),
-        {
-          maxRetries: 5,
-          initialDelay: 2000,
-          maxDelay: 30000
-        }
-      ).then(() => {
+      }),
+      retryWithBackoff(() => waitForMongoConnection(logMongo, 'Log'), backoff).then(() => {
         status.logMongo = true;
       })
     );
-  } catch (err: any) {
-    log.error('Failed to initialize log MongoDB after retries:', err);
-    throw err;
-  }
-
-  // Initialize Redis connection with retry logic
-  try {
-    connectionPromises.push(
-      retryWithBackoff(
-        () => waitForRedisConnection(),
-        {
-          maxRetries: 5,
-          initialDelay: 2000,
-          maxDelay: 30000
-        }
-      ).then(() => {
-        status.redis = true;
-      })
-    );
-  } catch (err: any) {
-    log.error('Failed to initialize Redis after retries:', err);
-    // Redis is optional for some operations, but required for queues
-    // In production, we should fail if Redis is required
-    if (config.env === 'production') {
-      throw new Error('Redis connection required in production');
-    } else {
-      log.warn('Redis connection failed, continuing without Redis (some features may not work)');
-    }
-  }
-
-  // Initialize SQL connection (optional) with retry logic
-  try {
-    connectionPromises.push(
-      retryWithBackoff(
-        () => waitForSQLConnection(),
-        {
-          maxRetries: 3,
-          initialDelay: 2000,
-          maxDelay: 30000
-        }
-      ).then(() => {
-        status.sql = true;
-      }).catch((err: any) => {
-        // SQL is optional, log but don't fail
-        log.warn('SQL connection not available after retries:', err.message);
-      })
-    );
-  } catch (err: any) {
-    log.warn('SQL connection initialization skipped');
-  }
-
-  // Wait for all critical connections (MongoDB)
-  await Promise.all([
-    connectionPromises[0], // Main MongoDB
-    connectionPromises[1]  // Log MongoDB
-  ]);
-
-  // Wait for Redis if it's critical
-  if (config.env === 'production') {
-    await connectionPromises[2]; // Redis
   } else {
-    // In development, Redis is optional
-    connectionPromises[2]?.catch(() => {
-      // Already logged
+    log.info('Mongo disabled (MONGO_ENABLED=false); legacy Trash, request-log and clock models are unavailable');
+  }
+
+  const redisReady = retryWithBackoff(() => waitForRedisConnection(), backoff).then(() => {
+    status.redis = true;
+  });
+
+  await Promise.all(critical);
+
+  if (config.env === 'production') {
+    await redisReady.catch((err: unknown) => {
+      log.error('Failed to initialize Redis after retries:', err);
+      throw new Error('Redis connection required in production');
+    });
+  } else {
+    redisReady.catch(() => {
+      log.warn('Redis connection failed, continuing without Redis (some features may not work)');
     });
   }
 
@@ -225,10 +158,10 @@ export async function initializeDatabases(): Promise<DatabaseConnectionStatus> {
  */
 export function checkDatabaseHealth(): DatabaseConnectionStatus {
   return {
+    postgres: postgresReady,
     mongo: mongo.readyState === 1,
     logMongo: logMongo.readyState === 1,
-    redis: redis.isReady || false,
-    sql: sql.authenticate !== undefined // Basic check
+    redis: redis.isReady || false
   };
 }
 

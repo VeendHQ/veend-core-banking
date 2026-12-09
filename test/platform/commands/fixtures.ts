@@ -24,13 +24,14 @@ export function widgetRegistry(probe: Probe): CommandRegistry {
     resource: 'widget',
     idempotency: 'optional',
     schema: z.object({ name: z.string().min(1), fail: z.boolean().optional() }).strict(),
-    async handle({ tx, payload, audit }) {
+    async handle({ tx, payload, audit, emit }) {
       probe.runs += 1;
       probe.entered?.();
       if (probe.gate) await probe.gate;
       const [row] = await tx.query<{ id: string }>('INSERT INTO widget (name) VALUES ($1) RETURNING id', [payload.name]);
       const id = Number(row.id);
       audit({ entity: 'widget', entityId: id, after: { name: payload.name } });
+      emit({ type: 'widget.created', aggregate: { type: 'widget', id }, data: { widgetId: id, name: payload.name } });
       if (payload.fail) {
         const err = Object.assign(new Error('refused'), {
           name: 'FineractApiError',

@@ -96,6 +96,14 @@ export const EnvSchema = z.object({
     .string()
     .default('true')
     .transform((v) => v === 'true' || v === 'yes'),
+  /**
+   * Run the outbox dispatcher in the workers process (ADR-006, S9). Off until webhook delivery (P5)
+   * consumes the outboxEvent queue; events wait safely in outbox_event meanwhile.
+   */
+  OUTBOX_DISPATCH_ENABLED: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === 'yes'),
   /** Prefix for cluster-wide role names, so two databases on one cluster never share a tenant role. */
   DB_ROLE_PREFIX: z.string().regex(/^[a-z][a-z0-9_]{0,15}$/).default('fm_'),
   /** Directory holding db/migrations/{platform,tenant}. Defaults to <repo>/db/migrations. */

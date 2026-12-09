@@ -64,6 +64,8 @@ Headers: `X-FM-Event-Id`, `X-FM-Event-Type`, `X-FM-Signature: t=1730542530,v1=<h
 ## 5. Data model
 
 ```sql
+-- [V] db/migrations/tenant/0004_outbox.sql (S9): plus aggregate_external_id; event_uid is evt_<ULID>; the tenant role may
+-- insert and read events and set dispatched_at only. Subscriptions and deliveries come with P5.
 CREATE TABLE outbox_event (id BIGSERIAL PRIMARY KEY, event_uid TEXT UNIQUE NOT NULL, type TEXT NOT NULL, version SMALLINT NOT NULL,
   aggregate_type TEXT, aggregate_id BIGINT, payload JSONB NOT NULL, command_id BIGINT, created_at TIMESTAMPTZ DEFAULT now(), dispatched_at TIMESTAMPTZ);
 CREATE INDEX ix_outbox_pending ON outbox_event (id) WHERE dispatched_at IS NULL;
@@ -88,7 +90,7 @@ CREATE TABLE webhook_delivery (id BIGSERIAL PRIMARY KEY, subscription_id BIGINT,
 
 ## 7. Service-layer responsibilities
 
-`Outbox.add()` (called by handlers), `OutboxDispatcher` (worker), `WebhookDeliverer` (reuses the framework's Bull `sendWebhook` pattern, hardened), `Signer`, `SubscriptionService`.
+`Outbox.add()` (called by handlers; [V] S9 `ctx.emit` in command handlers, `addOutboxEvents` for jobs), `OutboxDispatcher` (worker; [V] S9 `src/platform/outbox`, with a `QueueSink` to the `outboxEvent` Bull queue), `WebhookDeliverer` (reuses the framework's Bull `sendWebhook` pattern, hardened), `Signer`, `SubscriptionService`.
 
 ## 8. Dependencies
 
@@ -117,4 +119,4 @@ Outbox/commit atomicity (kill between commit and dispatch: the event is still de
 
 ## 14. Status & gaps
 
-Not implemented. The framework has a basic `sendWebhook` job ([V] `src/services/queue/workers.ts`) with a 5-minute re-queue that can deliver twice ([V] D1.3 G5). It will be replaced with the design above.
+The outbox is implemented (S9, 2026-12-09): `outbox_event`, `ctx.emit`, and the dispatcher with SKIP LOCKED, NOTIFY and a queue sink. Crash tests are in `test/platform/outbox/` (ADR-006 implementation notes). Subscriptions, signing, delivery, the DLQ, replay and the APIs are P5. The framework has a basic `sendWebhook` job ([V] `src/services/queue/workers.ts`) with a 5-minute re-queue that can deliver twice ([V] D1.3 G5). It will be replaced with the design above.

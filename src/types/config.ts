@@ -38,6 +38,8 @@ export interface Config {
   SQLTimezone: string;
   clockTimezone: string;
   workerConcurrency: string;
+  /** Run the outbox dispatcher in the workers process (S9). */
+  outboxDispatchEnabled: boolean;
   logglyToken: string | false;
   logglySubdomain: string | false;
   logglyTag: string | false;

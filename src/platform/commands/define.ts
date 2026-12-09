@@ -14,13 +14,14 @@
  *   commandRegistry.register(createClient);
  *
  * The bus (./bus.ts) does everything around the handler: permission, validation, idempotency, limits,
- * the transaction, `command_log`, `entity_audit` and the stored response. Handlers only touch their
+ * the transaction, `command_log`, `entity_audit`, outbox events and the stored response. Handlers only touch their
  * own tables through `tx`.
  */
 
 import type { z, ZodTypeAny } from 'zod';
 import type { Money } from '../money/index.js';
 import type { Principal } from '../iam/principal.js';
+import type { OutboxEventInput } from '../outbox/events.js';
 import type { TxHandle } from '../tx/index.js';
 import { CommandDefinitionError } from './errors.js';
 import type { CommandProcessingResult } from './result.js';
@@ -54,6 +55,11 @@ export interface CommandContext<P> {
   readonly tx: TxHandle;
   /** Record a change for `entity_audit` (written with the command, in the same transaction). */
   audit(change: EntityChange): void;
+  /**
+   * Emit an event to the outbox (ADR-006). It is written with the command, so it exists only if the
+   * command commits, and carries the command's id. An invalid event fails the command.
+   */
+  emit(event: OutboxEventInput): void;
 }
 
 export interface CommandOutput {

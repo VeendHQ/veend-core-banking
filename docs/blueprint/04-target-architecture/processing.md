@@ -120,6 +120,8 @@ sequenceDiagram
     end
 ```
 
+[V] S9 (2026-12-09): `src/platform/outbox` implements the first five steps. The notification is sent from inside the transaction, so PostgreSQL delivers it at commit. The claim, the hand-over to the queue and `dispatched_at` happen in one transaction. The queue job id is the event id. Webhook workers are P5 (ADR-006, implementation notes).
+
 - **Event catalogue (MVP):**
   - `client.created`, `client.updated`
   - `loan.submitted`, `loan.approved`, `loan.rejected`, `loan.approval_undone`, `loan.disbursed`, `loan.disbursement_undone`

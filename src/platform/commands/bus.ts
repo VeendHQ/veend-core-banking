@@ -3,7 +3,7 @@
  *
  *   authorise → validate → idempotency key → transaction {
  *     idempotency lock and lookup (replay, 409, or wait then 425) → transaction limits → handler →
- *     command_log (SUCCEEDED, hash chain) → entity_audit → stored response
+ *     command_log (SUCCEEDED, hash chain) → entity_audit → outbox events → stored response
  *   } → commit
  *
  * - One command is one transaction (R1). Any error rolls all of it back, the stored response included,
@@ -37,6 +37,7 @@ import {
 } from './errors.js';
 import { claimFor, claimKey, storeResponse, type IdempotencyClaim } from './idempotency.js';
 import { checkTransactionLimits } from './limits.js';
+import { addOutboxEvents, checkEvent, type OutboxEventInput } from '../outbox/events.js';
 import { commandProcessingResult } from './result.js';
 
 export const IN_FLIGHT_WAIT_MS = 5_000;
@@ -163,6 +164,7 @@ export class CommandBus {
 
         const commandId = await reserveCommandId(tx);
         const changes: EntityChange[] = [];
+        const events: OutboxEventInput[] = [];
         const output = await definition.handle({
           type: definition.type,
           tenantKey,
@@ -172,6 +174,10 @@ export class CommandBus {
           tx,
           audit: (change) => {
             changes.push(change);
+          },
+          emit: (event) => {
+            checkEvent(event);
+            events.push(event);
           }
         });
         const body = commandProcessingResult(output.result ?? {});
@@ -184,6 +190,7 @@ export class CommandBus {
           result: body
         });
         await writeEntityAudit(tx, commandId, changes);
+        await addOutboxEvents(tx, events, { commandId });
         if (claim) await storeResponse(tx, principal.actorId, claim, { status: 200, json, commandId });
         return { status: 200, body, json, servedFromCache: false, commandId };
       });

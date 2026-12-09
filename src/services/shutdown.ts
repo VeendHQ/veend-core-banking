@@ -15,6 +15,12 @@ import { Server } from 'http';
 
 let server: Server | null = null;
 let shutdownInProgress = false;
+const hooks: Array<() => Promise<void>> = [];
+
+/** Run `hook` first on shutdown, before queues and databases close (e.g. stop the outbox dispatcher). */
+export function onShutdown(hook: () => Promise<void>): void {
+  hooks.push(hook);
+}
 
 /**
  * Set the HTTP server instance for graceful shutdown
@@ -106,7 +112,7 @@ async function closeDatabaseConnections(): Promise<void> {
 async function closeQueueConnections(): Promise<void> {
   log.info('Closing queue connections...');
   
-  const queueNames = ['logRequest', 'logResponse', 'saveToTrash', 'sendWebhook', 'sendHTTPRequest'];
+  const queueNames = ['logRequest', 'logResponse', 'saveToTrash', 'sendWebhook', 'sendHTTPRequest', 'outboxEvent'];
   const closePromises: Promise<void>[] = [];
 
   for (const queueName of queueNames) {
@@ -154,6 +160,10 @@ export async function gracefulShutdown(signal: string): Promise<void> {
           resolve();
         });
       });
+    }
+
+    for (const hook of hooks) {
+      await hook().catch((err: unknown) => log.error('Shutdown hook failed:', err));
     }
 
     // Close queue connections

@@ -434,6 +434,7 @@ describe('platform/commands bus (S8)', function () {
 
       await pool().query('DELETE FROM t_alpha.entity_audit WHERE command_id = $1', [id]);
       await pool().query('UPDATE t_alpha.idempotency_key SET command_id = NULL WHERE command_id = $1', [id]);
+      await pool().query('UPDATE t_alpha.outbox_event SET command_id = NULL WHERE command_id = $1', [id]);
       await pool().query('DELETE FROM t_alpha.command_log WHERE id = $1', [id]);
       expect((await verifyCommandChain('alpha')).broken?.reason).to.equal('sequence');
     });

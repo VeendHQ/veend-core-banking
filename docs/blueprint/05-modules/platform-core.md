@@ -187,8 +187,9 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
     - The hash-chained `command_log`: refusals and failures are recorded in their own transaction. Also `entity_audit` and transaction limits.
     - `commandRoute` for Fineract write routes.
     - Maker-checker holding (FR-PLT-06) and the outbox hook come with P1 and S9.
+  - S9 (2026-12-09): the outbox. `ctx.emit` writes `outbox_event` in the command transaction, and a dispatcher with SKIP LOCKED and NOTIFY hands events to the `outboxEvent` queue (ADR-006).
   - Still to come:
-    - outbox (S9), business date (S10);
+    - business date (S10);
     - human users (`app_user`, OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
     - `/users`, `/roles`, `/permissions` (P1);
     - the CoA template and tenant admin user seeds.

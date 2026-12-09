@@ -1,6 +1,6 @@
 # ADR-006: Transactional outbox with signed webhooks (Kafka optional later)
 
-- Status: Proposed [R]
+- Status: **Accepted** for the outbox (2026-12-09, P0 slice S9: `src/platform/outbox`). Webhook delivery, signing and the DLQ follow in P5.
 
 ## Context
 
@@ -18,3 +18,18 @@
 
 - veend-tenant can replace polling jobs (`syncLoansFrom`, `checkOverdueTenureLoans`, closure detection inside the payroll jobs) with event handlers in M4 (D6).
 - Consumers must deduplicate on event `id`.
+
+## Implementation notes (S9, 2026-12-09)
+
+- **Writing.** Command handlers call `ctx.emit({type, version, aggregate, data})`. The bus writes the events after `command_log`, in the command's transaction, with the command's id. Jobs outside the bus call `addOutboxEvents(tx, ...)`. The `pg_notify` is issued inside the transaction, so PostgreSQL sends it only on commit.
+- **Ids.** `event_uid` is `evt_` followed by a ULID: sortable by time and never reused (BR-EVT-02).
+- **Immutability.** The tenant role may insert and read events and set `dispatched_at`, nothing else.
+- **Dispatching.** `OutboxDispatcher` wakes on the notification and polls every second.
+  - Per tenant (ACTIVE or SUSPENDED), it claims up to 500 pending events with `FOR UPDATE SKIP LOCKED`, passes them to its sink, and sets `dispatched_at`, all in one transaction.
+  - A sink failure leaves the events pending.
+  - A crash after the sink accepted a batch sends it again. Delivery is at least once, and consumers deduplicate on `id`.
+  - Several dispatchers may run, but only per-dispatcher id order is guaranteed. Per-aggregate ordering (BR-EVT-04) is the job of the delivery layer (P5).
+- **Sink.** `QueueSink` adds one Bull job per event to the `outboxEvent` queue, with the event id as the job id.
+- **Running it.** The workers process runs the dispatcher when `OUTBOX_DISPATCH_ENABLED=true`. That stays off until the P5 webhook workers consume the queue. Until then, events wait safely in `outbox_event`.
+- **Not yet.** Purging dispatched events, and the `businessDate` envelope field (S10).
+

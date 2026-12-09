@@ -46,6 +46,7 @@ const config: Config = {
   SQLTimezone: env.SQL_TIMEZONE,
   clockTimezone: env.CLOCK_TIMEZONE,
   workerConcurrency: env.WORKER_CONCURRENCY,
+  outboxDispatchEnabled: env.OUTBOX_DISPATCH_ENABLED,
   logglyToken: env.LOGGLY_TOKEN,
   logglySubdomain: env.LOGGLY_SUBDOMAIN,
   logglyTag: env.LOGGLY_TAG,

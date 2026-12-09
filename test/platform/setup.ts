@@ -6,6 +6,7 @@
 import { config as dotenvConfig } from 'dotenv';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import '../loopback.js';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 dotenvConfig({ path: resolve(rootDir, '.env.test') });

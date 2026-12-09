@@ -44,6 +44,8 @@ npm run client -- create --id demo-basic --name "Legacy caller" --tenant demo --
 
 To get a 10-minute token, run `curl -u <client_id>:<secret> -d grant_type=client_credentials http://localhost:8080/fineract-provider/oauth2/token`. Then send `Authorization: Bearer <access_token>`. Platform clients can use `/tenants`; tenant clients can use the Fineract resources their roles allow. In production the server refuses to start without `AUTH_TOKEN_SIGNING_KEY` (at least 32 characters). Elsewhere it makes a throwaway key at start-up, so tokens stop working when it restarts.
 
+Commands write their events to each tenant's `outbox_event` table. The workers process (`npm run workers`) hands them to the `outboxEvent` queue when `OUTBOX_DISPATCH_ENABLED=true`. That is off by default until webhook delivery exists (ADR-006), and until then events simply wait in the table.
+
 ```bash
 # Start development server with hot reload
 npm run dev

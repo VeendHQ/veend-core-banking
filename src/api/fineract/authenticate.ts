@@ -10,9 +10,8 @@
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { authenticateClient, findClient } from '../../platform/iam/clients.js';
-import { principalForClient } from '../../platform/iam/principals.js';
-import { verifyAccessToken } from '../../platform/iam/tokens.js';
+import { authenticateClient } from '../../platform/iam/clients.js';
+import { principalForBearer, principalForClient } from '../../platform/iam/principals.js';
 import { unAuthenticated } from './errors.js';
 
 /** `Basic` credentials as Fineract sends them: base64 of `username:password` (the password may contain `:`). */
@@ -33,11 +32,9 @@ export function authenticate(): RequestHandler {
     try {
       const bearer = /^Bearer ([A-Za-z0-9._~+/-]+=*)$/i.exec(header.trim());
       if (bearer) {
-        const claims = await verifyAccessToken(bearer[1]);
-        const client = await findClient(claims.clientId);
-        // A deactivated client's tokens stop working within the lookup cache TTL, not at expiry.
-        if (!client || !client.active || client.tenantKey !== claims.tenantKey) return next(unAuthenticated());
-        req.principal = await principalForClient(client, 'BEARER', claims.scopes);
+        const principal = await principalForBearer(bearer[1]);
+        if (!principal) return next(unAuthenticated());
+        req.principal = principal;
         return next();
       }
       const basic = parseBasic(header);
@@ -49,7 +46,7 @@ export function authenticate(): RequestHandler {
       }
       next(unAuthenticated());
     } catch (err) {
-      next(err instanceof Error && err.name === 'TokenError' ? unAuthenticated() : err);
+      next(err);
     }
   };
 }

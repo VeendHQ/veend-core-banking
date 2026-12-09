@@ -11,7 +11,7 @@
  * - Delete backs the record up to Trash first and deletes nothing if the backup fails.
  * - Banking data never lives in these models; anything that writes banking data goes through the
  *   CommandBus (ADR-005).
- * MCP itself stays behind the bearer token and off in production without one (src/mcp/auth.ts).
+ * MCP itself needs a platform administrator's access token (src/mcp/auth.ts).
  */
 
 import { z } from 'zod';

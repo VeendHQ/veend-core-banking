@@ -25,7 +25,7 @@ Token validation is a single Express middleware. It sets `req.principal = {tenan
 - **Checker permission** = `<code>_CHECKER` (Fineract convention).
 - **Roles** are tenant-scoped bundles of permissions. Users and service clients hold roles.
 - **Data scope:** users may be restricted to an office subtree, and queries are filtered by `office.hierarchy LIKE '<path>%'`.
-- **Enforcement:** each command and query declares its permission. The command bus checks it before the handler runs, so there is no way to bypass it through an alternate route (MCP included; see ADR-008).
+- **Enforcement:** each command and query declares its permission. The command bus checks it before the handler runs, so there is no way to bypass it through an alternate route (MCP included; see ADR-008). [V] S8: `CommandBus.execute` checks it again behind the route rule, and `commandRoute` takes the route's rule from the command's permission.
 
 ### Baseline roles
 

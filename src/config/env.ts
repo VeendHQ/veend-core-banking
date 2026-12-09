@@ -57,16 +57,14 @@ export const EnvSchema = z.object({
   LOGGLY_SUBDOMAIN: stringOrFalse,
   LOGGLY_TAG: stringOrFalse,
   CLEANUP_FAILED_JOBS: z.string().default('yes'),
-  /** Enable MCP server and Streamable HTTP at /mcp/http. When false, MCP is still enabled in development (NODE_ENV=development). */
+  /**
+   * Enable MCP server and Streamable HTTP at /mcp/http. When false, MCP is still enabled in development
+   * (NODE_ENV=development). Every /mcp route needs a platform-admin access token (G8; src/mcp/auth.ts).
+   */
   ENABLE_MCP: z
     .string()
     .default('false')
     .transform((v) => v === 'true' || v === 'yes'),
-  /**
-   * Bearer token required on every /mcp route when set (G8). Interim until IAM (P0 S7) replaces it with
-   * an authenticated admin principal. Production refuses to start MCP without it.
-   */
-  MCP_AUTH_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /**
    * HMAC key that signs OAuth2 access tokens (HS256; BR-PLT-07). Required in production: the server
    * refuses to start without it. Elsewhere an ephemeral key is generated at start-up, so tokens die with

@@ -4,8 +4,9 @@ import { env } from './env.js';
 const isProduction = env.NODE_ENV === 'production';
 
 /** G8: MCP is on when asked for (or in development), but never in production without an auth token. */
-export function resolveMcpEnabled(o: { requested: boolean; nodeEnv: string; token?: string }): boolean {
-  return (o.requested || o.nodeEnv === 'development') && !(o.nodeEnv === 'production' && !o.token);
+/** MCP runs when asked for (ENABLE_MCP), and by default in local development (G8). */
+export function resolveMcpEnabled(o: { requested: boolean; nodeEnv: string }): boolean {
+  return o.requested || o.nodeEnv === 'development';
 }
 
 const config: Config = {
@@ -49,8 +50,7 @@ const config: Config = {
   logglySubdomain: env.LOGGLY_SUBDOMAIN,
   logglyTag: env.LOGGLY_TAG,
   cleanUpFailedJobs: env.CLEANUP_FAILED_JOBS,
-  enableMcp: resolveMcpEnabled({ requested: env.ENABLE_MCP === true, nodeEnv: env.NODE_ENV, token: env.MCP_AUTH_TOKEN }),
-  mcpAuthToken: env.MCP_AUTH_TOKEN,
+  enableMcp: resolveMcpEnabled({ requested: env.ENABLE_MCP === true, nodeEnv: env.NODE_ENV }),
   auth: {
     tokenSigningKey: env.AUTH_TOKEN_SIGNING_KEY,
     previousTokenSigningKey: env.AUTH_TOKEN_PREVIOUS_SIGNING_KEY

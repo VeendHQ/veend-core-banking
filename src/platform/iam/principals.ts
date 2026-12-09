@@ -3,9 +3,10 @@
  */
 
 import { tenantDirectory } from '../tenancy/registry.js';
-import type { OAuthClient } from './clients.js';
+import { findClient, type OAuthClient } from './clients.js';
 import { grantsOf } from './permissions.js';
 import type { Principal } from './principal.js';
+import { TokenError, verifyAccessToken } from './tokens.js';
 
 /**
  * A tenant client gets the permissions of the roles it holds in its tenant (none while the tenant is
@@ -33,4 +34,22 @@ export async function principalForClient(
     via,
     ...(via === 'BASIC' && client.legacyBasicUsername ? { username: client.legacyBasicUsername } : {})
   });
+}
+
+/**
+ * The principal an access token proves, or undefined when the token is invalid, expired, or its client
+ * is gone, deactivated or moved tenant. A deactivated client's tokens stop working within the client
+ * lookup cache TTL (30 s), not at expiry.
+ */
+export async function principalForBearer(token: string): Promise<Principal | undefined> {
+  let claims;
+  try {
+    claims = await verifyAccessToken(token);
+  } catch (err) {
+    if (err instanceof TokenError) return undefined;
+    throw err;
+  }
+  const client = await findClient(claims.clientId);
+  if (!client || !client.active || client.tenantKey !== claims.tenantKey) return undefined;
+  return principalForClient(client, 'BEARER', claims.scopes);
 }

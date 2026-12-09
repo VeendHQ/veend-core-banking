@@ -42,10 +42,8 @@ export interface Config {
   logglySubdomain: string | false;
   logglyTag: string | false;
   cleanUpFailedJobs: string;
-  /** Enable MCP server and /mcp/http transport (also enabled when env is development; never in production without mcpAuthToken). */
+  /** Enable MCP server and /mcp/http transport (also enabled when env is development). Every /mcp route needs a platform-admin token (G8). */
   enableMcp: boolean;
-  /** Bearer token required on /mcp routes when set (G8). */
-  mcpAuthToken?: string;
   /** OAuth2 access-token signing keys (S7). */
   auth: { tokenSigningKey?: string; previousTokenSigningKey?: string };
   /** MCP server name (used in Cursor/config and /mcp/info). Set via MCP_SERVER_NAME. */

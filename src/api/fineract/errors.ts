@@ -241,3 +241,19 @@ export function tooManyRequests(): FineractApiError {
   const message = 'Too many requests. Try again later.';
   return response(429, 'error.msg.rate.limit.exceeded', message, message);
 }
+
+/** 409: the Idempotency-Key was used before for a different request (ours, api-design §2). */
+export function idempotencyKeyReused(): FineractApiError {
+  const message = 'This Idempotency-Key was already used for a different request.';
+  return response(409, 'error.msg.idempotency.key.reused', message, message);
+}
+
+/**
+ * 425: a request with this Idempotency-Key is still being processed ([V] Fineract's
+ * IdempotentCommandExceptionMapper answers 425 Too Early). [A] Fineract's body for it is not verified;
+ * we answer in ApiGlobalErrorResponse shape.
+ */
+export function idempotentCommandInProgress(): FineractApiError {
+  const message = 'A request with this Idempotency-Key is still being processed. Retry later.';
+  return response(425, 'error.msg.idempotent.command.in.progress', message, message);
+}

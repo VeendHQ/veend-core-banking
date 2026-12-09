@@ -9,16 +9,32 @@ import { ZodError } from 'zod';
 import log from '../../services/logger/index.js';
 import { TxConflictError, TxTimeoutError } from '../../platform/tx/errors.js';
 import {
+  CommandInProgressError,
+  CommandNotPermittedError,
+  CommandValidationError,
+  IdempotencyKeyInvalidError,
+  IdempotencyKeyRequiredError,
+  IdempotencyKeyReusedError,
+  TransactionLimitExceededError
+} from '../../platform/commands/errors.js';
+import {
   conflict,
+  domainRuleViolation,
+  idempotencyKeyReused,
+  idempotentCommandInProgress,
   FineractApiError,
   invalidJson,
   payloadTooLarge,
   resourceNotServed,
   serverSideError,
+  parameterError,
   serviceUnavailable,
+  unAuthorized,
   validationErrors
 } from './errors.js';
 import { fromZodError } from './validation.js';
+
+export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
 
 /** Routes may name their resource (`client`, `loan`) so stray zod errors get Fineract codes for it. */
 export const RESOURCE_LOCAL = 'fineractResource';
@@ -30,10 +46,27 @@ function bodyParserError(err: unknown): { type?: string; limit?: number } | unde
   return undefined;
 }
 
+/** Command bus errors (src/platform/commands/errors.ts) in Fineract's shape. */
+function commandError(err: unknown): FineractApiError | undefined {
+  if (err instanceof CommandValidationError) return validationErrors(fromZodError(err.resource, err.zodError));
+  if (err instanceof CommandNotPermittedError) return unAuthorized(err.message);
+  if (err instanceof IdempotencyKeyRequiredError || err instanceof IdempotencyKeyInvalidError) {
+    return validationErrors([parameterError(err.code, err.message, IDEMPOTENCY_KEY_HEADER)]);
+  }
+  if (err instanceof IdempotencyKeyReusedError) return idempotencyKeyReused();
+  if (err instanceof CommandInProgressError) return idempotentCommandInProgress();
+  if (err instanceof TransactionLimitExceededError) {
+    return domainRuleViolation(err.code, err.message, err.limit.amount.toFixed(), err.limit.currency.code);
+  }
+  return undefined;
+}
+
 /** The Fineract error for `err`. Unknown errors become a 500 that reveals nothing internal. */
 export function toFineractError(err: unknown, resource = 'request'): FineractApiError {
   if (err instanceof FineractApiError) return err;
   if (err instanceof ZodError) return validationErrors(fromZodError(resource, err));
+  const command = commandError(err);
+  if (command) return command;
   if (err instanceof TxConflictError) return conflict('unknown', err.reason);
   if (err instanceof TxTimeoutError) {
     return serviceUnavailable('error.msg.platform.statement.timeout', 'The request took too long and was cancelled. Please try again.');

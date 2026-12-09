@@ -1,6 +1,6 @@
 /**
- * G8 (ADR-008, amendment 2026-12-09): MCP is authenticated, hidden when off, and never on in production
- * without a token. Write tools exist only for generated models (marked `_mcpWritable`), never for the
+ * G8 (ADR-008, amendments 2026-12-09): MCP is hidden when off and needs a platform administrator's
+ * access token (open without credentials only in local development and tests). Write tools exist only for generated models (marked `_mcpWritable`), never for the
  * request logs or Trash; deletes are backed up to Trash first; operator fields are refused.
  */
 
@@ -25,14 +25,23 @@ import {
   getModelRecordResource,
   getModelSearchResource
 } from '../../src/mcp/servers/models/resources.js';
-import { createMcpAuth, type McpAuthPolicy } from '../../src/mcp/auth.js';
+import { anonymousMcpAllowed, createMcpAuth, type McpAuthPolicy } from '../../src/mcp/auth.js';
 import { resolveMcpEnabled } from '../../src/config/index.js';
+import type { Principal } from '../../src/platform/iam/principal.js';
 
-const TOKEN = 'a'.repeat(40);
+const TOKEN = 'admin.token.sig';
+const TENANT_TOKEN = 'tenant.token.sig';
+
+/** Stand-in for token verification (covered with real tokens in test/platform/iam). */
+async function fakeVerify(token: string): Promise<Principal | undefined> {
+  if (token === TOKEN) return { tenantKey: null, actorType: 'PLATFORM', actorId: 'ops', permissions: ['PLATFORM_ADMIN'] };
+  if (token === TENANT_TOKEN) return { tenantKey: 'alpha', actorType: 'SERVICE', actorId: 'svc', permissions: ['ALL_FUNCTIONS'] };
+  return undefined;
+}
 
 function appWith(policy: McpAuthPolicy) {
   const app = express();
-  app.use('/mcp', createMcpAuth(() => policy), (_req, res) => {
+  app.use('/mcp', createMcpAuth(() => policy, fakeVerify), (_req, res) => {
     res.json({ ok: true });
   });
   return app;
@@ -279,35 +288,41 @@ describe('hardening G8: MCP', function () {
 
   describe('authentication', function () {
     it('hides every route when MCP is off', async function () {
-      const res = await request(appWith({ enabled: false, production: false })).get('/mcp/info');
+      const res = await request(appWith({ enabled: false, anonymousAllowed: true })).get('/mcp/info');
       expect(res.status).to.equal(404);
     });
 
-    it('requires the bearer token when one is configured', async function () {
-      const app = appWith({ enabled: true, token: TOKEN, production: true });
-      expect((await request(app).get('/mcp/info')).status).to.equal(401);
-      expect((await request(app).get('/mcp/info').set('Authorization', `Bearer ${'b'.repeat(40)}`)).status).to.equal(401);
+    it("requires a platform administrator's access token", async function () {
+      const app = appWith({ enabled: true, anonymousAllowed: false });
+      const none = await request(app).get('/mcp/info');
+      expect(none.status).to.equal(401);
+      expect(none.headers['www-authenticate']).to.match(/^Bearer realm="mcp"/);
+      expect((await request(app).get('/mcp/info').set('Authorization', 'Bearer forged.token.sig')).status).to.equal(401);
       expect((await request(app).get('/mcp/info').set('Authorization', TOKEN)).status).to.equal(401);
+      expect((await request(app).get('/mcp/info').set('Authorization', `Basic ${Buffer.from('ops:x').toString('base64')}`)).status).to.equal(401);
+      expect((await request(app).get('/mcp/info').set('Authorization', `Bearer ${TENANT_TOKEN}`)).status).to.equal(403);
       expect((await request(app).get('/mcp/info').set('Authorization', `Bearer ${TOKEN}`)).status).to.equal(200);
     });
 
-    it('refuses production without a token', async function () {
-      expect((await request(appWith({ enabled: true, production: true })).get('/mcp/info')).status).to.equal(403);
+    it('lets local development in without credentials, but still checks credentials that are sent', async function () {
+      const app = appWith({ enabled: true, anonymousAllowed: true });
+      expect((await request(app).get('/mcp/info')).status).to.equal(200);
+      expect((await request(app).get('/mcp/info').set('Authorization', 'Bearer forged.token.sig')).status).to.equal(401);
+      expect((await request(app).get('/mcp/info').set('Authorization', `Bearer ${TENANT_TOKEN}`)).status).to.equal(403);
     });
 
-    it('allows local development without a token', async function () {
-      expect((await request(appWith({ enabled: true, production: false })).get('/mcp/info')).status).to.equal(200);
+    it('allows calls without credentials only in development and test', function () {
+      expect(anonymousMcpAllowed('development')).to.equal(true);
+      expect(anonymousMcpAllowed('test')).to.equal(true);
+      expect(anonymousMcpAllowed('production')).to.equal(false);
+      expect(anonymousMcpAllowed('staging')).to.equal(false);
     });
   });
 
   describe('enablement', function () {
-    it('never enables MCP in production without a token', function () {
-      expect(resolveMcpEnabled({ requested: true, nodeEnv: 'production' })).to.equal(false);
-      expect(resolveMcpEnabled({ requested: true, nodeEnv: 'production', token: TOKEN })).to.equal(true);
-      expect(resolveMcpEnabled({ requested: false, nodeEnv: 'production', token: TOKEN })).to.equal(false);
-    });
-
-    it('keeps development and explicit opt-in behaviour elsewhere', function () {
+    it('runs MCP when asked for, and by default only in development', function () {
+      expect(resolveMcpEnabled({ requested: true, nodeEnv: 'production' })).to.equal(true);
+      expect(resolveMcpEnabled({ requested: false, nodeEnv: 'production' })).to.equal(false);
       expect(resolveMcpEnabled({ requested: false, nodeEnv: 'development' })).to.equal(true);
       expect(resolveMcpEnabled({ requested: true, nodeEnv: 'test' })).to.equal(true);
       expect(resolveMcpEnabled({ requested: false, nodeEnv: 'test' })).to.equal(false);

@@ -166,7 +166,7 @@ const MCPConfigController = {
                 'Access resources to read data from your models',
                 'Use the tools to create, update and delete records of generated services; deletes are backed up to Trash',
                 'Request logs and Trash are read-only: no tool can change them',
-                'Send Authorization: Bearer <MCP_AUTH_TOKEN> when the server is configured with a token'
+                'Send Authorization: Bearer <access token> of a platform client with the PLATFORM_ADMIN scope (POST /fineract-provider/oauth2/token; tokens last 10 minutes). Local development and tests also accept calls without one'
               ]
             }
           };

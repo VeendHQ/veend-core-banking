@@ -30,7 +30,7 @@ It owns the platform schema and the `command_log`, `entity_audit`, `idempotency_
 | FR-PLT-08 | Maintain a per-tenant business date and COB date. Allow manual advance for operations (with permission) and an automatic daily roll in the tenant timezone |
 | FR-PLT-09 | Expose a typed tenant configuration (timezone, currency, rounding default, max backdate days, COB schedule, reversal window) |
 | FR-PLT-10 | Provide health and readiness checks, and a migration-status endpoint |
-| FR-PLT-11 | **Transaction limits** (RT-10): per role and permission, a maximum amount per command and per business day. A command above the limit is rejected (`422 LIMIT_EXCEEDED`), or routed to maker-checker when configured. Limits are stored in `transaction_limit(role_id, permission_code, per_txn_max, per_day_max)` |
+| FR-PLT-11 | **Transaction limits** (RT-10): per role and permission, a maximum amount per command and per business day. A command above the limit is refused with Fineract's 403 domain-rule violation `error.msg.transaction.limit.exceeded` (ADR-012), or routed to maker-checker when configured (P1). Limits are stored in `transaction_limit(role_id, permission_code, currency, per_txn_max, per_day_max)`. [V] S8 |
 
 ## 3. Features & sub-features
 
@@ -87,10 +87,14 @@ CREATE TABLE permission (code TEXT PRIMARY KEY, grouping TEXT, entity TEXT, acti
 CREATE TABLE role_permission (role_id BIGINT REFERENCES role(id), permission_code TEXT REFERENCES permission(code), PRIMARY KEY (role_id, permission_code));
 CREATE TABLE principal_role (principal_type TEXT, principal_id TEXT, role_id BIGINT REFERENCES role(id), PRIMARY KEY (principal_type, principal_id, role_id));
 CREATE TABLE maker_checker_config (permission_code TEXT PRIMARY KEY REFERENCES permission(code), enabled BOOLEAN NOT NULL, threshold_amount NUMERIC(19,6));
+-- [V] db/migrations/tenant/0003_commands.sql (S8): command_log, entity_audit, idempotency_key and transaction_limit, plus
+-- chain_seq, amount and currency on command_log and a command_chain head row (BR-PLT-06). Rows are written once, at
+-- their final status, and the tenant role may insert and read command_log and entity_audit but never change them.
+-- idempotency_key.response is JSON (not JSONB) so replays are byte-identical, and `derived` marks 24-hour derived keys.
 CREATE TABLE command_log (id BIGSERIAL PRIMARY KEY, type TEXT NOT NULL, permission_code TEXT NOT NULL,
   entity TEXT, entity_id BIGINT, actor_type TEXT, actor_id TEXT, maker_id TEXT, checker_id TEXT,
   status TEXT NOT NULL CHECK (status IN ('PENDING_APPROVAL','RUNNING','SUCCEEDED','FAILED','REJECTED','EXPIRED')),
-  payload JSONB NOT NULL, payload_hash TEXT NOT NULL, idempotency_key TEXT, result JSONB, error JSONB,
+  payload_canonical JSONB NOT NULL, payload_hash TEXT NOT NULL, idempotency_key TEXT, result JSONB, error JSONB,
   submitted_at TIMESTAMPTZ NOT NULL DEFAULT now(), approved_at TIMESTAMPTZ, finished_at TIMESTAMPTZ,
   prev_hash TEXT, hash TEXT);
 CREATE INDEX ON command_log (entity, entity_id);
@@ -127,7 +131,7 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 
 - `TenantProvisioner`: creates the schema and role, runs migrations, seeds data.
 - `TenantContext`: AsyncLocalStorage holding `{tenantKey, principal, businessDate, cobDate, txn}`.
-- `CommandBus.execute`, `CommandRegistry`: each entry is `{type, schema, permission, makerChecker, amountOf?, idempotency:'required'|'derived'|'none', handler}`.
+- `CommandBus.execute`, `CommandRegistry`: each entry is `{type, schema, permission, makerChecker, amountOf?, idempotency:'required'|'optional', deriveKey?, handler}`. [V] S8 `src/platform/commands` (`defineCommand`; `makerChecker` arrives with maker-checker in P1). `required` means OAuth2 callers must send `Idempotency-Key` and compat Basic callers get a key derived from `deriveKey(payload)` (D6 §4); `optional` honours a key when sent.
 - `IdempotencyStore`, `MakerCheckerService`, `AuditWriter` (hash chain), `BusinessDateService`, `ConfigService`.
 - `AuthMiddleware`: JWT verification, compat Basic auth mapping, tenant-header check.
 
@@ -155,7 +159,7 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
 
 | Case | Behaviour |
 |---|---|
-| Idempotent replay while the original is still running | The second request waits on an advisory lock `pg_advisory_xact_lock(hash(client,key))` up to 5 s, then replays or returns 409 `IN_PROGRESS` |
+| Idempotent replay while the original is still running | The second request waits on an advisory lock `pg_advisory_xact_lock(hash(client,key))` up to 5 s, then replays; if the original is still running it gets 425, Fineract's in-flight status (api-design §2). [V] S8; duplicates reaching the same process share the first request's result in memory instead of each holding a connection |
 | Approval after the underlying state changed | Re-validation fails, the command becomes FAILED with the reason, and the maker is notified |
 | Business-date advance while COB is still running for the previous date | Rejected (409) |
 | Tenant suspended | All non-read commands return 403 `validation.msg.domain.rule.violation` with `error.msg.tenant.suspended` [V] S6 |
@@ -177,8 +181,14 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
     - Clients, argon2id secrets with two-secret rotation, 10-minute OAuth2 tokens and compat Basic with IP allow-lists.
     - The permission catalogue and baseline roles (TENANT_ADMIN, AUDITOR, SERVICE_LENDING).
     - `/authentication`, `/userdetails`, and per-route access rules checked by the route-table test.
+  - S8 (2026-12-09): the command bus.
+    - `defineCommand`, `CommandRegistry` and `CommandBus` with zod validation and permission checks.
+    - Idempotency: replays with `x-served-from-cache`, 409 on key reuse, 425 in flight, and derived keys for compat Basic callers.
+    - The hash-chained `command_log`: refusals and failures are recorded in their own transaction. Also `entity_audit` and transaction limits.
+    - `commandRoute` for Fineract write routes.
+    - Maker-checker holding (FR-PLT-06) and the outbox hook come with P1 and S9.
   - Still to come:
-    - command bus (S8), outbox (S9), business date (S10);
+    - outbox (S9), business date (S10);
     - human users (`app_user`, OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
     - `/users`, `/roles`, `/permissions` (P1);
     - the CoA template and tenant admin user seeds.

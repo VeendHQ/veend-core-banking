@@ -1,6 +1,6 @@
 # ADR-005: Typed command bus with idempotency, maker-checker and audit
 
-- Status: Proposed [R]
+- Status: **Accepted** (2026-12-09, implemented in P0 slice S8: `src/platform/commands`)
 
 ## Context
 
@@ -25,3 +25,16 @@
 
 - There is a little boilerplate per command, which is acceptable.
 - Every write is replayable for audit and debugging from `command_log.payload_canonical`.
+
+## Implementation notes (S8, 2026-12-09)
+
+- **Order.** Authorisation runs before the idempotency lookup, so a caller whose permission was withdrawn gets 403, not a stored response. The rest follows the pipeline above. Maker-checker holding comes in P1 and the outbox in S9.
+- **One write per command.** `command_log` rows are written once, at their final status. Successes are written in the command's transaction. REJECTED (permission, transaction limits) and FAILED (validation, handler errors) rows are written in a transaction of their own after the rollback. The tenant role may insert and read the log, never change it. `PENDING_APPROVAL` and `RUNNING` stay in the status list for maker-checker (P1). Its design must keep the log append-only, for example by recording an approval's outcome as a new row that refers to the pending one.
+- **Hash chain.** Appending locks a one-row chain head until commit, so chain order is commit order and per-tenant command commits are serialised for that last step. `verifyCommandChain(tenant)` recomputes the chain.
+- **Idempotent duplicates.**
+  - Within a process, duplicates share the first request's result in memory.
+  - Across processes, a transaction-scoped advisory lock on the key does the same job.
+  - Both wait up to 5 s, then answer 425, Fineract's in-flight status.
+  - Replays return the stored bytes with `x-served-from-cache: true`.
+- **Derived keys.** On `required` commands, compat Basic callers without a key get one derived from the command's `deriveKey` fields. It lasts 24 hours (D6 §4). OAuth2 callers must send the key.
+

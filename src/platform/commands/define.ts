@@ -1,0 +1,127 @@
+/**
+ * Command definitions and the registry (ADR-005; platform-core §7).
+ *
+ * Each state change is one command type, declared once with `defineCommand`:
+ *
+ *   export const createClient = defineCommand({
+ *     type: 'CREATE_CLIENT',
+ *     permission: 'CREATE_CLIENT',
+ *     resource: 'client',
+ *     schema: z.object({ ... }),
+ *     idempotency: 'optional',
+ *     async handle({ tx, payload, audit }) { ...; return { result: { clientId, resourceId: clientId } }; }
+ *   });
+ *   commandRegistry.register(createClient);
+ *
+ * The bus (./bus.ts) does everything around the handler: permission, validation, idempotency, limits,
+ * the transaction, `command_log`, `entity_audit` and the stored response. Handlers only touch their
+ * own tables through `tx`.
+ */
+
+import type { z, ZodTypeAny } from 'zod';
+import type { Money } from '../money/index.js';
+import type { Principal } from '../iam/principal.js';
+import type { TxHandle } from '../tx/index.js';
+import { CommandDefinitionError } from './errors.js';
+import type { CommandProcessingResult } from './result.js';
+
+/**
+ * `required`: callers must send an `Idempotency-Key`, except Fineract-compat Basic callers, which get a
+ * key derived from the request (api-design §2, D6 §4). Use it for money-moving commands.
+ * `optional`: a key is honoured when sent (Fineract's behaviour), and nothing is derived.
+ */
+export type IdempotencyMode = 'required' | 'optional';
+
+/** One entity change, recorded in `entity_audit` with the command's id. */
+export interface EntityChange {
+  entity: string;
+  entityId?: number | string | bigint | null;
+  /** The state before the command; omit for a creation. */
+  before?: unknown;
+  /** The state after the command; omit for a deletion. */
+  after?: unknown;
+}
+
+export interface CommandContext<P> {
+  readonly type: string;
+  readonly tenantKey: string;
+  readonly principal: Principal;
+  /** The validated payload (the schema's output). */
+  readonly payload: P;
+  /** This command's `command_log` id, reserved before the handler runs. */
+  readonly commandId: number;
+  /** The command's transaction on the tenant schema. */
+  readonly tx: TxHandle;
+  /** Record a change for `entity_audit` (written with the command, in the same transaction). */
+  audit(change: EntityChange): void;
+}
+
+export interface CommandOutput {
+  /** The response fields; the bus keeps Fineract's `CommandProcessingResult` keys only. */
+  result: CommandProcessingResult;
+  /** The main entity the command acted on, for `command_log.entity` / `entity_id`. */
+  entity?: string;
+  entityId?: number | string | bigint;
+}
+
+export interface CommandDefinition<S extends ZodTypeAny = ZodTypeAny> {
+  /** `ACTION_ENTITY`, as Fineract names commands, e.g. `REPAYMENT_LOAN`. */
+  readonly type: string;
+  /** The permission code that authorises it (usually the same as `type`). */
+  readonly permission: string;
+  /** The Fineract resource named in validation errors, e.g. `loan`. Defaults to `request`. */
+  readonly resource?: string;
+  readonly schema: S;
+  readonly idempotency: IdempotencyMode;
+  /**
+   * The fields that make two requests the same, for derived keys (`required` mode, Basic callers);
+   * for example `{ loanId, amount, date, note, paymentTypeId }`. Defaults to the whole payload.
+   */
+  readonly deriveKey?: (payload: z.output<S>) => unknown;
+  /** The amount the command moves, for transaction limits (FR-PLT-11). */
+  readonly amountOf?: (payload: z.output<S>) => Money | undefined;
+  readonly handle: (ctx: CommandContext<z.output<S>>) => Promise<CommandOutput>;
+}
+
+const CODE = /^[A-Z][A-Z0-9_]*$/;
+
+/** Declare a command. Checks the declaration; register it with a `CommandRegistry` to make it runnable. */
+export function defineCommand<S extends ZodTypeAny>(definition: CommandDefinition<S>): CommandDefinition<S> {
+  if (!CODE.test(definition.type)) throw new CommandDefinitionError(`Command type "${definition.type}" must be ACTION_ENTITY in capitals`);
+  if (!CODE.test(definition.permission)) {
+    throw new CommandDefinitionError(`Command ${definition.type}: permission "${definition.permission}" is not a permission code`);
+  }
+  if (definition.idempotency !== 'required' && definition.idempotency !== 'optional') {
+    throw new CommandDefinitionError(`Command ${definition.type}: idempotency must be "required" or "optional"`);
+  }
+  return Object.freeze({ ...definition });
+}
+
+export class CommandRegistry {
+  private readonly commands = new Map<string, CommandDefinition>();
+
+  register(...definitions: CommandDefinition[]): this {
+    for (const definition of definitions) {
+      if (this.commands.has(definition.type)) throw new CommandDefinitionError(`Command ${definition.type} is already registered`);
+      this.commands.set(definition.type, definition);
+    }
+    return this;
+  }
+
+  get(type: string): CommandDefinition {
+    const definition = this.commands.get(type);
+    if (!definition) throw new CommandDefinitionError(`No command ${type} is registered`);
+    return definition;
+  }
+
+  has(type: string): boolean {
+    return this.commands.has(type);
+  }
+
+  list(): CommandDefinition[] {
+    return [...this.commands.values()];
+  }
+}
+
+/** The application's commands. Capabilities register theirs at start-up. */
+export const commandRegistry = new CommandRegistry();

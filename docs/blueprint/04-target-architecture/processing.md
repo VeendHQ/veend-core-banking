@@ -43,6 +43,8 @@ sequenceDiagram
     B-->>H: result
 ```
 
+[V] S8 (2026-12-09): `src/platform/commands` implements steps 1–5 and 9–12 without ledger or outbox. The `command_log` row is written once, at the end, with its final status rather than RUNNING then SUCCEEDED. Authorisation runs before the idempotency lookup. A refused or failed command gets its row in a transaction of its own (ADR-005, implementation notes).
+
 **Rules:**
 - **R1.** One command is one DB transaction. Any error rolls back everything, including the idempotency row, so a retry is safe.
 - **R2.** Domain logic is pure. It takes the loan aggregate plus inputs and returns the new state, postings and events. Handlers only orchestrate I/O.

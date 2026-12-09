@@ -3,6 +3,7 @@
   "spec": ["test/platform/**/*.test.ts"],
   "timeout": 60000,
   "recursive": true,
+  "exit": true,
   "reporter": "spec",
   "node-option": ["import=tsx", "import=./test/platform/setup.ts"]
 }

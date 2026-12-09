@@ -16,7 +16,7 @@
 | G5 | Idempotency middleware and store (ADR-005) |
 | G6 | IAM middleware: OAuth2/OIDC, RBAC, tenant resolution |
 | G7 | Financial modules do **not** use generated CRUD controllers. The generator stays available for non-financial data, with bulk PUT/DELETE removed from the templates. [V] S4, amended 2026-12-08 (see below): MongoDB and API-backed services only; `--sql` is refused |
-| G8 | MCP disabled in production by default. When enabled: authenticated, admin tenants only. Any tool that writes banking data must call the `CommandBus`. [V] S4: every `/mcp` route needs `Authorization: Bearer <MCP_AUTH_TOKEN>` when a token is set, and production never enables MCP without one; the shared token is interim until `/mcp` accepts a platform-admin principal: S7 (2026-12-09) built that principal (a platform client's OAuth2 token with the PLATFORM_ADMIN scope); moving `/mcp` onto it is open. Amended 2026-12-09 (see below): write tools exist for generated services only |
+| G8 | MCP disabled in production by default. When enabled: authenticated, admin tenants only. Any tool that writes banking data must call the `CommandBus`. [V] every `/mcp` route needs a platform administrator's OAuth2 access token (amendment 2026-12-09 "MCP on platform-admin tokens", which replaced S4's shared `MCP_AUTH_TOKEN`). Amended 2026-12-09 (see below): write tools exist for generated services only |
 | G9 | Synchronous `command_log` audit; request logs stay asynchronous (non-authoritative). [V] 2026-12-09 (N11): request logs keep no body on the Fineract API and a redacted body elsewhere, with sensitive query values redacted; info-level logs carry no bodies; every log entry passes the redactor in `src/platform/logging/redact.ts`; tested by `test/hardening/n11-log-redaction.test.ts` |
 | G10 | GET cache disabled for `/v1` and compat routes (`Cache-Control: no-store`) |
 | G11 | Remove the x-tag "encryption" path from the Fineract-Mod routes; TLS + OAuth2 instead |
@@ -61,3 +61,14 @@
   - When no generated model exists, the server does not advertise the tools capability.
 - **Limits:** generated services must not hold banking or personal data; banking writes go through the `CommandBus` (ADR-005).
 - **Regression tests:** `test/hardening/g8-mcp.test.ts`; each generated service's `test/mcp/<service>.test.ts`.
+
+## Amendment 2026-12-09: MCP on platform-admin tokens
+
+[V] `src/mcp/auth.ts`, `test/hardening/g8-mcp.test.ts`.
+
+- **Credential:** every `/mcp` route needs `Authorization: Bearer <access token>` of a platform client holding the `PLATFORM_ADMIN` scope. That is the same token `/tenants` takes (S7, BR-PLT-07). Tenant clients get 403; missing or invalid tokens get 401.
+- **Shared token removed:** S4's interim `MCP_AUTH_TOKEN` is gone, so there is no shared secret to leak or rotate by hand.
+- **Calls without a token** are allowed only when `NODE_ENV` is `development` or `test`. Before, any non-production environment was open, staging included.
+- **Enablement:** MCP runs when `ENABLE_MCP` is set, and by default in development. Production still needs it explicitly. It no longer depends on a token setting, because the token signing key is itself required in production.
+- **Cost:** tokens last 10 minutes, so an MCP client outside local development must fetch a fresh token per session.
+

@@ -1,5 +1,7 @@
 # Populate on SQL-based endpoints
 
+> **Fineract-Mod note (updated 2026-12-09):** this repository is the base of Fineract-Mod ([docs/blueprint](blueprint/README.md)). The code generator (`npm run generate`) is kept for MongoDB and API-backed services that hold non-financial data: generated services have no bulk update/delete-by-query endpoints and no search tags, and `--sql` is refused ([ADR-008 amendment](blueprint/04-target-architecture/adr/ADR-008-framework-hardening.md#amendment-2026-12-08-generator-kept-for-mongodb-and-api-services)), and list filters refuse MongoDB query operators. MCP needs the bearer token and is off in production without one; its write tools (create, create-many, update, delete; deletes go to Trash first) cover generated services only, never the request logs or Trash ([ADR-008 amendment](blueprint/04-target-architecture/adr/ADR-008-framework-hardening.md#amendment-2026-12-09-mcp-write-tools-for-generated-services)). Sections below that describe SQL generation, bulk PUT/DELETE endpoints, search tags, MCP tools over every model or the x-tag payload scheme describe the upstream framework and do not apply to Fineract-Mod. Banking data lives only in PostgreSQL; see [db/migrations](../db/migrations/README.md).
+
 See the [documentation index](./index.md) for setup and other guides.
 
 SQL-based endpoints (generated with `--sql`) support a **`populate`** query parameter on GET requests. It tells Sequelize to **include** related records (JOIN) so the response contains the full related row(s) instead of only the foreign key.

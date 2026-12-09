@@ -60,6 +60,9 @@ async function startServer(): Promise<void> {
     });
 
     // Initialize MCP servers if enabled (after databases are ready)
+    if (process.env.ENABLE_MCP && /^(true|yes)$/.test(process.env.ENABLE_MCP) && !config.enableMcp) {
+      log.error('ENABLE_MCP is set but MCP stays off: production requires MCP_AUTH_TOKEN (G8)');
+    }
     if (config.enableMcp) {
       initializeMCPServers().catch((err) => {
         log.error('Error initializing MCP servers:', err);

@@ -65,4 +65,8 @@ const Model = new ApiModel(_baseurl, _endpoint/*, {
 
 (Model as any)._mongoose = (ApiModel as any)._mongoose;
 
+// Generated service: MCP may create, update and delete its records (ADR-008 G8). Remove this line to
+// keep the service read-only over MCP. Never set it on a model that holds banking or personal data.
+(Model as any)._mcpWritable = true;
+
 export default Model;

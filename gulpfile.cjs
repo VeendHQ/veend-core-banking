@@ -57,12 +57,16 @@ gulp.task('test', function() {
 // If you want to use an API as a database model, pass the base url and the endpoint. '--baseurl http://google.com' or '--b http://google.com'
 // '--endpoint users' or '--e users'
 // Note that the name must be singular
+//
+// Fineract-Mod (ADR-008 amendment 2026-12-08): the generator is kept for MongoDB and API-backed
+// services only. Generated services have no bulk update/delete-by-query endpoints (G7) and do not
+// copy record data into search tags (G12). '--sql' is refused: the banking schema lives in
+// PostgreSQL under db/migrations and is never created from a template or Sequelize .sync() (G1).
 gulp.task('service', function(done) {
     var args = argv(process.argv.slice(2));
     var name;
     var baseurl;
     var endpoint;
-    var isSQL;
     baseurl = args.baseurl;
     endpoint = args.endpoint;
     if (!baseurl) {
@@ -73,7 +77,13 @@ gulp.task('service', function(done) {
         endpoint = args.e;
     }
 
-    isSQL = args.sql;
+    if (args.sql) {
+        return done(new Error(
+            'The --sql option is not available in Fineract-Mod. The generator makes MongoDB services ' +
+            '(default) or API-backed services (--baseurl and --endpoint). PostgreSQL tables are added ' +
+            'with a migration under db/migrations; see db/migrations/README.md.'
+        ));
+    }
 
     name = args.name;
 
@@ -113,7 +123,7 @@ gulp.task('service', function(done) {
 
     // Create the Route Unit Test
     (function() {
-        var routeTestTmpl = isSQL ? './template/route_sql_test.tmpl' : (baseurl && endpoint ? './template/route_api_test.tmpl' : './template/route_test.tmpl');
+        var routeTestTmpl = baseurl && endpoint ? './template/route_api_test.tmpl' : './template/route_test.tmpl';
         var routeTestData = { service: nameCapitalise, object: nameLowerCase, objectCamelCase: nameCamelCase, namePlural: namePlural };
         if (baseurl && endpoint) {
             routeTestData.endpoint = endpoint;
@@ -157,7 +167,7 @@ gulp.task('service', function(done) {
         });
     }
     else {
-        fs.readFile(isSQL ? './template/model_sql.tmpl' : './template/model.tmpl', function(err, data) {
+        fs.readFile('./template/model.tmpl', function(err, data) {
             if (err) {
                 throw err;
             }
@@ -175,7 +185,7 @@ gulp.task('service', function(done) {
 
     // Create the Model Unit Test
     (function() {
-        var modelTestTmpl = isSQL ? './template/model_sql_test.tmpl' : (baseurl && endpoint ? './template/model_api_test.tmpl' : './template/model_test.tmpl');
+        var modelTestTmpl = baseurl && endpoint ? './template/model_api_test.tmpl' : './template/model_test.tmpl';
         var modelTestData = { service: nameCapitalise, object: nameLowerCase, objectCamelCase: nameCamelCase };
         if (baseurl && endpoint) {
             modelTestData.endpoint = endpoint;
@@ -197,7 +207,7 @@ gulp.task('service', function(done) {
     })();
 
     // Create the controller
-    fs.readFile(isSQL ? './template/controller_sql.tmpl' : './template/controller.tmpl', function(err, data) {
+    fs.readFile('./template/controller.tmpl', function(err, data) {
         if (err) {
             throw err;
         }
@@ -214,7 +224,7 @@ gulp.task('service', function(done) {
 
     // Create the controller Unit test
     (function() {
-        var controllerTestTmpl = isSQL ? './template/controller_sql_test.tmpl' : (baseurl && endpoint ? './template/controller_api_test.tmpl' : './template/controller_test.tmpl');
+        var controllerTestTmpl = baseurl && endpoint ? './template/controller_api_test.tmpl' : './template/controller_test.tmpl';
         var controllerTestData = { service: nameCapitalise, object: nameLowerCase, objectCamelCase: nameCamelCase };
         if (baseurl && endpoint) {
             controllerTestData.endpoint = endpoint;

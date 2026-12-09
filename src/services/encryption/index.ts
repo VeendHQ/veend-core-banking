@@ -7,6 +7,7 @@ import config from '../../config/index.js';
 import randomstring from 'randomstring';
 import debug from 'debug';
 import type { ExpressRequest, ExpressResponse, ExpressNext } from '../../types/express.js';
+import { isFineractPath } from '../../api/fineract/paths.js';
 
 const debugLog = debug('encryption');
 
@@ -118,10 +119,11 @@ export const encryption = {
    * All POST requests must include an x-tag header (or query param). Get a value from GET /initialize.
    * Without x-tag, POST receives 400 with message directing the client to use GET /initialize.
    * MCP endpoints (/mcp/*) are excluded so Cursor and other MCP clients can POST without x-tag.
+   * Fineract routes are excluded (G11): they use TLS and real authentication, never this scheme.
    */
   interpreter: function (req: ExpressRequest, res: ExpressResponse, next: ExpressNext): void {
     const path = (req.baseUrl || '') + (req.path || '');
-    if (path.startsWith('/mcp')) {
+    if (path.startsWith('/mcp') || isFineractPath(path)) {
       next();
       return;
     }

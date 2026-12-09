@@ -106,7 +106,7 @@ async function closeDatabaseConnections(): Promise<void> {
 async function closeQueueConnections(): Promise<void> {
   log.info('Closing queue connections...');
   
-  const queueNames = ['searchIndex', 'logRequest', 'logResponse', 'saveToTrash', 'sendWebhook', 'sendHTTPRequest'];
+  const queueNames = ['logRequest', 'logResponse', 'saveToTrash', 'sendWebhook', 'sendHTTPRequest'];
   const closePromises: Promise<void>[] = [];
 
   for (const queueName of queueNames) {

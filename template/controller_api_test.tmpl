@@ -7,8 +7,6 @@ import chaiAsPromised from 'chai-as-promised';
 chai.use(chaiAsPromised);
 import mongoose from 'mongoose';
 import <%= objectCamelCase %>sController from '../../src/controllers/<%= service %>s.js';
-// @ts-expect-error - lodash types may not be available
-import _ from 'lodash';
 import modelsPromise from '../../src/models/index.js';
 import { createMockRequest, createMockResponse, createTestServer, waitForQueueDrained } from '../helpers.js';
 import { getQueue } from '../../src/services/queue/bull.js';
@@ -19,7 +17,6 @@ let Model: any;
 let <%= objectCamelCase %>Id: any;
 let <%= objectCamelCase %>Id2: any;
 let lastId: any;
-let forDelete: any;
 let trashId: any;
 let objId1: any;
 let testServer: Awaited<ReturnType<typeof createTestServer>> | null = null;
@@ -125,6 +122,30 @@ describe('<%= service %>s controller (API → local /<%= endpoint %>)', function
                 query: { search: 'i like pizza' }
             });
             <%= objectCamelCase %>sController.find(req, res, next);
+        });
+        it('should refuse query operators in a search filter', function(done){
+            const res = createMockResponse();
+            res.ok = function(): void { done(new Error('a filter with query operators was accepted')); };
+            res.badRequest = function(_data: any, message?: string): void {
+                (message || '').should.include('"name"'); /* jslint ignore:line */
+                done();
+            };
+            const req = createMockRequest({
+                query: { search: JSON.stringify({ name: { $ne: null } }) }
+            });
+            <%= objectCamelCase %>sController.find(req, res, done);
+        });
+        it('should refuse operator fields such as $where', function(done){
+            const res = createMockResponse();
+            res.ok = function(): void { done(new Error('a $where filter was accepted')); };
+            res.badRequest = function(_data: any, message?: string): void {
+                (message || '').should.include('$where'); /* jslint ignore:line */
+                done();
+            };
+            const req = createMockRequest({
+                query: { $where: 'sleep(1000) || true' }
+            });
+            <%= objectCamelCase %>sController.find(req, res, done);
         });
         it('should limit the number of returned documents and check if it is the last page', function(done){
             const next = function(err: any): void{
@@ -267,9 +288,6 @@ describe('<%= service %>s controller (API → local /<%= endpoint %>)', function
                 };
                 const res2 = createMockResponse();
                 res2.ok = function(data: any, _cache?: boolean, _extraData?: any): void {
-                    forDelete = _.map(data, function(value: any) {
-                        return value._id != null ? value._id : value;
-                    });
                     data.length.should.be.above(0); /* jslint ignore:line */
                     done();
                 };
@@ -348,27 +366,9 @@ it('should find one document', function(done){
     });
     <%= objectCamelCase %>sController.findOne(req, res, next);
 });
-it('should update documents', function(done){
-    const next = function(err: any): void {
-        if (err) {
-            done(err);
-        }
-    };
-    const res = createMockResponse();
-    res.ok = function(data: any, _cache?: boolean, _extraData?: any): void {
-        // Backend may return MongoDB-style { modifiedCount } or SQL-style array
-        if (Array.isArray(data)) {
-            data.length.should.be.at.least(0);
-        } else {
-            (data.modifiedCount != null ? data.modifiedCount : data).should.be.above(0);
-        }
-        done();
-    };
-    const req = createMockRequest({
-        query: { name: 'Femi' },
-        body: { name: 'Femi Updated' }
-    });
-    <%= objectCamelCase %>sController.update(req, res, next);
+it('should not expose bulk update or delete-by-query (G7)', function(){
+    expect(<%= objectCamelCase %>sController).to.not.have.property('update');
+    expect(<%= objectCamelCase %>sController).to.not.have.property('delete');
 });
 it('should update a document', function(done){
     const next = function(err: any): void {
@@ -388,37 +388,6 @@ it('should update a document', function(done){
     <%= objectCamelCase %>sController.updateOne(req, res, next);
 });
 describe('Delete', function(){
-    it('should delete multiple data', function(done){
-        const next = function(err: any): void {
-            if (err) {
-                done(err);
-            }
-        };
-        const res = createMockResponse();
-        res.ok = function(data: any, _cache?: boolean, _extraData?: any): void {
-            // Keep _id as-is (number for SQL, string for Mongo) so Trash query matches
-            forDelete = _.map(data, (value: any) => value._id != null ? value._id : value);
-            data.length.should.be.above(0); /* jslint ignore:line */
-            done();
-        };
-        const req = createMockRequest({
-            query: { name: 'Bayo' }
-        });
-        <%= objectCamelCase %>sController.delete(req, res, next);
-    });
-    it('should have backed up multiple deleted data', function(done){
-        waitForQueueDrained(getQueue, 'saveToTrash', 10000)
-            .then(function() {
-                return (db.Trash as any).find().where('data._id').in(forDelete);
-            })
-            .then(function(res: any): void {
-                res.length.should.be.above(0);
-                done();
-            })
-            .catch(function(err: any): void {
-                done(err);
-            });
-    });
     it('should delete one data', function(done){
         const next = function(err: any): void {
             if (err) {

@@ -2,7 +2,6 @@
 import db from '../services/database/index.js';
 import mongoose, { Schema, Document, Model as MongooseModel } from 'mongoose';
 import { SchemaFieldDefinition } from '../types/models.js';
-import queue from '../services/queue/index.js';
 import debug from 'debug';
 
 const collection = '<%= service %>s';
@@ -70,24 +69,21 @@ schemaObject.developer = {
     mcpDescription: 'Reference to the developer user associated with this record'
 };
 
-schemaObject.tags = {
-    type: [String],
-    index: 'text',
-    description: 'Search tags',
-    mcpDescription: 'Array of searchable tags extracted from record data for full-text search. Used for searching and filtering records.'
-};
-
 // Let us define our schema
 const SchemaDefinition = new mongoose.Schema(schemaObject);
 
-// Index all text for full text search
-// MyModel.find({$text: {$search: searchString}})
-//    .skip(20)
-//    .limit(10)
-//    .exec(function(err, docs) { ... });
-// SchemaDefinition.index({'tags': 'text'});
+// Full-text search (Model.search) uses a text index over the fields named here, and only those
+// (ADR-008 G12: record data is never copied into separate search tags). Replace the placeholder
+// fields with your own, and list only fields that are safe to search: never personal data such
+// as a person's name, phone number, email, address or ID number. MongoDB allows one text index
+// per collection.
+SchemaDefinition.index(
+    { name: 'text', someOtherStringData: 'text' },
+    { name: collection + '_text_search' }
+);
 
-SchemaDefinition.statics.search = function(string: string) {
+SchemaDefinition.statics.search = async function(string: string) {
+    await this.init(); // a $text query fails until the text index exists
     return this.find({$text: {$search: string}}, { score : { $meta: "textScore" } })
     .sort({ score : { $meta : 'textScore' } });
 };
@@ -104,19 +100,6 @@ SchemaDefinition.statics.search = function(string: string) {
 // };
 
 // Adding hooks
-
-SchemaDefinition.pre('save', function(this: mongoose.Document, next: () => void) {
-    // Indexing for search
-    const ourDoc = (this as any)._doc;
-
-    ourDoc.model = collection;
-
-    // Dump it in the queue
-    queue.create('searchIndex', ourDoc)
-    .save();
-
-    next();
-});
 
 SchemaDefinition.post('init', function(doc: Document) {
   debugLog('%s has been initialized from the db', doc._id);
@@ -158,21 +141,10 @@ SchemaDefinition.post('find', function(this: mongoose.Query<any, any> & { start?
   debugLog('find() took ' + ((Date.now() - (this.start || 0)) + ' millis'));
 });
 
-SchemaDefinition.pre(['updateOne', 'updateMany'], function(this: mongoose.Query<any, any>, next: () => void) {
-    // Indexing for search
+SchemaDefinition.pre(['updateOne', 'updateMany', 'findOneAndUpdate'], function(this: mongoose.Query<any, any>, next: () => void) {
+    // Stamp updatedAt; record data is not copied anywhere else (ADR-008 G12).
     const ourDoc = (this as any)._update;
-    ourDoc.model = collection;
-    ourDoc.update = true;
-    if(ourDoc.updatedAt || ourDoc.tags){ /* jslint ignore:line */
-        // Move along! Nothing to see here!!
-    }else{
-        // Dump it in the queue
-        queue.create('searchIndex', ourDoc)
-        .save();
-    }
-
     ourDoc.updatedAt = new Date(Date.now()).toISOString();
-    
     next();
 });
 
@@ -186,7 +158,6 @@ interface <%= service %>Document extends Document {
     createdBy?: Schema.Types.ObjectId;
     client?: Schema.Types.ObjectId;
     developer?: Schema.Types.ObjectId;
-    tags?: string[];
 }
 
 interface <%= service %>Model extends MongooseModel<<%= service %>Document> {
@@ -195,5 +166,9 @@ interface <%= service %>Model extends MongooseModel<<%= service %>Document> {
 
 const Model = db.mongo.model<<%= service %>Document, <%= service %>Model>(collection, SchemaDefinition) as <%= service %>Model;
 (Model as any)._mongoose = mongoose;
+
+// Generated service: MCP may create, update and delete its records (ADR-008 G8). Remove this line to
+// keep the service read-only over MCP. Never set it on a model that holds banking or personal data.
+(Model as any)._mcpWritable = true;
 
 export default Model;

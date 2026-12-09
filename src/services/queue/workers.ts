@@ -6,11 +6,6 @@ import { BullJob } from '../../types/queue.js';
 
 const concurrency = parseInt(config.workerConcurrency || '1', 10);
 
-// Process searchIndex jobs
-getQueue('searchIndex').process(concurrency, async (job: BullJob) => {
-  return jobs.createSearchTags(job.data as any);
-});
-
 // Process logRequest jobs
 getQueue('logRequest').process(concurrency, async (job: BullJob) => {
   return jobs.createRequestLog(job.data as any);

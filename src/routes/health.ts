@@ -36,7 +36,7 @@ router.get('/', async (_req: ExpressRequest, res: ExpressResponse) => {
     const queueHealth: Record<string, boolean> = {};
     
     // Check queue health
-    const queueNames = ['searchIndex', 'logRequest', 'logResponse', 'saveToTrash', 'sendWebhook', 'sendHTTPRequest'];
+    const queueNames = ['logRequest', 'logResponse', 'saveToTrash', 'sendWebhook', 'sendHTTPRequest'];
     for (const queueName of queueNames) {
       try {
         // Check if queue is accessible (Bull queues are always "connected" once created)

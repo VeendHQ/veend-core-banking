@@ -4,6 +4,7 @@ import queue from '../services/queue/index.js';
 import debug from 'debug';
 import { ExpressRequest, ExpressResponse, ExpressNext } from '../types/express.js';
 import { discoverSchemaForApiModel } from '../services/schema-discovery/index.js';
+import { toSafeFilter, UnsafeFilterError } from '../services/query/filter.js';
 import {
   extractMongooseModelMetadata,
   extractApiModelMetadata
@@ -25,9 +26,7 @@ export interface <%= service %>sControllerType {
   getSchema: <%= service %>sRouteHandler;
   findOne: <%= service %>sRouteHandler;
   create: <%= service %>sRouteHandler;
-  update: <%= service %>sRouteHandler;
   updateOne: <%= service %>sRouteHandler;
-  delete: <%= service %>sRouteHandler;
   deleteOne: <%= service %>sRouteHandler;
   restore: <%= service %>sRouteHandler;
 }
@@ -59,7 +58,8 @@ const <%= service %>sController: <%= service %>sControllerType = {
     try {
       const { Model } = await getModels();
       let query: any = {};
-      
+      let requested: unknown;
+
       if (req.query.search) {
         const raw = req.query.search;
         let parsed: any;
@@ -68,29 +68,31 @@ const <%= service %>sController: <%= service %>sControllerType = {
         } catch {
           parsed = raw;
         }
-        if (typeof parsed === 'string') {
-          const resp = await (Model as any).search(parsed);
+        if (parsed === null || typeof parsed !== 'object') {
+          // Full-text search over the fields in the model's text index.
+          const text = typeof raw === 'string' ? raw : String(parsed);
+          const resp = await (Model as any).search(text);
           res.ok?.(resp);
           return;
         }
-        query = parsed;
-        // Clean appId and userId
-        if (query && query.appId) {
-          delete query.appId;
-        }
-        if (query && query.accountId) {
-          delete query.accountId;
-        }
+        requested = parsed;
       } else {
-        query = { ...req.query };
-        // Clean appId and userId
-        if (query && query.appId) {
-          delete query.appId;
-        }
-        if (query && query.accountId) {
-          delete query.accountId;
-        }
+        requested = req.query;
       }
+
+      // Only field: plain value pairs reach the database; query operators are refused with 400.
+      try {
+        query = toSafeFilter(requested);
+      } catch (err) {
+        if (err instanceof UnsafeFilterError) {
+          res.badRequest?.(undefined, err.message);
+          return;
+        }
+        throw err;
+      }
+      // Clean appId and userId
+      delete query.appId;
+      delete query.accountId;
 
       const projection = query.select; // Projection should be comma separated. eg. name,location
         let ourProjection: Record<string, number> | undefined;
@@ -245,36 +247,6 @@ const <%= service %>sController: <%= service %>sControllerType = {
   },
 
   /**
-   * Update multiple <%= service %> records matching the query
-   * @mcp.expose true
-   * @mcp.toolName update<%= service %>s
-   * @mcp.description Update multiple <%= service %> records that match the specified query criteria
-   */
-  update: async function (req: ExpressRequest, res: ExpressResponse, next: ExpressNext): Promise<void> {
-    try {
-      const { Model } = await getModels();
-      const query: any = { ...req.query };
-      // Clean appId and userId
-      if (query && query.appId) {
-        delete query.appId;
-      }
-      if (query && query.accountId) {
-        delete query.accountId;
-      }
-      
-      const data: any = { ...req.body };
-      if (data && data.secure) {
-        delete data.secure;
-      }
-      
-      const resp = await (Model as any).updateMany(query, data);
-      res.ok?.(resp);
-    } catch (err: any) {
-      next(err);
-    }
-  },
-
-  /**
    * Update a single <%= service %> record by ID
    * @mcp.expose true
    * @mcp.toolName update<%= service %>ById
@@ -295,52 +267,6 @@ const <%= service %>sController: <%= service %>sControllerType = {
       } else {
         res.ok?.(resp);
       }
-    } catch (err: any) {
-      next(err);
-    }
-  },
-
-  /**
-   * Delete multiple <%= service %> records matching the query
-   * @mcp.expose true
-   * @mcp.toolName delete<%= service %>s
-   * @mcp.description Delete multiple <%= service %> records that match the specified query criteria. Deleted records are moved to trash for potential restoration.
-   */
-  delete: async function (req: ExpressRequest, res: ExpressResponse, next: ExpressNext): Promise<void> {
-    try {
-      const { Model } = await getModels();
-      const query: any = { ...req.query };
-      // Clean appId and userId
-      if (query && query.appId) {
-        delete query.appId;
-      }
-      if (query && query.accountId) {
-        delete query.accountId;
-      }
-      
-      // Find matches (API model returns thenable; Mongo returns chainable with .lean())
-      const findResult = (Model as any).find(query);
-      const resp = typeof findResult?.then === 'function'
-        ? await findResult
-        : await findResult.lean();
-      
-      // Backup data in Trash
-      for (const item of resp) {
-        const backupData = {
-          service: service,
-          data: item,
-          owner: req.accountId,
-          deletedBy: req.accountId,
-          client: req.appId,
-          developer: req.developer
-        };
-        
-        queue.create('saveToTrash', backupData).save();
-      }
-      
-      // Delete matches
-      await (Model as any).deleteMany(query);
-      res.ok?.(resp);
     } catch (err: any) {
       next(err);
     }

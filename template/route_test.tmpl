@@ -109,6 +109,20 @@ describe('/<%= object %>s', function(){
             .set('x-tag',tag)
             .expect(200, done);
         });
+        it('should refuse query operators in a search filter', function(){
+            return agent
+            .get('/<%= object %>s?search=' + encodeURIComponent(JSON.stringify({name: {$ne: null}})))
+            .set('x-tag',tag)
+            .expect(400);
+        });
+
+        it('should refuse query operators in the query string', function(){
+            return agent
+            .get('/<%= object %>s?name[$ne]=nobody')
+            .set('x-tag',tag)
+            .expect(400);
+        });
+
         it('should limit the number of returned documents',function(done){
             agent
             .get('/<%= object %>s?limit=2')
@@ -241,18 +255,12 @@ it('should find one document', function(done){
         done(err);
     });
 });
-it('should update documents', function(done){
-    agent
+it('should not offer bulk update-by-query (G7)', function(){
+    return agent
     .put('/<%= object %>s?name=femi')
     .set('x-tag',tag)
     .send({name: 'Bukola'})
-    .then(function(resp){
-        resp.body.data.should.be.an('object');
-        done();
-    })
-    .catch(function(err){
-        done(err);
-    });
+    .expect(404);
 });
 it('should update a document', function(done){
     agent
@@ -270,17 +278,11 @@ it('should update a document', function(done){
 
 describe('Delete', function(){
 
-    it('should delete multiple data', function(done){
-        agent
+    it('should not offer bulk delete-by-query (G7)', function(){
+        return agent
         .delete('/<%= object %>s?name=femi2')
         .set('x-tag',tag)
-        .then(function(resp){
-            resp.body.data.should.be.an('array');
-            done();
-        })
-        .catch(function(err){
-            done(err);
-        });
+        .expect(404);
     });
 
     it('should delete one data', function(done){

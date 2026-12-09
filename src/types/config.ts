@@ -42,8 +42,10 @@ export interface Config {
   logglySubdomain: string | false;
   logglyTag: string | false;
   cleanUpFailedJobs: string;
-  /** Enable MCP server and /mcp/http transport (also enabled when env is development). */
+  /** Enable MCP server and /mcp/http transport (also enabled when env is development; never in production without mcpAuthToken). */
   enableMcp: boolean;
+  /** Bearer token required on /mcp routes when set (G8). */
+  mcpAuthToken?: string;
   /** MCP server name (used in Cursor/config and /mcp/info). Set via MCP_SERVER_NAME. */
   mcpServerName: string;
   /** Fineract-Mod PostgreSQL settings (ADR-002, G14). */

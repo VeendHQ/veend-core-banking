@@ -74,8 +74,9 @@ describe('<%= service %> Model (API → local /<%= endpoint %>)',function(){
         });
 
         it('should update data', function(done){
+            // One record at a time: find by query, then PATCH by id (ADR-008 G7).
             var cb = sinon.spy();
-            var my<%= objectCamelCase %> = <%= service %>.updateMany({name: 'femi'},{name: 'Olaoluwa'});
+            var my<%= objectCamelCase %> = <%= service %>.findOneAndUpdate({name: 'femi'},{name: 'Olaoluwa'});
 
             my<%= objectCamelCase %>.then(function(_res){
                 cb();
@@ -87,18 +88,12 @@ describe('<%= service %> Model (API → local /<%= endpoint %>)',function(){
             });
         });
 
-        it('should update many data', function(done){
-            var cb = sinon.spy();
-            var my<%= objectCamelCase %> = <%= service %>.updateMany({name: 'femi'},{name: 'Olaoluwa Olanipekun'});
-
-            my<%= objectCamelCase %>.then(function(_res){
-                cb();
-                cb.should.have.been.calledOnce; /* jslint ignore:line */
-                done();
-            })
-            .catch(function(err){
-                done(err);
-            });
+        it('should be refused bulk update-by-query by the backend (G7)', async function(){
+            // The API model's thenable takes no rejection handler: chain then() before catch().
+            const outcome = await <%= service %>.updateMany({name: 'femi'},{name: 'Olaoluwa Olanipekun'})
+                .then(function(){ return 'accepted'; })
+                .catch(function(err: any){ return err; });
+            outcome.should.not.equal('accepted');
         });
 
         it('should search data', function(done){
@@ -131,18 +126,11 @@ describe('<%= service %> Model (API → local /<%= endpoint %>)',function(){
             });
         });
 
-        it('should delete many data', function(done){
-            var cb = sinon.spy();
-            var my<%= objectCamelCase %> = <%= service %>.deleteMany({name: 'femi'});
-
-            my<%= objectCamelCase %>.then(function(_res){
-                cb();
-                cb.should.have.been.calledOnce; /* jslint ignore:line */
-                done();
-            })
-            .catch(function(err){
-                done(err);
-            });
+        it('should be refused bulk delete-by-query by the backend (G7)', async function(){
+            const outcome = await <%= service %>.deleteMany({name: 'femi'})
+                .then(function(){ return 'accepted'; })
+                .catch(function(err: any){ return err; });
+            outcome.should.not.equal('accepted');
         });
 
         it('should add createdAt', function(done){
@@ -162,7 +150,7 @@ describe('<%= service %> Model (API → local /<%= endpoint %>)',function(){
             var my<%= objectCamelCase %> = <%= service %>.create({name: 'i am a demigod!'});
             my<%= objectCamelCase %>.then(function(res){
                 id2 = res._id;
-                return <%= service %>.updateMany({_id: id},{name: 'This is the titan'});
+                return <%= service %>.findByIdAndUpdate(id,{name: 'This is the titan'});
             })
             .then(function(_res){
                 return <%= service %>.findById(id);
@@ -176,23 +164,11 @@ describe('<%= service %> Model (API → local /<%= endpoint %>)',function(){
             });
         });
 
-        it('should tag database entries properly', async function(){
-            var my<%= objectCamelCase %> = await <%= service %>.create({name: 'femi',someOtherStringData: 'stuff'});
-            
-            return new Promise(function(resolve, reject) {
-            setTimeout(function(){
-                <%= service %>.findById(my<%= objectCamelCase %>._id)
-                .then(function(res){
-                    res.should.be.an('object'); /* jslint ignore:line */
-                    (Array.isArray(res.tags) || typeof res.tags === 'string').should.be.true; /* array (Mongo) or string (SQL/API) */
-                    resolve(res);
-                })
-                .catch(function(err){
-                    reject(err);
-                });
-            },5000);
-            });
-            
+        it('should not copy record data into search tags (G12)', async function(){
+            const created = await <%= service %>.create({name: 'femi',someOtherStringData: 'stuff'});
+            const res: any = await <%= service %>.findById(created._id);
+            res.should.be.an('object'); /* jslint ignore:line */
+            res.should.not.have.property('tags');
         });
 
         it('should count returned records', function(done){

@@ -13,20 +13,27 @@ import jobs from '../../src/services/queue/jobs.js';
 import '../../src/services/queue/workers.js';
 
 let testServerPort = 8081;
+let testServer: import('http').Server | undefined;
 
 describe('#Queue service', function () {
+  after(function (done) {
+    if (!testServer) return done();
+    testServer.closeAllConnections();
+    testServer.close(() => done());
+  });
+
   before(function (done) {
     const app = express();
     app.all('/', function (_req: unknown, res: { json: (body: object) => void }) {
       res.json({ status: 'ok' });
     });
-    const server = app.listen(0, function () {
+    const server = (testServer = app.listen(0, function () {
       const addr = server.address();
       const port = addr && typeof addr !== 'string' ? addr.port : 8081;
       testServerPort = port;
       console.log('API server listening on port ' + testServerPort + '!');
       done();
-    });
+    }));
   });
 
   it('should return an object', function (done) {
@@ -38,7 +45,7 @@ describe('#Queue service', function () {
   });
 
   it('should have getQueue', function () {
-    const q = getQueue('searchIndex');
+    const q = getQueue('logRequest');
     chai.expect(q).to.exist;
   });
 
@@ -67,33 +74,6 @@ describe('#Queue service', function () {
         }
       };
       jobs.updateRequestLog(myrequestlog as any).then(() => done()).catch(done);
-    });
-
-    it('should run createSearchTags successfully for saving data', function (done) {
-      const myrequestlog = {
-        RequestId: fnv.hash(new Date().valueOf() + '59abab38ead925031a714969', 128).str(),
-        ipAddress: '192.168.90.9',
-        url: 'http://google.com',
-        method: 'POST',
-        body: { name: 'femi' },
-        createdAt: new Date()
-      } as any;
-      myrequestlog.model = 'RequestLogs';
-      jobs.createSearchTags(myrequestlog).then(() => done()).catch(done);
-    });
-
-    it('should run createSearchTags successfully for updating data', function (done) {
-      const myrequestlog = {
-        RequestId: fnv.hash(new Date().valueOf() + '59abab38ead925031a714968', 128).str(),
-        ipAddress: '192.168.90.9',
-        url: 'http://google.com',
-        method: 'POST',
-        body: { name: 'femi' },
-        createdAt: new Date()
-      } as any;
-      myrequestlog.model = 'RequestLogs';
-      myrequestlog.update = true;
-      jobs.createSearchTags(myrequestlog).then(() => done()).catch(done);
     });
 
     it('should run saveToTrash successfully for backing up data', function (done) {

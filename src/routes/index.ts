@@ -25,6 +25,8 @@ import nocache from 'nocache';
 import { ExpressRequest, ExpressResponse, ExpressNext } from '../types/express.js';
 import health from './health.js';
 import mcp from './mcp.js';
+import { latestVersionModules, parseRouteFile, type RouteFile } from '../services/routing/versions.js';
+import { FINERACT_BASE_PATH, isFineractPath } from '../api/fineract/paths.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_CONTENT_LENGTH_ACCEPTED = parseInt(config.maxContentLength || '9999', 10);
@@ -68,71 +70,35 @@ async function createRouter(): Promise<Router> {
   (router as RouterWithLoadRoutes)._redisAvailable = !!redisClient;
 
   (router as RouterWithLoadRoutes)._loadRoutes = async function (routeFiles: string[]): Promise<Record<string, Router>> {
-    const versions: Array<Record<string, string>> = [];
     const ourRoutes: Record<string, Router> = {};
-  
-    // Load routes using ES modules
-    const routeLoadPromises: Promise<void>[] = [];
-  
-    routeFiles.forEach((file) => {
-      const splitFileName = file.split('.');
-      if (splitFileName[0] !== 'index' && splitFileName[0] !== 'initialize') {
-        const routeLoadPromise = (async () => {
-          try {
-            // Use dynamic import for ES modules
-            const routeModule = await import('./' + splitFileName[0] + '.' + splitFileName[1]);
-            const routeHandler = routeModule.default as Router;
-  
-            if (splitFileName.length === 3) {
-              // Versioned route (e.g., users.v1.ts)
-              const routeKey = splitFileName[0] + '.' + splitFileName[1];
-              ourRoutes[routeKey] = routeHandler;
-              router.use('/' + splitFileName[1], routeHandler);
-              const splitVersion = splitFileName[1].split('v');
-              const versionMap: Record<string, string> = {};
-              versionMap[splitFileName[0]] = splitVersion[1];
-              versions.push(versionMap);
-            } else {
-              // Unversioned route (e.g., users.ts)
-              ourRoutes[splitFileName[0]] = routeHandler;
-              router.use('/', routeHandler);
-            }
-          } catch (err: unknown) {
-            log.error(`Failed to load route ${file}:`, err);
-            // Continue loading other routes even if one fails
-          }
-        })();
-  
-        routeLoadPromises.push(routeLoadPromise);
-      }
-    });
-  
-    // Wait for all routes to load
-    await Promise.all(routeLoadPromises);
-  
-    // Process versioning after all routes are loaded
-    if (versions.length > 0) {
-      const finalVersions: Record<string, string[]> = {};
-      _.forEach(versions, (value: Record<string, string>) => {
-        _.forOwn(value, (val: string, key: string) => {
-          if (_.has(finalVersions, key)) {
-            finalVersions[key].push(val);
-          } else {
-            finalVersions[key] = [];
-            finalVersions[key].push(val);
-          }
-        });
-      });
-      _.forOwn(finalVersions, (value: string[], key: string) => {
-        const sorted = value.sort();
-        const sortedlength = sorted.length;
-        const latestVersionRoute = ourRoutes[key + '.v' + sortedlength];
-        if (latestVersionRoute) {
-          router.use('/', latestVersionRoute);
+    const parsed = routeFiles
+      .map(parseRouteFile)
+      .filter((f): f is RouteFile => f !== null && f.name !== 'index' && f.name !== 'initialize');
+
+    // Import every route module (in parallel), keyed by module name: users, users.v1, users.v2 ...
+    await Promise.all(
+      parsed.map(async (f) => {
+        try {
+          const routeModule = await import('./' + f.module + '.js');
+          ourRoutes[f.module] = routeModule.default as Router;
+        } catch (err: unknown) {
+          log.error(`Failed to load route ${f.module}:`, err);
+          // Continue loading other routes even if one fails
         }
-      });
+      })
+    );
+
+    // Mount in a stable order: unversioned at '/', each version at '/vN', then the highest version at '/'.
+    for (const f of [...parsed].sort((a, b) => a.module.localeCompare(b.module))) {
+      const handler = ourRoutes[f.module];
+      if (!handler) continue;
+      router.use(f.version === undefined ? '/' : '/v' + f.version, handler);
     }
-  
+    for (const module of latestVersionModules(parsed).values()) {
+      const handler = ourRoutes[module];
+      if (handler) router.use('/', handler);
+    }
+
     return ourRoutes;
   };
   
@@ -163,6 +129,11 @@ async function createRouter(): Promise<Router> {
   };
   
   (router as RouterWithLoadRoutes)._APICache = function (req: ExpressRequest, res: ExpressResponse, next: ExpressNext): void {
+    // G10: financial reads are never served from cache (a stale balance after a repayment is a defect).
+    if (isFineractPath(req.originalUrl)) {
+      next();
+      return;
+    }
     if (!redis) {
       log.warn('Redis not available, caching disabled');
       next();
@@ -301,6 +272,9 @@ async function createRouter(): Promise<Router> {
     log.warn('Rate limiting disabled - Redis not available');
   }
   
+  // G10: financial routes always say no-store, whatever NO_CACHE is set to.
+  router.use(FINERACT_BASE_PATH, nocache());
+
   // no client side caching
   if (config.noFrontendCaching === 'yes') {
     router.use(nocache());

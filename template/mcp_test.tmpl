@@ -4,6 +4,8 @@
  * Verifies that the MCP server and generated <%= service %> endpoint are correctly
  * integrated: registration, unified server, model metadata, HTTP config/info routes,
  * and the MCP protocol over in-memory transport (listTools / listResources).
+ * ADR-008 G8: generated services get create / create_many / update / delete tools; deletes are backed
+ * up to Trash, and fields that are Mongo operators are refused.
  */
 
 import chai from 'chai';
@@ -19,6 +21,20 @@ import { createUnifiedMCPServer } from '../../src/mcp/servers/unified.js';
 import { getModelMetadata, getAllModelMetadata } from '../../src/mcp/utils/model-metadata.js';
 import { createTestServer } from '../helpers.js';
 import request from 'supertest';
+import mongoose from 'mongoose';
+import modelsPromise from '../../src/models/index.js';
+
+const TOOL_NAMES = [
+  'create_<%= namePlural %>',
+  'create_many_<%= namePlural %>',
+  'update_<%= namePlural %>',
+  'delete_<%= namePlural %>'
+];
+
+function toolText(result: unknown): any {
+  const content = (result as { content?: Array<{ text?: string }> }).content ?? [];
+  return JSON.parse(content[0]?.text ?? 'null');
+}
 
 describe('<%= service %> MCP Integration', function () {
 
@@ -71,7 +87,7 @@ describe('<%= service %> MCP Integration', function () {
   });
 
   describe('MCP protocol (in-memory transport)', function () {
-    it('should connect client to server over InMemoryTransport and list tools', async function () {
+    it('should connect client to server over InMemoryTransport and list the <%= nameCapitalisePlural %> tools', async function () {
       const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
       const instance = await createUnifiedMCPServer({
         name: 'test-protocol-mcp',
@@ -80,25 +96,65 @@ describe('<%= service %> MCP Integration', function () {
       });
       const mcpServer = instance.server as McpServer;
       await mcpServer.connect(serverTransport);
-      await serverTransport.start();
 
       const client = new Client({ name: 'test-mcp-client', version: '1.0.0' });
       await client.connect(clientTransport);
-
       try {
         const toolsResult = await client.listTools();
-        expect(toolsResult).to.have.property('tools').that.is.an('array');
-        const toolNames = (toolsResult.tools || []).map((t: { name?: string }) => t.name).filter(Boolean);
-        if (toolNames.length > 0) {
-          const forModel = toolNames.filter((name: string) =>
-            name && (name.includes('<%= nameCapitalisePlural %>') || name.includes('<%= namePlural %>'))
-          );
-          expect(forModel.length).to.be.greaterThan(0, 'Expected at least one tool for <%= nameCapitalisePlural %> when server registers tools');
-        }
-      } catch (err: unknown) {
-        expect(String((err as Error).message)).to.include('Method not found', 'Server may not register tools yet; protocol exchange still verified');
+        const toolNames = toolsResult.tools.map((t: { name: string }) => t.name);
+        expect(toolNames).to.include.members(TOOL_NAMES);
+        expect(toolNames.some((n: string) => n.endsWith('_requestlogs') || n.endsWith('_trash'))).to.equal(false);
+      } finally {
+        await clientTransport.close();
       }
-      await clientTransport.close();
+    });
+
+    it('should create, update and delete a <%= service %> through MCP tools, backing deletes up to Trash', async function () {
+      // An API-backed model is shared and may point at a test server another file has closed:
+      // point it at a live one for this test.
+      const models = await modelsPromise;
+      const model = models['<%= nameCapitalisePlural %>'] as { setBaseUrl?: (url: string) => void };
+      const apiServer = typeof model?.setBaseUrl === 'function' ? await createTestServer() : null;
+      if (apiServer) model.setBaseUrl!('http://localhost:' + apiServer.port);
+
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const instance = await createUnifiedMCPServer({
+        name: 'test-protocol-mcp',
+        version: '1.0.0',
+        transports: []
+      });
+      const mcpServer = instance.server as McpServer;
+      await mcpServer.connect(serverTransport);
+
+      const client = new Client({ name: 'test-mcp-client', version: '1.0.0' });
+      await client.connect(clientTransport);
+      try {
+        const created = await client.callTool({ name: 'create_<%= namePlural %>', arguments: { name: 'made by mcp' } });
+        expect(created.isError, JSON.stringify(created.content)).to.not.equal(true);
+        const id = String(toolText(created)._id);
+
+        const refused = await client.callTool({ name: 'update_<%= namePlural %>', arguments: { id, data: { $set: { name: 'x' } } } });
+        expect(refused.isError).to.equal(true);
+
+        const updated = await client.callTool({ name: 'update_<%= namePlural %>', arguments: { id, data: { name: 'changed by mcp' } } });
+        expect(updated.isError, JSON.stringify(updated.content)).to.not.equal(true);
+        expect(toolText(updated).name).to.equal('changed by mcp');
+
+        const deleted = await client.callTool({ name: 'delete_<%= namePlural %>', arguments: { id } });
+        expect(deleted.isError, JSON.stringify(deleted.content)).to.not.equal(true);
+
+        const ids: unknown[] = [id];
+        if (mongoose.Types.ObjectId.isValid(id)) ids.push(new mongoose.Types.ObjectId(id));
+        const backup = await (models.Trash as any).findOne({ 'data._id': { $in: ids } }).lean();
+        expect(backup, 'Trash backup of the deleted record').to.exist;
+        expect(backup.service).to.equal('<%= nameCapitalisePlural %>');
+      } finally {
+        await clientTransport.close();
+        if (apiServer) {
+          apiServer.server.closeAllConnections();
+          await new Promise<void>((resolve) => apiServer.server.close(() => resolve()));
+        }
+      }
     });
 
     it('should list resources over InMemoryTransport', async function () {
@@ -228,28 +284,21 @@ describe('<%= service %> MCP Integration', function () {
       expect(modelEntry.uris).to.include('<%= namePlural %>://search');
     });
 
-    it('GET /mcp/config should list tools for <%= nameCapitalisePlural %> controller when discovery works', async function () {
+    it('GET /mcp/config should list the <%= nameCapitalisePlural %> tools', async function () {
       const res = await request(testServer!.app)
         .get('/mcp/config')
         .expect(200);
       const toolList = res.body.capabilities?.tools?.list ?? res.body.tools?.map((t: { name?: string }) => t.name) ?? [];
-      expect(toolList).to.be.an('array');
-      const controllerTools = toolList.filter((name: string) =>
-        name && (name === '<%= nameCapitalisePlural %>' || name.startsWith('<%= nameCapitalisePlural %>_') || name.includes('<%= nameCapitalisePlural %>'))
-      );
-      expect(controllerTools.length).to.be.greaterThan(0, 'Expected at least one tool for <%= nameCapitalisePlural %> controller (e.g. <%= nameCapitalisePlural %>_find, <%= nameCapitalisePlural %>_create)');
+      expect(toolList).to.include.members(TOOL_NAMES);
     });
 
-    it('GET /mcp/info should list tools for <%= nameCapitalisePlural %> in tools.list', async function () {
+    it('GET /mcp/info should list the <%= nameCapitalisePlural %> tools in tools.list', async function () {
       const res = await request(testServer!.app)
         .get('/mcp/info')
         .expect(200);
-      expect(res.body).to.have.property('tools');
       expect(res.body.tools).to.have.property('list').that.is.an('array');
-      const forController = (res.body.tools.list as Array<{ name?: string; controller?: string }>).filter(
-        (t) => t.controller === '<%= nameCapitalisePlural %>' || (t.name && (t.name.startsWith('<%= nameCapitalisePlural %>') || t.name.includes('<%= nameCapitalisePlural %>')))
-      );
-      expect(forController.length).to.be.greaterThan(0, 'Expected at least one tool for <%= nameCapitalisePlural %> in /mcp/info tools.list');
+      const forModel = (res.body.tools.list as Array<{ name: string; model?: string }>).filter((t) => t.model === '<%= nameCapitalisePlural %>');
+      expect(forModel.map((t) => t.name)).to.have.members(TOOL_NAMES);
     });
   });
 });

@@ -1,10 +1,9 @@
 import modelsPromise from '../../models/index.js';
 import queue from './index.js';
-import _ from 'lodash';
 import log from '../logger/index.js';
 import axios from 'axios';
 import request from '../request/index.js';
-import { RequestLogJobData, ResponseLogJobData, SearchIndexJobData, TrashJobData, WebhookJobData, HTTPRequestJobData } from '../../types/queue.js';
+import { RequestLogJobData, ResponseLogJobData, TrashJobData, WebhookJobData, HTTPRequestJobData } from '../../types/queue.js';
 
 const jobs = {
   // Logs all API requests
@@ -36,78 +35,6 @@ const jobs = {
     } catch (err: any) {
       log.error(err);
       throw { statusCode: 422, message: err };
-    }
-  },
-
-  // Creates search tags for all db records
-  createSearchTags: async (data: SearchIndexJobData): Promise<unknown> => {
-    log.info('Creating search index for: ', data._id);
-    const models = await modelsPromise;
-    const dataClone = _.extend({}, data);
-    const model = data.model;
-    const isSQL = data.isSQL;
-
-    const update = data.update ? true : false;
-    if (dataClone && (dataClone).update) {
-      delete (dataClone).update;
-    }
-    if (dataClone && (dataClone).model) {
-      delete (dataClone).model;
-    }
-    if (dataClone && (dataClone).isSQL) {
-      delete (dataClone).isSQL;
-    }
-    if (dataClone && (dataClone).createdAt) {
-      delete (dataClone).createdAt;
-    }
-    if (dataClone && (dataClone).updatedAt) {
-      delete (dataClone).updatedAt;
-    }
-
-    const ourDoc = dataClone;
-    const split: string[] = [];
-
-    for (const n in ourDoc) {
-      if (ourDoc[n] === (ourDoc)._id) {
-        // Skip
-      } else if (ourDoc[n] === (ourDoc).createdAt) {
-        // Skip
-      } else if (ourDoc[n] === (ourDoc).updatedAt) {
-        // Skip
-      } else if (ourDoc[n] === (ourDoc).tags) {
-        // Skip
-      } else {
-        if (typeof ourDoc[n] === 'string') {
-          split.push(...ourDoc[n].split(' '));
-        }
-      }
-    }
-    const flattenedSplit = _.flattenDeep(split);
-
-    let task: Promise<any>;
-    if (model && models[model]) {
-      if (isSQL) {
-        task = (models[model] as any).update(
-          { tags: flattenedSplit.join(', ') },
-          { where: { _id: dataClone._id } }
-        );
-      } else {
-        if (update) {
-          task = (models[model] as any).updateOne(dataClone, { updatedAt: new Date(Date.now()).toISOString(), tags: flattenedSplit.join(' ') });
-        } else {
-          task = (models[model] as any).updateOne(dataClone, { tags: flattenedSplit.join(' ') });
-        }
-      }
-
-      try {
-        const res = await task;
-        return res;
-      } catch (err: any) {
-        log.error(err);
-        throw { statusCode: 422, message: err };
-      }
-    } else {
-      throw { statusCode: 400, message: 'No Model Passed!' };
     }
   },
 

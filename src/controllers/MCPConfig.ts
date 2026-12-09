@@ -7,11 +7,10 @@
 import { ExpressRequest, ExpressResponse, ExpressNext } from '../types/express.js';
 import config from '../config/index.js';
 import pkg from '../../package.json' with { type: 'json' };
-import { discoverAllControllerMethods } from '../mcp/utils/controller-discovery.js';
 import { getAllModelMetadata } from '../mcp/utils/model-metadata.js';
+import { listModelTools } from '../mcp/servers/models/tools.js';
 import mcpRegistry from '../mcp/registry.js';
 import log from '../services/logger/index.js';
-import { isDefaultCRUDMethod } from '../mcp/utils/controller-discovery.js';
 
 const MCPConfigController = {
   /**
@@ -50,17 +49,10 @@ const MCPConfigController = {
 
       // Get MCP server information
       const registeredServices = mcpRegistry.getRegisteredServices();
-      const controllerMethods = await discoverAllControllerMethods();
       const modelMetadata = await getAllModelMetadata();
 
-      // Build tools list (include both exposed methods and default CRUD methods)
-      const tools = controllerMethods
-        .filter(method => method.exposed || isDefaultCRUDMethod(method.methodName))
-        .map(method => ({
-          name: method.toolName || `${method.name}_${method.methodName}`,
-          description: method.description || `Execute ${method.methodName} on ${method.name}`,
-          parameters: method.parameters || []
-        }));
+      // G8: the tools the server registers: writes for generated services only (never request logs or Trash).
+      const tools = await listModelTools();
 
       // Build resources list
       const resources = modelMetadata.flatMap(model => [
@@ -169,9 +161,10 @@ const MCPConfigController = {
                 '5. The MCP server will be available for use'
               ],
               usage: [
-                'Use the available tools to interact with your API',
                 'Access resources to read data from your models',
-                'All CRUD operations are available as tools'
+                'Use the tools to create, update and delete records of generated services; deletes are backed up to Trash',
+                'Request logs and Trash are read-only: no tool can change them',
+                'Send Authorization: Bearer <MCP_AUTH_TOKEN> when the server is configured with a token'
               ]
             }
           };
@@ -207,8 +200,8 @@ const MCPConfigController = {
   ): Promise<void> {
     try {
       const registeredServices = mcpRegistry.getRegisteredServices();
-      const controllerMethods = await discoverAllControllerMethods();
       const modelMetadata = await getAllModelMetadata();
+      const tools = await listModelTools();
 
       const info = {
         server: {
@@ -221,16 +214,10 @@ const MCPConfigController = {
           count: registeredServices.length,
           list: registeredServices
         },
+        // G8: write tools exist for generated services only.
         tools: {
-          count: controllerMethods.filter(m => m.exposed).length,
-          list: controllerMethods
-            .filter(method => method.exposed)
-            .map(method => ({
-              name: method.toolName || method.name,
-              description: method.description,
-              controller: method.name,
-              method: method.methodName
-            }))
+          count: tools.length,
+          list: tools
         },
         resources: {
           count: modelMetadata.length * 3, // list, {id}, search for each model

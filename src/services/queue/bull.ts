@@ -9,7 +9,6 @@ const createQueue = (name: string): BullQueue => {
 };
 
 // Main queues
-export const searchIndexQueue = createQueue('searchIndex');
 export const logRequestQueue = createQueue('logRequest');
 export const logResponseQueue = createQueue('logResponse');
 export const saveToTrashQueue = createQueue('saveToTrash');
@@ -18,7 +17,6 @@ export const sendHTTPRequestQueue = createQueue('sendHTTPRequest');
 
 // Queue registry
 const queues: Record<string, BullQueue> = {
-  searchIndex: searchIndexQueue,
   logRequest: logRequestQueue,
   logResponse: logResponseQueue,
   saveToTrash: saveToTrashQueue,

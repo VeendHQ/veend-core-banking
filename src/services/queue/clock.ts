@@ -78,7 +78,7 @@ Model.find({ enabled: true })
 if (config.cleanUpFailedJobs === 'yes') {
   const cleanupOnTick = async (): Promise<void> => {
     try {
-      const queues = ['searchIndex', 'logRequest', 'logResponse', 'saveToTrash', 'sendWebhook', 'sendHTTPRequest'];
+      const queues = ['logRequest', 'logResponse', 'saveToTrash', 'sendWebhook', 'sendHTTPRequest'];
       for (const queueName of queues) {
         const queue = getQueue(queueName);
         const failedJobs = await queue.getFailed(0, 100);

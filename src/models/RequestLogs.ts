@@ -130,12 +130,9 @@ SchemaDefinition.statics.search = function(string: string) {
 
 // Adding hooks
 SchemaDefinition.pre('save', function(this: mongoose.Document & { _doc?: Record<string, unknown> }, next: () => void) {
-  // Indexing for search
+  // Record which collection the document belongs to
   const ourDoc = this._doc ?? {};
   ourDoc.model = collection;
-
-  // Queue job will be handled by Bull later
-  // queue.create('searchIndex', ourDoc).save();
 
   next();
 });
@@ -180,7 +177,7 @@ SchemaDefinition.post('find', function(this: mongoose.Query<unknown, unknown> & 
 });
 
 SchemaDefinition.pre(['updateOne', 'updateMany'], function(this: mongoose.Query<unknown, unknown> & { _update?: Record<string, unknown> }, next: () => void) {
-  // Indexing for search
+  // Record which collection the document belongs to
   const ourDoc = this._update ?? {};
   ourDoc.updatedAt = new Date(Date.now()).toISOString();
   next();

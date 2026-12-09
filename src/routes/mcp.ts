@@ -7,8 +7,12 @@
 import express, { Router } from 'express';
 import MCPConfigController from '../controllers/MCPConfig.js';
 import mcpRegistry from '../mcp/registry.js';
+import mcpAuth from '../mcp/auth.js';
 
 const router: Router = express.Router();
+
+// G8: every MCP route is authenticated, and hidden when MCP is off.
+router.use(mcpAuth);
 
 /**
  * Generate MCP client configuration

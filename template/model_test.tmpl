@@ -156,23 +156,11 @@ describe('<%= service %> Model',function(){
             });
         });
 
-        it('should tag database entries properly', async function(){
-            var my<%= objectCamelCase %> = await <%= service %>.create({name: 'femi',someOtherStringData: 'stuff'});
-            
-            return new Promise(function(resolve, reject) {
-            setTimeout(function(){
-                <%= service %>.findById(my<%= objectCamelCase %>._id)
-                .then(function(res){
-                    res.should.be.an('object'); /* jslint ignore:line */
-                    res.tags.should.be.an('array'); /* jslint ignore:line */
-                    resolve(res);
-                })
-                .catch(function(err){
-                    reject(err);
-                });
-            },5000);
-            });
-            
+        it('should not copy record data into search tags (G12)', async function(){
+            const created = await <%= service %>.create({name: 'femi',someOtherStringData: 'stuff'});
+            const res: any = await <%= service %>.findById(created._id).lean();
+            res.should.be.an('object'); /* jslint ignore:line */
+            res.should.not.have.property('tags');
         });
 
         it('should count returned records', function(done){

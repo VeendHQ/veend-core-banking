@@ -15,23 +15,11 @@ export interface QueueJobData {
  * Job types enum
  */
 export enum JobType {
-  SEARCH_INDEX = 'searchIndex',
   LOG_REQUEST = 'logRequest',
   LOG_RESPONSE = 'logResponse',
   SAVE_TO_TRASH = 'saveToTrash',
   SEND_WEBHOOK = 'sendWebhook',
   SEND_HTTP_REQUEST = 'sendHTTPRequest'
-}
-
-/**
- * Search index job data
- */
-export interface SearchIndexJobData extends QueueJobData {
-  _id: string;
-  model: string;
-  isSQL?: boolean;
-  update?: boolean;
-  [key: string]: unknown;
 }
 
 /**

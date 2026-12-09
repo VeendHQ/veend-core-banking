@@ -103,6 +103,20 @@ describe('/<%= namePlural %> (API → local /<%= endpoint %>)', function(){
             .set('x-tag',tag)
             .expect(200, done);
         });
+        it('should refuse query operators in a search filter', function(){
+            return agent
+            .get('/<%= namePlural %>?search=' + encodeURIComponent(JSON.stringify({name: {$ne: null}})))
+            .set('x-tag',tag)
+            .expect(400);
+        });
+
+        it('should refuse query operators in the query string', function(){
+            return agent
+            .get('/<%= namePlural %>?name[$ne]=nobody')
+            .set('x-tag',tag)
+            .expect(400);
+        });
+
         it('should limit the number of returned documents',function(done){
             agent
             .get('/<%= namePlural %>?limit=2')
@@ -235,19 +249,12 @@ it('should find one document', function(done){
         done(err);
     });
 });
-it('should update documents', function(done){
-    agent
+it('should not offer bulk update-by-query (G7)', function(){
+    return agent
     .put('/<%= namePlural %>?name=femi')
     .set('x-tag',tag)
     .send({name: 'Bukola'})
-    .then(function(resp){
-        // Backend may return object (Mongo) or array (SQL)
-        resp.body.should.have.property('data');
-        done();
-    })
-    .catch(function(err){
-        done(err);
-    });
+    .expect(404);
 });
 it('should update a document', function(done){
     agent
@@ -265,17 +272,11 @@ it('should update a document', function(done){
 
 describe('Delete', function(){
 
-    it('should delete multiple data', function(done){
-        agent
+    it('should not offer bulk delete-by-query (G7)', function(){
+        return agent
         .delete('/<%= namePlural %>?name=femi2')
         .set('x-tag',tag)
-        .then(function(resp){
-            resp.body.data.should.be.an('array');
-            done();
-        })
-        .catch(function(err){
-            done(err);
-        });
+        .expect(404);
     });
 
     it('should delete one data', function(done){

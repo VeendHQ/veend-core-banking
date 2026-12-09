@@ -62,6 +62,11 @@ export const EnvSchema = z.object({
     .string()
     .default('false')
     .transform((v) => v === 'true' || v === 'yes'),
+  /**
+   * Bearer token required on every /mcp route when set (G8). Interim until IAM (P0 S7) replaces it with
+   * an authenticated admin principal. Production refuses to start MCP without it.
+   */
+  MCP_AUTH_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** MCP server name (identifier in Cursor, /mcp/config, /mcp/info). */
   MCP_SERVER_NAME: z.string().default('express-api-framework-mcp'),
 

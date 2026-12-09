@@ -15,7 +15,7 @@ Using different DB numbers on the same host (e.g. `/1` for cache, `/2` for queue
 
 ## Queue Types
 
-- `searchIndex` - Create search tags for database records
+- ~~`searchIndex`~~ - removed in Fineract-Mod (G12: it copied every text field, PII included, into a plain-text tags column)
 - `logRequest` - Log API requests
 - `logResponse` - Log API responses
 - `saveToTrash` - Backup deleted data to trash

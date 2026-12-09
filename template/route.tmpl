@@ -28,16 +28,10 @@ router.get('/' + service + '/:id', controller.findOne);
 // create <%= object %>(s) a single <%= object %> object will create one <%= object %> while an array of <%= object %>s will create multiple <%= object %>s
 router.post('/' + service, controller.create);
 
-// update all records that matches the query
-router.put('/' + service, controller.update);
-
-// update a single record
+// update a single record (there is no bulk update-by-query endpoint: ADR-008 G7)
 router.patch('/' + service + '/:id', controller.updateOne);
 
-// delete all records that matches the query
-router.delete('/' + service, controller.delete);
-
-// Delete a single record
+// delete a single record (there is no bulk delete-by-query endpoint: ADR-008 G7)
 router.delete('/' + service + '/:id', controller.deleteOne);
 
 // restore a previously deleted record

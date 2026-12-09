@@ -1,6 +1,7 @@
 import log from '../logger/index.js';
 import config from '../../config/index.js';
 import encryption from '../encryption/index.js';
+import { isFineractPath } from '../../api/fineract/paths.js';
 import debug from 'debug';
 import type { ExpressRequest, ExpressResponse } from '../../types/express.js';
 
@@ -27,7 +28,8 @@ export default function ok(this: ExpressResponse, data: any, cache?: boolean, ex
   response.requestId = req.requestId;
 
   // Encrypt response here
-  if (req.get('x-tag') && req.method === 'POST' && config.secureMode && req.body?.secure === true && data) {
+  // Never on Fineract routes (G11), even if a client sends x-tag and body.secure.
+  if (req.get('x-tag') && req.method === 'POST' && config.secureMode && req.body?.secure === true && data && !isFineractPath(req.originalUrl)) {
     debugLog('i want to encrypt');
     const key = req.get('x-tag') || '';
     debugLog('our encryption key: ', key);
@@ -50,7 +52,7 @@ export default function ok(this: ExpressResponse, data: any, cache?: boolean, ex
     log.info('Sending ok response: ', response.response);
     if (data) {
       // Only cache GET calls
-      if (req.method === 'GET' && config.noFrontendCaching !== 'yes') {
+      if (req.method === 'GET' && config.noFrontendCaching !== 'yes' && !isFineractPath(req.originalUrl)) {
         // If this is a cached response, show response else cache the response and show response.
         if (cache) {
           res.status(200).json(response.response);

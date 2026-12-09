@@ -1,7 +1,10 @@
 /**
  * Versioned SQL migrations for the platform schema and every tenant schema (G1, ADR-002, ADR-003).
  *
- * Layout: db/migrations/platform/*.sql and db/migrations/tenant/*.sql (format in ./sql-file.ts).
+ * Layout: db/migrations/platform/*.sql, db/migrations/tenant/*.sql and, per capability,
+ * db/migrations/capability/<capability>/*.sql (format in ./sql-file.ts; capabilities in
+ * ../tenancy/capabilities.ts). A tenant run migrates the core schema `t_<key>`, then each capability
+ * schema `t_<key>__<capability>` in CAPABILITIES order (kernel first), under the tenant's lock.
  *
  * Guarantees:
  * - Each migration and its bookkeeping rows commit in one transaction, so a crash never leaves a
@@ -16,6 +19,9 @@
  *   mirrors it for the migration-status endpoint (FR-PLT-10).
  * - Every tenant run also ensures the tenant's DB role and its privileges (../tenancy/roles.ts), and
  *   exposes the role name to tenant migrations as `current_setting('fineract_mod.tenant_role')`.
+ * - Every capability schema, its role and privileges are ensured on every tenant run, whether or not
+ *   the capability has migrations yet, so command handlers can always switch to the role (S11).
+ *   Capability migrations see `current_setting('fineract_mod.capability_role')`.
  */
 
 import fs from 'node:fs';
@@ -31,11 +37,20 @@ import {
   isValidTenantKey,
   roleForTenant
 } from '../tenancy/tenant-key.js';
-import { ensureTenantRole, prepareTenantPrivileges } from '../tenancy/roles.js';
+import { ensureCapabilityRole, ensureTenantRole, prepareTenantPrivileges } from '../tenancy/roles.js';
+import {
+  CAPABILITIES,
+  CAPABILITY_SEPARATOR,
+  isCapability,
+  roleForCapability,
+  schemaForCapability,
+  type Capability
+} from '../tenancy/capabilities.js';
 import { getPool, quoteIdent } from './pg.js';
 import { MIGRATION_FILE, parseMigrationSql, type ParsedMigration } from './sql-file.js';
 
-export type MigrationSet = 'platform' | 'tenant';
+/** Which folder of db/migrations a schema runs: `capability/<name>` for a capability schema. */
+export type MigrationSet = 'platform' | 'tenant' | `capability/${Capability}`;
 
 export { PLATFORM_SCHEMA, TENANT_KEY_PATTERN, TENANT_SCHEMA_PREFIX };
 
@@ -56,6 +71,8 @@ export interface MigrateResult {
   schema: string;
   applied: string[];
   durationMs: number;
+  /** On a tenant's result: one entry per capability schema, kernel first. */
+  capabilities?: MigrateResult[];
 }
 
 export interface MigrationStatus {
@@ -102,8 +119,40 @@ function loadMigrationFiles(dir: string, set: MigrationSet): MigrationFile[] {
     });
 }
 
+function capabilityOf(set: MigrationSet): Capability | undefined {
+  return set.startsWith('capability/') ? (set.slice('capability/'.length) as Capability) : undefined;
+}
+
+/** The tenant key of a core (`t_<key>`) or capability (`t_<key>__<cap>`) schema. */
+function tenantKeyOf(schema: string): string {
+  const key = schema.slice(TENANT_SCHEMA_PREFIX.length);
+  const at = key.lastIndexOf(CAPABILITY_SEPARATOR);
+  return at > 0 && isCapability(key.slice(at + CAPABILITY_SEPARATOR.length)) ? key.slice(0, at) : key;
+}
+
+/**
+ * Capability migrations see their own schema and the kernel's, like the capability's role: a table
+ * of the core schema or of another capability is out of reach by name too.
+ */
 function searchPathFor(schema: string, set: MigrationSet): string {
-  return set === 'platform' ? quoteIdent(PLATFORM_SCHEMA) : `${quoteIdent(schema)}, ${quoteIdent(PLATFORM_SCHEMA)}`;
+  if (set === 'platform') return quoteIdent(PLATFORM_SCHEMA);
+  const capability = capabilityOf(set);
+  if (capability && capability !== 'kernel') {
+    return `${quoteIdent(schema)}, ${quoteIdent(schemaForCapability(tenantKeyOf(schema), 'kernel'))}`;
+  }
+  if (capability) return quoteIdent(schema);
+  return `${quoteIdent(schema)}, ${quoteIdent(PLATFORM_SCHEMA)}`;
+}
+
+/** The migration set of a schema name: platform, a tenant's core schema or one of its capability schemas. */
+export function migrationSetForSchema(schema: string): MigrationSet {
+  if (schema === PLATFORM_SCHEMA) return 'platform';
+  if (!schema.startsWith(TENANT_SCHEMA_PREFIX)) throw new MigrationError(`"${schema}" is not a platform or tenant schema`, schema);
+  const key = tenantKeyOf(schema);
+  tenantSchemaName(key);
+  if (schema === TENANT_SCHEMA_PREFIX + key) return 'tenant';
+  const capability = schema.slice(TENANT_SCHEMA_PREFIX.length + key.length + CAPABILITY_SEPARATOR.length) as Capability;
+  return `capability/${capability}`;
 }
 
 async function withSchemaLock<T>(pool: pg.Pool, schema: string, fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
@@ -122,7 +171,7 @@ async function withSchemaLock<T>(pool: pg.Pool, schema: string, fn: (client: pg.
 }
 
 async function ensureBookkeeping(client: pg.PoolClient, schema: string, set: MigrationSet): Promise<void> {
-  if (set === 'tenant') {
+  if (set !== 'platform') {
     const { rows } = await client.query<{ ok: string | null }>(
       "SELECT to_regclass('platform.schema_migration_status')::text AS ok"
     );
@@ -139,15 +188,14 @@ async function ensureBookkeeping(client: pg.PoolClient, schema: string, set: Mig
        applied_at   TIMESTAMPTZ NOT NULL DEFAULT now()
      )`
   );
+  const key = tenantKeyOf(schema);
+  const capability = capabilityOf(set);
   if (set === 'tenant') {
-    const key = tenantKeyOf(schema);
     await ensureTenantRole(client, key);
     await prepareTenantPrivileges(client, key);
+  } else if (capability) {
+    await ensureCapabilityRole(client, key, capability);
   }
-}
-
-function tenantKeyOf(schema: string): string {
-  return schema.slice(TENANT_SCHEMA_PREFIX.length);
 }
 
 async function executedRows(client: pg.PoolClient, schema: string): Promise<Array<{ name: string; checksum: string }>> {
@@ -192,8 +240,13 @@ function buildUmzug(client: pg.PoolClient, schema: string, set: MigrationSet, fi
     await client.query('BEGIN');
     try {
       await client.query(`SET LOCAL search_path = ${searchPath}`);
+      const capability = capabilityOf(set);
       if (set === 'tenant') {
         await client.query("SELECT set_config('fineract_mod.tenant_role', $1, true)", [roleForTenant(tenantKeyOf(schema))]);
+      } else if (capability) {
+        await client.query("SELECT set_config('fineract_mod.capability_role', $1, true)", [
+          roleForCapability(tenantKeyOf(schema), capability)
+        ]);
       }
       await body();
       await client.query('COMMIT');
@@ -253,34 +306,46 @@ function buildUmzug(client: pg.PoolClient, schema: string, set: MigrationSet, fi
   });
 }
 
-async function migrateSchema(schema: string, set: MigrationSet, options: MigrateOptions): Promise<MigrateResult> {
-  const pool = options.pool ?? getPool();
+/** Migrate one schema on a client that already holds the lock. */
+async function migrateLocked(client: pg.PoolClient, schema: string, set: MigrationSet, options: MigrateOptions): Promise<MigrateResult> {
   const files = loadMigrationFiles(options.migrationsDir ?? defaultMigrationsDir(), set);
   const started = Date.now();
-  return withSchemaLock(pool, schema, async (client) => {
-    await ensureBookkeeping(client, schema, set);
-    verifyHistory(schema, await executedRows(client, schema), files);
-    const applied = (await unwrapUmzug(() => buildUmzug(client, schema, set, files).up())).map((m) => m.name);
-    const result = { schema, applied, durationMs: Date.now() - started };
-    options.log?.(
-      applied.length === 0
-        ? `${schema}: up to date`
-        : `${schema}: applied ${applied.length} migration(s) in ${result.durationMs} ms (${applied.join(', ')})`
-    );
-    return result;
-  });
+  await ensureBookkeeping(client, schema, set);
+  verifyHistory(schema, await executedRows(client, schema), files);
+  const applied = (await unwrapUmzug(() => buildUmzug(client, schema, set, files).up())).map((m) => m.name);
+  const result = { schema, applied, durationMs: Date.now() - started };
+  options.log?.(
+    applied.length === 0
+      ? `${schema}: up to date`
+      : `${schema}: applied ${applied.length} migration(s) in ${result.durationMs} ms (${applied.join(', ')})`
+  );
+  return result;
 }
 
 export function migratePlatform(options: MigrateOptions = {}): Promise<MigrateResult> {
-  return migrateSchema(PLATFORM_SCHEMA, 'platform', options);
+  return withSchemaLock(options.pool ?? getPool(), PLATFORM_SCHEMA, (client) =>
+    migrateLocked(client, PLATFORM_SCHEMA, 'platform', options)
+  );
 }
 
+/** The tenant's core schema, then its capability schemas (kernel first), all under the tenant's lock. */
 export function migrateTenant(tenantKey: string, options: MigrateOptions = {}): Promise<MigrateResult> {
-  return migrateSchema(tenantSchemaName(tenantKey), 'tenant', options);
+  const schema = tenantSchemaName(tenantKey);
+  return withSchemaLock(options.pool ?? getPool(), schema, async (client) => {
+    const result = await migrateLocked(client, schema, 'tenant', options);
+    const capabilities: MigrateResult[] = [];
+    for (const capability of CAPABILITIES) {
+      capabilities.push(
+        await migrateLocked(client, schemaForCapability(tenantKey, capability), `capability/${capability}`, options)
+      );
+    }
+    return { ...result, capabilities };
+  });
 }
 
 /**
- * Tenant keys whose schemas exist. Migrations follow the schemas, not the registry (platform.tenant), so
+ * Tenant keys whose core schemas exist (capability schemas are not tenants: their names contain `__`,
+ * which a tenant key may not). Migrations follow the schemas, not the registry (platform.tenant), so
  * no schema is ever left behind: one created by `npm run migrate -- --tenants` before it was registered,
  * or one of a CLOSED tenant, is still migrated.
  */
@@ -357,7 +422,9 @@ export async function rollback(
   const pool = options.pool ?? getPool();
   const files = loadMigrationFiles(options.migrationsDir ?? defaultMigrationsDir(), set);
   if ((await migrationStatus(schema, set, { ...options, pool })).executed.length === 0) return [];
-  return withSchemaLock(pool, schema, async (client) => {
+  // A capability schema shares its tenant's lock, like migrateTenant.
+  const lockSchema = set === 'platform' ? schema : TENANT_SCHEMA_PREFIX + tenantKeyOf(schema);
+  return withSchemaLock(pool, lockSchema, async (client) => {
     const reverted = await unwrapUmzug(() => buildUmzug(client, schema, set, files).down({ step: options.step ?? 1 }));
     return reverted.map((m) => m.name);
   });

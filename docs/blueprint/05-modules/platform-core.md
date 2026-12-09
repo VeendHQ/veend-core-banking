@@ -49,7 +49,7 @@ It owns the platform schema and the `command_log`, `entity_audit`, `idempotency_
 
 | ID | Rule |
 |---|---|
-| BR-PLT-01 | The tenant key matches `^[a-z][a-z0-9_]{2,30}$`. The schema is `t_<key>` and is immutable after creation |
+| BR-PLT-01 | The tenant key matches `^[a-z][a-z0-9_]{2,30}$` and does not contain `__` (S11: the separator of capability schemas `t_<key>__<capability>`). The schema is `t_<key>` and is immutable after creation |
 | BR-PLT-02 | An idempotency record is `(tenant, client_id, key)`. A replay with the same `request_hash` returns the stored status and body. A different hash returns 409. A record is written **only on commit** |
 | BR-PLT-03 | The maker cannot be the checker. A checker needs `<PERMISSION>_CHECKER`. The approval re-validates against current state |
 | BR-PLT-04 | A pending command expires after `maker_checker_ttl_hours` (default 72) and becomes EXPIRED |
@@ -195,6 +195,10 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
     - `GET/POST /businessdate` and the UPDATE_BUSINESS_DATE command. Manual moves go at most to tomorrow; beyond that a platform administrator uses `POST /tenants/{key}/businessdate` (decided 2026-12-09).
     - The clock rolls each tenant at local midnight through the bus, with one leader elected by advisory lock.
     - `command_log` and `outbox_event` record the business date, so daily limits count per business day and events carry `businessDate`.
+  - S11 (2026-12-09): capability boundaries (ADR-011).
+    - One schema `t_<key>__<capability>` and one role per capability for each tenant, kernel included, created by the migrator, with optional `db/migrations/capability/<id>/` streams.
+    - Command handlers run under their capability's role (`defineCommand({ capability })`, `withCapability`), so reading another capability's table fails with "permission denied".
+    - The `boundaries/*` lint rules allow imports across kernel areas and capabilities only through `contract.ts`, and only downwards between layers.
   - Still to come:
     - human users (`app_user`, OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
     - `/users`, `/roles`, `/permissions` (P1);

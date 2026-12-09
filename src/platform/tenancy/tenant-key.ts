@@ -5,8 +5,11 @@
 
 import config from '../../config/index.js';
 
-/** BR-PLT-01: tenant keys are lower-case identifiers; the schema is `t_<key>` and never changes. */
-export const TENANT_KEY_PATTERN = /^[a-z][a-z0-9_]{2,30}$/;
+/**
+ * BR-PLT-01: tenant keys are lower-case identifiers; the schema is `t_<key>` and never changes. A key
+ * may not contain `__`, which separates a tenant's capability schemas (`t_<key>__lending`, S11).
+ */
+export const TENANT_KEY_PATTERN = /^(?!.*__)[a-z][a-z0-9_]{2,30}$/;
 export const TENANT_SCHEMA_PREFIX = 't_';
 export const PLATFORM_SCHEMA = 'platform';
 

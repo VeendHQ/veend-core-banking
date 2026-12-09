@@ -6,6 +6,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Capability } from '../tenancy/capabilities.js';
 import type { TxHandle } from './tx.js';
 import { TxUsageError } from './errors.js';
 
@@ -13,6 +14,8 @@ export interface TenantContextValue {
   readonly tenantKey?: string;
   readonly schema: string;
   readonly tx?: TxHandle;
+  /** Set inside `withCapability`: the capability whose role and schemas the transaction is using (S11). */
+  readonly capability?: Capability;
 }
 
 export const tenantContext = new AsyncLocalStorage<TenantContextValue>();
@@ -23,6 +26,10 @@ export function currentContext(): TenantContextValue | undefined {
 
 export function currentTx(): TxHandle | undefined {
   return tenantContext.getStore()?.tx;
+}
+
+export function currentCapability(): Capability | undefined {
+  return tenantContext.getStore()?.capability;
 }
 
 export function currentTenantKey(): string | undefined {

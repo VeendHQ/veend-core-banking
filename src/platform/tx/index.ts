@@ -1,5 +1,5 @@
-export { withTenantTx, withPlatformTx, type TxHandle, type TxOptions, type TenantTxOptions, type IsolationLevel } from './tx.js';
-export { currentContext, currentTenantKey, currentTx, requireTx, type TenantContextValue } from './context.js';
+export { withTenantTx, withPlatformTx, withCapability, type TxHandle, type TxOptions, type TenantTxOptions, type IsolationLevel } from './tx.js';
+export { currentCapability, currentContext, currentTenantKey, currentTx, requireTx, type TenantContextValue } from './context.js';
 export {
   TxConflictError,
   TxTimeoutError,

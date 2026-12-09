@@ -4,21 +4,23 @@
  *   npm run migrate                         platform, then every existing tenant schema
  *   npm run migrate -- --tenants a,b,c      platform, then the named tenants (schemas created if missing)
  *   npm run migrate -- status [--tenants a] executed and pending per schema
- *   npm run migrate -- down --schema t_a [--step 1]   development only
+ *   npm run migrate -- down --schema t_a [--step 1]   development only (also t_a__<capability>)
  *
  * In production run the compiled file: node dist/platform/db/cli.js
  */
 
 import { parseArgs } from 'node:util';
 import { closePools } from './pg.js';
+import { CAPABILITIES, schemaForCapability } from '../tenancy/capabilities.js';
 import {
   PLATFORM_SCHEMA,
-  TENANT_SCHEMA_PREFIX,
   listTenantKeys,
   migrateAll,
+  migrationSetForSchema,
   migrationStatus,
   rollback,
-  tenantSchemaName
+  tenantSchemaName,
+  type MigrationSet
 } from './migrator.js';
 
 async function main(): Promise<void> {
@@ -52,9 +54,12 @@ async function main(): Promise<void> {
     }
     case 'status': {
       const keys = tenants ?? (await listTenantKeys());
-      const targets: Array<[string, 'platform' | 'tenant']> = [
+      const targets: Array<[string, MigrationSet]> = [
         [PLATFORM_SCHEMA, 'platform'],
-        ...keys.map((k) => [tenantSchemaName(k), 'tenant'] as [string, 'tenant'])
+        ...keys.flatMap((k): Array<[string, MigrationSet]> => [
+          [tenantSchemaName(k), 'tenant'],
+          ...CAPABILITIES.map((c): [string, MigrationSet] => [schemaForCapability(k, c), `capability/${c}`])
+        ])
       ];
       for (const [schema, set] of targets) {
         const s = await migrationStatus(schema, set);
@@ -63,9 +68,8 @@ async function main(): Promise<void> {
       return;
     }
     case 'down': {
-      if (!values.schema) throw new Error('down needs --schema <platform|t_key>');
-      const set = values.schema === PLATFORM_SCHEMA ? 'platform' : 'tenant';
-      if (set === 'tenant') tenantSchemaName(values.schema.slice(TENANT_SCHEMA_PREFIX.length));
+      if (!values.schema) throw new Error('down needs --schema <platform|t_key|t_key__capability>');
+      const set = migrationSetForSchema(values.schema);
       const reverted = await rollback(values.schema, set, { step: values.step ? Number(values.step) : 1 });
       log(reverted.length ? `${values.schema}: reverted ${reverted.join(', ')}` : `${values.schema}: nothing to revert`);
       return;

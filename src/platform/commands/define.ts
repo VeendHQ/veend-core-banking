@@ -7,6 +7,7 @@
  *     type: 'CREATE_CLIENT',
  *     permission: 'CREATE_CLIENT',
  *     resource: 'client',
+ *     capability: 'kernel',
  *     schema: z.object({ ... }),
  *     idempotency: 'optional',
  *     async handle({ tx, payload, audit }) { ...; return { result: { clientId, resourceId: clientId } }; }
@@ -15,7 +16,8 @@
  *
  * The bus (./bus.ts) does everything around the handler: permission, validation, idempotency, limits,
  * the transaction, `command_log`, `entity_audit`, outbox events and the stored response. Handlers only touch their
- * own tables through `tx`.
+ * own tables through `tx`. A command that names a `capability` runs its handler under that capability's DB
+ * role and schemas (S11, ../tx/tx.ts `withCapability`), so the database enforces "own tables only".
  */
 
 import type { z, ZodTypeAny } from 'zod';
@@ -23,6 +25,7 @@ import type { Money } from '../money/index.js';
 import type { Principal } from '../iam/principal.js';
 import type { OutboxEventInput } from '../outbox/events.js';
 import type { TxHandle } from '../tx/index.js';
+import { isCapability, type Capability } from '../tenancy/capabilities.js';
 import { CommandDefinitionError } from './errors.js';
 import type { CommandProcessingResult } from './result.js';
 
@@ -83,6 +86,12 @@ export interface CommandDefinition<S extends ZodTypeAny = ZodTypeAny> {
   readonly permission: string;
   /** The Fineract resource named in validation errors, e.g. `loan`. Defaults to `request`. */
   readonly resource?: string;
+  /**
+   * The capability that owns the command (ADR-011). Its handler runs under that capability's DB role,
+   * seeing only `t_<key>__<capability>` and `t_<key>__kernel`. Leave it out only for platform commands
+   * (business date, IAM), whose tables live in the tenant's core schema.
+   */
+  readonly capability?: Capability;
   readonly schema: S;
   readonly idempotency: IdempotencyMode;
   /**
@@ -109,6 +118,9 @@ export function defineCommand<S extends ZodTypeAny>(definition: CommandDefinitio
   }
   if (definition.idempotency !== 'required' && definition.idempotency !== 'optional') {
     throw new CommandDefinitionError(`Command ${definition.type}: idempotency must be "required" or "optional"`);
+  }
+  if (definition.capability !== undefined && !isCapability(definition.capability)) {
+    throw new CommandDefinitionError(`Command ${definition.type}: unknown capability "${String(definition.capability)}"`);
   }
   return Object.freeze({ ...definition });
 }

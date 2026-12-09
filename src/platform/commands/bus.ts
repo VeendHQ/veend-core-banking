@@ -2,7 +2,8 @@
  * The command bus (ADR-005; processing §1). Every state change goes through `execute`:
  *
  *   authorise → validate → idempotency key → transaction {
- *     idempotency lock and lookup (replay, 409, or wait then 425) → transaction limits → handler →
+ *     idempotency lock and lookup (replay, 409, or wait then 425) → transaction limits →
+ *     handler (under its capability's DB role, S11) →
  *     command_log (SUCCEEDED, hash chain) → entity_audit → outbox events → stored response
  *   } → commit
  *
@@ -25,7 +26,7 @@ import { hasPermission } from '../iam/permissions.js';
 import type { Money } from '../money/index.js';
 import { readBusinessDate } from '../business-date/store.js';
 import { tenantDirectory } from '../tenancy/registry.js';
-import { currentTx, TxConflictError, TxUsageError, withTenantTx } from '../tx/index.js';
+import { currentTx, TxConflictError, TxUsageError, withCapability, withTenantTx, type TxHandle } from '../tx/index.js';
 import { appendCommandLog, reserveCommandId, writeEntityAudit, type FinalStatus } from './audit.js';
 import { commandRegistry, type CommandDefinition, type CommandRegistry, type EntityChange } from './define.js';
 import {
@@ -173,7 +174,10 @@ export class CommandBus {
         const commandId = await reserveCommandId(tx);
         const changes: EntityChange[] = [];
         const events: OutboxEventInput[] = [];
-        const output = await definition.handle({
+        // The handler sees only its capability's schemas; the writes below run as the tenant role again.
+        const scoped = <T>(fn: (tx: TxHandle) => Promise<T>): Promise<T> =>
+          definition.capability ? withCapability(definition.capability, fn) : fn(tx);
+        const output = await scoped(() => definition.handle({
           type: definition.type,
           tenantKey,
           principal,
@@ -190,7 +194,7 @@ export class CommandBus {
             checkEvent(event);
             events.push(event);
           }
-        });
+        }));
         const body = commandProcessingResult(output.result ?? {});
         const json = JSON.stringify(body);
         // Rows record the business date as it stands when they are written (a date change records the new one).

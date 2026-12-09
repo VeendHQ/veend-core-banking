@@ -3,6 +3,7 @@ import tsParser from '@typescript-eslint/parser';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import moneyPlugin from './eslint-rules/money.js';
+import boundariesPlugin, { boundaryRules } from './eslint-rules/boundaries.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -10,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * Banking non-negotiables enforced as syntax restrictions on src/** (engineering hand-off §3).
  * Exported so test/platform/lint tests can prove each restriction fires.
  */
-export { moneyPlugin };
+export { moneyPlugin, boundariesPlugin, boundaryRules };
 
 /** N1 money rules (eslint-rules/money.js); typed, so they run where projectService is on. */
 export const moneyRules = {
@@ -61,13 +62,15 @@ export default [
       },
       globals: {}
     },
-    plugins: { '@typescript-eslint': tsPlugin, money: moneyPlugin },
+    plugins: { '@typescript-eslint': tsPlugin, money: moneyPlugin, boundaries: boundariesPlugin },
     rules: {
       ...tsPlugin.configs.recommended.rules,
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       'no-console': 'off',
       'no-restricted-syntax': ['error', ...bankingRestrictedSyntax],
-      ...moneyRules
+      ...moneyRules,
+      // N8 / ADR-011 (S11): contract.ts only across kernel areas and capabilities; layers downwards only.
+      ...boundaryRules
     }
   },
   {

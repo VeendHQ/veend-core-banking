@@ -36,7 +36,7 @@ Breaking any of these fails code review. Each has an automated check where one i
 | N5 | **Journals balance at commit** (deferred constraint) and post only into open periods | DB constraint; closure check |
 | N6 | **Exactly-once money movement**: `Idempotency-Key` plus `UNIQUE(payment_type_id, external_ref)` | Concurrency tests |
 | N7 | **The API is Fineract's, as-is.** Paths, `command=` verbs, field names, envelopes, error bodies and status codes are copied from the pinned Fineract OpenAPI, never redesigned. Extensions follow [api-design §3](../04-target-architecture/api-design.md#3-extension-conventions) | Schema suite; oracle diff; architect review for new top-level resources |
-| N8 | **Capabilities do not import each other.** Import only from `contract.ts` files and lower layers; read only your capability's schema | Lint rule; per-capability DB roles |
+| N8 | **Capabilities do not import each other.** Import only from `contract.ts` files and lower layers; read only your capability's schema | Lint rule; per-capability DB roles. [V] S11: `boundaries/contracts-only` and `boundaries/downward-only` (eslint-rules/boundaries.js); handlers of a command with `capability` run under `t_<key>__<capability>` roles |
 | N9 | **Domain logic is pure**: aggregate + input → new state + posting requests + events. Handlers do the I/O | Code review; unit tests without DB |
 | N10 | **One interest maths, one classification engine, one posting desk, one payment lifecycle, one snapshot owner** (ADR-011). Never write a second one | Code review; kernel API freeze after G3 |
 | N11 | **No PII or secrets in logs, events or exports** beyond the documented identifiers; BVN/NIN encrypted at column level | Log-capture test; schema review |
@@ -65,7 +65,7 @@ src/
   kernel/                   # L2: ledger (PostingService, CoA, closures), account (financial_account, ProductEngine, holds, statements),
                             #     interest (InterestMath), party (clients), org (offices, calendar, payment types), attributes
     <area>/contract.ts      # the only importable surface of each kernel area
-  capabilities/             # L3: lending, deposits, payments, cash-branch, credit-risk, finance-ops, insight
+  capabilities/             # L3: lending, deposits, payments, cash, risk, finops, insight (ids from src/platform/tenancy/capabilities.ts)
     <capability>/
       contract.ts           # published commands, queries, events, types
       engines/              # ProductEngine implementations (lending, deposits)

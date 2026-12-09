@@ -1,0 +1,144 @@
+/**
+ * Local ESLint plugin for N8: "Capabilities do not import each other" (engineering hand-off §3,
+ * ADR-011, modular strategy §3.6). S11.
+ *
+ * boundaries/contracts-only
+ *   Code outside a kernel area (src/kernel/<area>/) or a capability (src/capabilities/<name>/) may import
+ *   only its published surface: `contract.ts` (or `contract/index.ts`). Everything else in it is
+ *   internal. This holds for every importer, including another kernel area or capability, the API layer,
+ *   adapters and jobs; type-only imports and re-exports included.
+ *
+ * boundaries/downward-only
+ *   Layers depend downwards only: platform (L1) ← kernel (L2) ← capabilities (L3) ← api, adapters,
+ *   jobs (L4). Platform imports no kernel, capability or channel code; the kernel imports no capability
+ *   or channel code; a capability imports no channel code. Code outside these folders (config, services,
+ *   the framework) is not layered by this rule.
+ *
+ * Both rules resolve relative specifiers and the `@/` alias (tsconfig paths); package imports are not
+ * checked. The database enforces the same boundary at run time with one role per capability
+ * (src/platform/tenancy/capabilities.ts).
+ */
+
+import path from 'node:path';
+
+const LAYERS = { platform: 1, kernel: 2, capabilities: 3, api: 4, adapters: 4, jobs: 4 };
+const LAYER_NAMES = { 1: 'platform (L1)', 2: 'kernel (L2)', 3: 'capabilities (L3)', 4: 'channels (L4)' };
+const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
+
+/** Position of a file under src/: its layer and, in the kernel and capabilities, its unit. */
+function classify(srcRelative) {
+  const parts = srcRelative.split('/');
+  const top = parts[0];
+  const layer = LAYERS[top];
+  if (!layer) return { layer: 0, unit: null, inner: null };
+  if ((top === 'kernel' || top === 'capabilities') && parts.length > 2) {
+    return { layer, unit: `${top}/${parts[1]}`, inner: parts.slice(2).join('/').replace(SOURCE, '') };
+  }
+  return { layer, unit: null, inner: null };
+}
+
+/** The path below src/ of an absolute file, or null when it is not under the project's src/. */
+function underSrc(cwd, absolute) {
+  const rel = path.relative(cwd, absolute).split(path.sep).join('/');
+  return rel.startsWith('src/') ? rel.slice('src/'.length) : null;
+}
+
+function resolveTarget(cwd, filename, specifier) {
+  if (specifier.startsWith('./') || specifier.startsWith('../')) {
+    return underSrc(cwd, path.resolve(path.dirname(filename), specifier));
+  }
+  if (specifier.startsWith('@/')) return specifier.slice(2);
+  if (specifier.startsWith('src/')) return specifier.slice(4);
+  return null;
+}
+
+function isContract(inner) {
+  return inner === 'contract' || inner === 'contract/index';
+}
+
+function sources(check) {
+  const fromNode = (node) => {
+    if (node.source && node.source.type === 'Literal' && typeof node.source.value === 'string') check(node.source, node.source.value);
+  };
+  return {
+    ImportDeclaration: fromNode,
+    ExportNamedDeclaration: fromNode,
+    ExportAllDeclaration: fromNode,
+    ImportExpression: fromNode,
+    TSImportEqualsDeclaration(node) {
+      const ref = node.moduleReference;
+      if (ref.type === 'TSExternalModuleReference' && ref.expression.type === 'Literal') check(ref.expression, ref.expression.value);
+    }
+  };
+}
+
+function setup(context) {
+  const cwd = context.cwd ?? process.cwd();
+  const filename = path.resolve(cwd, context.filename ?? context.getFilename());
+  const from = underSrc(cwd, filename);
+  if (from === null) return null;
+  return { cwd, filename, from, self: classify(from) };
+}
+
+const contractsOnly = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Import a kernel area or capability only through its contract.ts (N8, ADR-011)' },
+    schema: [],
+    messages: {
+      internal:
+        "'{{specifier}}' is internal to {{unit}}. Import {{unit}}/contract.ts instead (N8, ADR-011): other code may use only a published contract."
+    }
+  },
+  create(context) {
+    const s = setup(context);
+    if (!s) return {};
+    return sources((node, specifier) => {
+      const target = resolveTarget(s.cwd, s.filename, specifier);
+      if (target === null) return;
+      const t = classify(target);
+      if (!t.unit || t.unit === s.self.unit || isContract(t.inner)) return;
+      context.report({ node, messageId: 'internal', data: { specifier, unit: `src/${t.unit}` } });
+    });
+  }
+};
+
+const downwardOnly = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Layers import downwards only: platform ← kernel ← capabilities ← channels (ADR-011)' },
+    schema: [],
+    messages: {
+      upward:
+        "{{from}} must not import '{{specifier}}' from {{to}}: layers depend downwards only (platform ← kernel ← capabilities ← api/adapters/jobs; ADR-011)."
+    }
+  },
+  create(context) {
+    const s = setup(context);
+    if (!s || !s.self.layer) return {};
+    return sources((node, specifier) => {
+      const target = resolveTarget(s.cwd, s.filename, specifier);
+      if (target === null) return;
+      const t = classify(target);
+      if (!t.layer || t.layer <= s.self.layer) return;
+      context.report({
+        node,
+        messageId: 'upward',
+        data: { specifier, from: LAYER_NAMES[s.self.layer], to: LAYER_NAMES[t.layer] }
+      });
+    });
+  }
+};
+
+export const boundaryRules = {
+  'boundaries/contracts-only': 'error',
+  'boundaries/downward-only': 'error'
+};
+
+export default {
+  meta: { name: 'fineract-mod-boundaries' },
+  rules: {
+    'contracts-only': contractsOnly,
+    'downward-only': downwardOnly
+  }
+};

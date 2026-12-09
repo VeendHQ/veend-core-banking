@@ -6,8 +6,12 @@ Fineract-Mod changes its schema only through these files (G1, [ADR-002](../../do
 |---|---|---|
 | `platform/` | the `platform` schema | `platform` |
 | `tenant/` | every tenant schema `t_<key>` | `t_<key>, platform` |
+| `capability/kernel/` | every tenant's kernel schema `t_<key>__kernel` | `t_<key>__kernel` |
+| `capability/<id>/` | every tenant's capability schema `t_<key>__<id>` (`lending`, `deposits`, `payments`, `cash`, `risk`, `finops`, `insight`) | `t_<key>__<id>, t_<key>__kernel` |
 
-Write tenant migrations without a schema prefix; the runner sets the path.
+Write tenant and capability migrations without a schema prefix; the runner sets the path. A tenant run migrates the core schema, then each capability schema, kernel first, under one lock. Capability folders are optional: the schema and its role exist whether or not the folder does.
+
+A capability's tables go in its own folder, never in `tenant/` (ADR-011, S11). A capability migration cannot see the core schema or another capability's schema, and neither can the capability's role at run time.
 
 ## File format
 
@@ -28,7 +32,7 @@ The down section is optional and used in development only: production is forward
 - Each migration and its bookkeeping rows commit in one transaction. A failed migration leaves nothing behind, and the next run resumes from it.
 - An applied migration is immutable. Its up section is checksummed; editing it, or deleting its file, stops the run. Fix forward with a new file.
 - One runner per schema at a time (advisory lock), so pods starting together are safe.
-- Tenant keys must match `^[a-z][a-z0-9_]{2,30}$` (BR-PLT-01) and are checked before anything runs.
+- Tenant keys must match `^[a-z][a-z0-9_]{2,30}$` and must not contain `__` (BR-PLT-01). They are checked before anything runs.
 - History lives in `<schema>.schema_migrations`, mirrored in `platform.schema_migration_status`.
 - Every tenant run also makes sure the tenant's DB role exists (`<DB_ROLE_PREFIX>t_<key>`, ADR-003). The first run grants it DML on the schema's tables and sequences and sets default privileges, so tables you add later are granted automatically. The role never sees `schema_migrations` and cannot change DDL.
 
@@ -46,13 +50,26 @@ END $$;
 
 Grants are never re-applied after the first run, so the revoke stays.
 
+## Capability roles
+
+Each capability schema has a role `<DB_ROLE_PREFIX>t_<key>__<id>`. Command handlers run under it, so they can use only their own schema and the kernel's. The runner sets `fineract_mod.capability_role` for capability migrations. Business capabilities inherit the kernel role, so a revoke in a kernel migration applies to all of them:
+
+```sql
+-- db/migrations/capability/kernel/0001_journal.sql
+-- migrate:up
+CREATE TABLE journal_entry (id BIGSERIAL PRIMARY KEY /* ... */);
+DO $$ BEGIN
+  EXECUTE format('REVOKE UPDATE, DELETE ON journal_entry FROM %I', current_setting('fineract_mod.capability_role'));
+END $$;
+```
+
 ## Commands
 
 ```bash
 npm run migrate                           # platform, then every existing t_* schema
 npm run migrate -- --tenants alpha,beta   # platform, then these tenants (schemas created if missing)
 npm run migrate -- status
-npm run migrate -- down --schema t_alpha  # development only
+npm run migrate -- down --schema t_alpha  # development only (also t_alpha__lending etc.)
 node dist/platform/db/cli.js              # production (compiled)
 ```
 

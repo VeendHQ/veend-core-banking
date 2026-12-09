@@ -13,14 +13,20 @@
  * - SQL that changes the role (`SET ROLE`, `RESET ROLE`, `RESET ALL`, `SET SESSION AUTHORIZATION`,
  *   `set_config('role', ...)`) is refused: PostgreSQL checks role switches against the session user,
  *   so inside the transaction such a statement could leave the tenant's role (ADR-003 amendment 2026-12-09).
+ *
+ * `withCapability(capability, fn)` (S11, ADR-011) runs part of an open tenant transaction under one
+ * capability's role and schemas (`t_<key>__<cap>`, then `t_<key>__kernel`), then switches back. The
+ * command bus wraps every handler of a command that names a capability in it, so a handler that
+ * reaches another capability's table, or the core schema, fails with "permission denied".
  */
 
 import { QueryTypes, Transaction } from 'sequelize';
+import { assertCapability, roleForCapability, schemaForCapability, type Capability } from '../tenancy/capabilities.js';
 import config from '../../config/index.js';
 import { quoteIdent } from '../db/pg.js';
 import { getSequelize } from '../db/sequelize.js';
 import { PLATFORM_SCHEMA, roleForTenant, schemaForTenant } from '../tenancy/tenant-key.js';
-import { currentTx, tenantContext } from './context.js';
+import { currentContext, currentTx, tenantContext } from './context.js';
 import { TxUsageError, translateDbError } from './errors.js';
 
 export type IsolationLevel = 'READ COMMITTED' | 'REPEATABLE READ' | 'SERIALIZABLE';
@@ -87,15 +93,27 @@ function idOrder(a: bigint, b: bigint): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** Where a transaction stands: the role and search_path its statements run under. */
+interface TxScope {
+  role?: string;
+  searchPath: string;
+  capability?: Capability;
+}
+
 class Tx implements TxHandle {
   private closed = false;
+  /** The scope statements run under now; `withCapability` changes it and puts it back. */
+  scope: TxScope;
 
   constructor(
     readonly kind: 'tenant' | 'platform',
     readonly schema: string,
     readonly transaction: Transaction,
-    readonly tenantKey?: string
-  ) {}
+    readonly tenantKey: string | undefined,
+    readonly base: TxScope
+  ) {
+    this.scope = base;
+  }
 
   close(): void {
     this.closed = true;
@@ -104,6 +122,14 @@ class Tx implements TxHandle {
   private async raw(sql: string, bind: readonly BindValue[]): Promise<[unknown[], number | { rowCount?: number | null } | undefined]> {
     if (this.closed) throw new TxUsageError('This transaction has already finished; do not keep TxHandle references');
     if (changesRole(sql)) throw new TxUsageError('SQL inside a transaction must not change the role (ADR-003)');
+    // Two branches of one transaction running in parallel under different capabilities would share
+    // one connection, and so one role: refuse instead of running a statement under the wrong one.
+    if (currentContext()?.capability !== this.scope.capability) {
+      throw new TxUsageError(
+        `This statement belongs to ${currentContext()?.capability ?? 'the tenant core'} but the transaction is in ` +
+          `${this.scope.capability ?? 'the tenant core'}: do not run capability scopes of one transaction in parallel`
+      );
+    }
     const result = await getSequelize().query(sql, {
       bind: bind.length ? (bind as unknown[]) : undefined,
       transaction: this.transaction,
@@ -157,6 +183,21 @@ interface TxSpec extends TxOptions {
   role?: string;
 }
 
+/** Switch the open transaction's role and search_path. Platform-internal: it bypasses the role guard. */
+async function applyScope(transaction: Transaction, scope: TxScope, previous?: TxScope): Promise<void> {
+  const sequelize = getSequelize();
+  if (scope.role !== previous?.role && scope.role) {
+    await sequelize.query(`SET LOCAL ROLE ${quoteIdent(scope.role)}`, { transaction, raw: true });
+  }
+  if (scope.searchPath !== previous?.searchPath) {
+    await sequelize.query("SELECT set_config('search_path', $1, true)", {
+      bind: [scope.searchPath],
+      transaction,
+      type: QueryTypes.SELECT
+    });
+  }
+}
+
 async function runTx<T>(spec: TxSpec, fn: (tx: TxHandle) => Promise<T>): Promise<T> {
   const sequelize = getSequelize();
   let handle: Tx | undefined;
@@ -164,8 +205,9 @@ async function runTx<T>(spec: TxSpec, fn: (tx: TxHandle) => Promise<T>): Promise
     return await sequelize.transaction(
       { isolationLevel: (spec.isolationLevel ?? 'READ COMMITTED') as Transaction.ISOLATION_LEVELS },
       async (transaction) => {
-        if (spec.role) {
-          await sequelize.query(`SET LOCAL ROLE ${quoteIdent(spec.role)}`, { transaction, raw: true });
+        const base: TxScope = { role: spec.role, searchPath: spec.searchPath };
+        if (base.role) {
+          await sequelize.query(`SET LOCAL ROLE ${quoteIdent(base.role)}`, { transaction, raw: true });
         }
         await sequelize.query(
           "SELECT set_config('search_path', $1, true), set_config('lock_timeout', $2, true), set_config('statement_timeout', $3, true)",
@@ -179,7 +221,7 @@ async function runTx<T>(spec: TxSpec, fn: (tx: TxHandle) => Promise<T>): Promise
             type: QueryTypes.SELECT
           }
         );
-        handle = new Tx(spec.kind, spec.schema, transaction, spec.tenantKey);
+        handle = new Tx(spec.kind, spec.schema, transaction, spec.tenantKey, base);
         const tx = handle;
         return tenantContext.run({ tenantKey: spec.tenantKey, schema: spec.schema, tx }, () => fn(tx));
       }
@@ -235,4 +277,60 @@ export async function withPlatformTx<T>(fn: (tx: TxHandle) => Promise<T>, option
     return fn(open);
   }
   return runTx({ ...options, kind: 'platform', schema: PLATFORM_SCHEMA, searchPath: quoteIdent(PLATFORM_SCHEMA) }, fn);
+}
+
+/**
+ * Run `fn` inside the open tenant transaction under `capability`'s DB role (when tenant roles are on)
+ * with search_path `t_<key>__<capability>, t_<key>__kernel` (S11, ADR-011), then switch back to what
+ * was in force before, so the caller's later statements (the bus's audit and outbox writes) run as
+ * before. Nested calls stack: a kernel contract that hands work to a product engine can switch to the
+ * engine's capability and back.
+ *
+ * Not a security boundary against hostile code (see the role-guard note above); it makes an accidental
+ * cross-capability read or write fail with "permission denied" (42501). If `fn` fails the transaction is
+ * normally rolled back; the scope is still restored when the connection allows it.
+ */
+export async function withCapability<T>(capability: Capability, fn: (tx: TxHandle) => Promise<T>): Promise<T> {
+  assertCapability(capability);
+  const tx = currentTx();
+  if (!(tx instanceof Tx) || tx.kind !== 'tenant' || !tx.tenantKey) {
+    throw new TxUsageError(`withCapability("${capability}") must run inside a tenant transaction`);
+  }
+  const store = currentContext();
+  if (store?.capability !== tx.scope.capability) {
+    throw new TxUsageError('Capability scopes of one transaction must not run in parallel');
+  }
+  if (tx.scope.capability === capability) return fn(tx);
+
+  const previous = tx.scope;
+  const own = quoteIdent(schemaForCapability(tx.tenantKey, capability));
+  const next: TxScope = {
+    capability,
+    role: tx.base.role ? roleForCapability(tx.tenantKey, capability) : undefined,
+    searchPath: capability === 'kernel' ? own : `${own}, ${quoteIdent(schemaForCapability(tx.tenantKey, 'kernel'))}`
+  };
+  // Claim the scope before the first await, so a parallel branch is refused at once (check above).
+  tx.scope = next;
+  try {
+    await applyScope(tx.transaction, next, previous);
+  } catch (err) {
+    tx.scope = previous;
+    throw translateDbError(err);
+  }
+  let failed = false;
+  try {
+    return await tenantContext.run({ ...store, schema: tx.schema, capability }, () => fn(tx));
+  } catch (err) {
+    failed = true;
+    throw err;
+  } finally {
+    try {
+      await applyScope(tx.transaction, previous, next);
+      tx.scope = previous;
+    } catch (restoreErr) {
+      // After a failed statement the transaction is aborted and accepts no commands until rollback;
+      // nothing can run in it anyway, so the original error is the one to report.
+      if (!failed) throw translateDbError(restoreErr);
+    }
+  }
 }

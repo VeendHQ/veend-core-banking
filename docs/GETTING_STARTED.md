@@ -48,6 +48,8 @@ Commands write their events to each tenant's `outbox_event` table. The workers p
 
 Each tenant has a business date (`GET /fineract-provider/api/v1/businessdate`). It starts as today in the tenant's timezone, and the clock process (`npm run clock`) rolls it at local midnight. Operations can move it forward with `POST /businessdate`, never back, and at most to tomorrow. A platform administrator can go further with `POST /tenants/{key}/businessdate`.
 
+Each tenant also has one schema and DB role per capability (`t_<key>__lending`, `t_<key>__kernel`, ...), created by `npm run migrate`. A command declared with `capability: 'lending'` runs its handler under the lending role, so it can only use lending and kernel tables. Code under `src/capabilities/` and `src/kernel/` imports other capabilities and kernel areas only through their `contract.ts`; `npm run lint` enforces it (db/migrations/README.md, ADR-011).
+
 ```bash
 # Start development server with hot reload
 npm run dev

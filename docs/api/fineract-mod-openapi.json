@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.4.0-s10",
+    "version": "0.5.0-s11",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -885,7 +885,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]{2,30}$",
+            "pattern": "^(?!.*__)[a-z][a-z0-9_]{2,30}$",
             "description": "Immutable (BR-PLT-01); the schema is t_<key>. At most 27 characters when sandbox is true."
           },
           "name": {
@@ -1212,7 +1212,7 @@
         "required": true,
         "schema": {
           "type": "string",
-          "pattern": "^[a-z][a-z0-9_]{2,30}$"
+          "pattern": "^(?!.*__)[a-z][a-z0-9_]{2,30}$"
         }
       },
       "BusinessDateType": {

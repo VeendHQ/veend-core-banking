@@ -21,6 +21,7 @@
     "type-check": "npx tsc --noEmit",
     "type-check:test": "npx tsc -p tsconfig.test.json --noEmit",
     "migrate": "npx tsx src/platform/db/cli.ts",
+    "tenant": "npx tsx src/platform/tenancy/cli.ts",
     "lint:platform": "npx eslint 'src/platform/**/*.ts'",
     "clock": "node dist/services/queue/clock.js",
     "workers": "node dist/services/queue/workers.js",

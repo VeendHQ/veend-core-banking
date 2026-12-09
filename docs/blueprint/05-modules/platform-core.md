@@ -62,10 +62,14 @@ It owns the platform schema and the `command_log`, `entity_audit`, `idempotency_
 
 ```sql
 -- platform schema
+-- [V] db/migrations/platform/0002_tenant_registry.sql (S6): plus checks on key and schema = 't_' || key,
+-- and a trigger that keeps key and schema immutable (BR-PLT-01)
 CREATE TABLE platform.tenant (key TEXT PRIMARY KEY, schema TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'LENDER' CHECK (type IN ('LENDER','TREASURY','BANK')),  -- ADR-010
   status TEXT NOT NULL CHECK (status IN ('PROVISIONING','ACTIVE','SUSPENDED','CLOSED')),
   timezone TEXT NOT NULL DEFAULT 'Africa/Lagos', base_currency CHAR(3) NOT NULL DEFAULT 'NGN',
-  sandbox_of TEXT REFERENCES platform.tenant(key), config JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ DEFAULT now());
+  sandbox_of TEXT REFERENCES platform.tenant(key), config JSONB NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE TABLE platform.oauth_client (client_id TEXT PRIMARY KEY, tenant_key TEXT REFERENCES platform.tenant(key),
   secret_hashes TEXT[] NOT NULL, scopes TEXT[] NOT NULL, legacy_basic_username TEXT UNIQUE, ip_allowlist CIDR[], active BOOLEAN DEFAULT true);
 -- keyed by schema name ('platform' or 't_<key>'), so the platform schema's own history fits; mirrors each <schema>.schema_migrations [V] db/migrations
@@ -112,7 +116,7 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 | `GET/PUT /configurations`, `/configurations/{id}`, `/configurations/name/{name}` | Fineract [V] |  |
 | `GET /jobs`, `GET /jobs/{jobId}`, `POST /jobs/{jobId}?command=executeJob`, `GET /jobs/{jobId}/runhistory`, `PUT /jobs/{jobId}` | Fineract [V] | COB and periodic jobs appear here |
 | `POST /caches` | Fineract [V] | No-op acknowledgement |
-| `POST /tenants` (`{key, name, timezone, baseCurrency, coaTemplate}`) | [Extension] | Platform admin only; Fineract provisions tenants at DB level |
+| `POST /tenants` (`{key, name, type, timezone, baseCurrency, coaTemplate, sandbox}`), `GET /tenants`, `GET /tenants/{key}`, `POST /tenants/{key}?command=suspend\|activate\|close` | [Extension] | Platform admin only; Fineract provisions tenants at DB level. [V] S6 `src/api/fineract/tenants.ts`; interim credential `PLATFORM_ADMIN_TOKEN` until S7 |
 | `GET /actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | Fineract (Spring actuator) [V] | Same path so existing probes work |
 
 ## 7. Service-layer responsibilities
@@ -150,7 +154,7 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
 | Idempotent replay while the original is still running | The second request waits on an advisory lock `pg_advisory_xact_lock(hash(client,key))` up to 5 s, then replays or returns 409 `IN_PROGRESS` |
 | Approval after the underlying state changed | Re-validation fails, the command becomes FAILED with the reason, and the maker is notified |
 | Business-date advance while COB is still running for the previous date | Rejected (409) |
-| Tenant suspended | All non-read commands return 403 `TENANT_SUSPENDED` |
+| Tenant suspended | All non-read commands return 403 `validation.msg.domain.rule.violation` with `error.msg.tenant.suspended` [V] S6 |
 | Audit write fails | The command fails; audit is never skipped |
 
 ## 13. Testing requirements
@@ -162,5 +166,8 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
 
 ## 14. Implementation status & gaps
 
-- Status: **not implemented**. The framework has none of this ([V] D1.3 G6, G9).
+- Status: **partially implemented** (P0).
+  - S1–S3: migrations, `Money`, transactions.
+  - S6 (2026-12-09): tenancy, covering registry, provisioner, tenant roles, resolution and `/tenants`.
+  - Still to come: IAM (S7), command bus (S8), outbox (S9), business date (S10) and the provisioning seeds (CoA template, default roles, admin user), each with its slice.
 - Open: [A] the IdP choice, the tenant count, and whether any lender requires a dedicated DB (handled by ADR-003's escape hatch).

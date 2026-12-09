@@ -1,5 +1,5 @@
 export { Money, MoneyError, STORAGE_SCALE, type MoneyErrorCode } from './money.js';
-export { type Currency, currencyOf, defineCurrency, sameCurrency } from './currency.js';
+export { type Currency, currencyOf, defineCurrency, knownCurrencyCodes, sameCurrency } from './currency.js';
 export {
   Dec,
   type DecimalInput,

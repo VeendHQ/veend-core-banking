@@ -19,7 +19,11 @@ import { parameterError, validationErrors, type ApiParameterError } from './erro
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
 
-export type LocaleResult = { ok: true; locale: string; tag: string } | { ok: false; error: ApiParameterError };
+// The optional `never`-ish members keep `.error` and `.tag` addressable when a non-strict compile
+// (tsconfig.test.json) cannot narrow on `ok`.
+export type LocaleResult =
+  | { ok: true; locale: string; tag: string; error?: undefined }
+  | { ok: false; error: ApiParameterError; locale?: undefined; tag?: undefined };
 
 /** Parse a Fineract locale string (`en`, `en_GB`, `fr`) into a BCP 47 tag for Intl. */
 export function parseLocale(raw: unknown): LocaleResult {

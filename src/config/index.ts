@@ -51,6 +51,7 @@ const config: Config = {
   cleanUpFailedJobs: env.CLEANUP_FAILED_JOBS,
   enableMcp: resolveMcpEnabled({ requested: env.ENABLE_MCP === true, nodeEnv: env.NODE_ENV, token: env.MCP_AUTH_TOKEN }),
   mcpAuthToken: env.MCP_AUTH_TOKEN,
+  platformAdminToken: env.PLATFORM_ADMIN_TOKEN,
   mcpServerName: env.MCP_SERVER_NAME,
   database: {
     url: env.DATABASE_URL,

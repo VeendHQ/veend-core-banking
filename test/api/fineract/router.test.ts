@@ -68,7 +68,8 @@ function app(readinessUp = true) {
   a.use(
     '/fineract-provider',
     createFineractRouter({
-      resources: [{ path: '/probes', router: probeResource() }],
+      // Error-shape probes: no tenant needed (tenant resolution has its own suite, test/platform/tenancy).
+      resources: [{ path: '/probes', router: probeResource(), scope: 'platform' }],
       actuator: { readiness: async () => ({ ready: readinessUp }) }
     })
   );

@@ -14,6 +14,8 @@
  * - Rerunning is a no-op; a failed run resumes from the first unapplied migration.
  * - Each schema records its own history in `<schema>.schema_migrations`; `platform.schema_migration_status`
  *   mirrors it for the migration-status endpoint (FR-PLT-10).
+ * - Every tenant run also ensures the tenant's DB role and its privileges (../tenancy/roles.ts), and
+ *   exposes the role name to tenant migrations as `current_setting('fineract_mod.tenant_role')`.
  */
 
 import fs from 'node:fs';
@@ -26,8 +28,10 @@ import {
   PLATFORM_SCHEMA,
   TENANT_KEY_PATTERN,
   TENANT_SCHEMA_PREFIX,
-  isValidTenantKey
+  isValidTenantKey,
+  roleForTenant
 } from '../tenancy/tenant-key.js';
+import { ensureTenantRole, prepareTenantPrivileges } from '../tenancy/roles.js';
 import { getPool, quoteIdent } from './pg.js';
 import { MIGRATION_FILE, parseMigrationSql, type ParsedMigration } from './sql-file.js';
 
@@ -135,6 +139,15 @@ async function ensureBookkeeping(client: pg.PoolClient, schema: string, set: Mig
        applied_at   TIMESTAMPTZ NOT NULL DEFAULT now()
      )`
   );
+  if (set === 'tenant') {
+    const key = tenantKeyOf(schema);
+    await ensureTenantRole(client, key);
+    await prepareTenantPrivileges(client, key);
+  }
+}
+
+function tenantKeyOf(schema: string): string {
+  return schema.slice(TENANT_SCHEMA_PREFIX.length);
 }
 
 async function executedRows(client: pg.PoolClient, schema: string): Promise<Array<{ name: string; checksum: string }>> {
@@ -179,6 +192,9 @@ function buildUmzug(client: pg.PoolClient, schema: string, set: MigrationSet, fi
     await client.query('BEGIN');
     try {
       await client.query(`SET LOCAL search_path = ${searchPath}`);
+      if (set === 'tenant') {
+        await client.query("SELECT set_config('fineract_mod.tenant_role', $1, true)", [roleForTenant(tenantKeyOf(schema))]);
+      }
       await body();
       await client.query('COMMIT');
     } catch (err) {
@@ -263,7 +279,11 @@ export function migrateTenant(tenantKey: string, options: MigrateOptions = {}): 
   return migrateSchema(tenantSchemaName(tenantKey), 'tenant', options);
 }
 
-/** Tenant keys whose schemas already exist. Until the tenant registry lands (S6) this is the source of truth. */
+/**
+ * Tenant keys whose schemas exist. Migrations follow the schemas, not the registry (platform.tenant), so
+ * no schema is ever left behind: one created by `npm run migrate -- --tenants` before it was registered,
+ * or one of a CLOSED tenant, is still migrated.
+ */
 export async function listTenantKeys(pool: pg.Pool = getPool()): Promise<string[]> {
   const { rows } = await pool.query<{ schema_name: string }>(
     `SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 't\\_%' ORDER BY schema_name`

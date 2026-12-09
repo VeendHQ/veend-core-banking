@@ -39,6 +39,11 @@ export function currencyOf(code: string): Currency {
   return currency;
 }
 
+/** Codes `currencyOf` knows, sorted. */
+export function knownCurrencyCodes(): string[] {
+  return [...known.keys()].sort();
+}
+
 export function sameCurrency(a: Currency, b: Currency): boolean {
   return a.code === b.code && a.digitsAfterDecimal === b.digitsAfterDecimal && a.inMultiplesOf === b.inMultiplesOf;
 }

@@ -30,6 +30,21 @@ The down section is optional and used in development only: production is forward
 - One runner per schema at a time (advisory lock), so pods starting together are safe.
 - Tenant keys must match `^[a-z][a-z0-9_]{2,30}$` (BR-PLT-01) and are checked before anything runs.
 - History lives in `<schema>.schema_migrations`, mirrored in `platform.schema_migration_status`.
+- Every tenant run also makes sure the tenant's DB role exists (`<DB_ROLE_PREFIX>t_<key>`, ADR-003). The first run grants it DML on the schema's tables and sequences and sets default privileges, so tables you add later are granted automatically. The role never sees `schema_migrations` and cannot change DDL.
+
+## Narrowing the tenant role in a tenant migration
+
+The runner sets `fineract_mod.tenant_role` for each tenant migration. Use it to make a table append-only, or read-only, for application code:
+
+```sql
+-- migrate:up
+CREATE TABLE command_log (id BIGSERIAL PRIMARY KEY /* ... */);
+DO $$ BEGIN
+  EXECUTE format('REVOKE UPDATE, DELETE ON command_log FROM %I', current_setting('fineract_mod.tenant_role'));
+END $$;
+```
+
+Grants are never re-applied after the first run, so the revoke stays.
 
 ## Commands
 
@@ -40,3 +55,5 @@ npm run migrate -- status
 npm run migrate -- down --schema t_alpha  # development only
 node dist/platform/db/cli.js              # production (compiled)
 ```
+
+Tenants are provisioned, not just migrated: `npm run tenant -- provision --key alpha --name "Alpha"` registers the tenant in `platform.tenant`, runs the migrations and marks it ACTIVE (see `src/platform/tenancy/cli.ts`). `npm run migrate -- --tenants` only builds schemas, which the API will not serve until they are registered.

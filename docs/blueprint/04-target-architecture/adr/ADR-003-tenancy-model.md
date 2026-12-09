@@ -1,6 +1,6 @@
 # ADR-003: Schema-per-tenant on a shared PostgreSQL cluster
 
-- Status: Proposed [R]
+- Status: **Accepted** (2026-12-09, implemented in P0 slice S6; see the amendment below)
 
 ## Context
 
@@ -30,3 +30,21 @@
 - The migration runner must handle about 50–200 schemas [A tenant count] in parallel with per-tenant version tracking.
 - Cross-tenant platform reporting (Veend-level BI) uses the read replica and `UNION ALL` views generated per tenant, or ETL to a warehouse.
 - Connection pooling: one pool, with role and path switched per transaction. PgBouncer must run in **transaction** mode, and `SET LOCAL` is compatible with that.
+
+## Amendment 2026-12-09 (S6, as built)
+
+[V] `src/platform/tenancy/*`, `src/platform/db/migrator.ts`, `src/api/fineract/tenant-resolver.ts`, `test/platform/tenancy/isolation.test.ts`.
+
+- **Registry**: `platform.tenant` (key, schema, name, type, status, timezone, base currency, sandbox_of, config). The key and schema are immutable (BR-PLT-01): a check ties `schema` to `'t_' || key` and a trigger refuses changing either. No DSN column yet: the escape hatch adds one when a tenant first needs its own cluster.
+- **Who owns what**: the migration role (the app's login) owns every schema and table. The tenant role owns nothing. It has `USAGE` on its own schema and `SELECT, INSERT, UPDATE, DELETE` on its tables and sequences, granted once and then by default privileges. So tenant code cannot change DDL, and a migration can narrow a privilege for good, for example making a table append-only with `REVOKE UPDATE, DELETE ... FROM %I` and `current_setting('fineract_mod.tenant_role')`. This is stricter than "each tenant role owning its schema" in security-tenancy §4.
+- **What the tenant role cannot reach**: other tenants' schemas, the `platform` schema (the registry included), and its own `schema_migrations`.
+- **Limit**: PostgreSQL checks `SET ROLE` against the *session* user, so SQL inside a tenant transaction could switch to another role. The role switch therefore stops mistakes (a wrong schema name, a missing filter), not hostile SQL. Two rules cover the rest:
+  - `TxHandle` refuses `SET ROLE`, `RESET ROLE`/`ALL`, `SET SESSION AUTHORIZATION` and `set_config('role', ...)`;
+  - values only ever go in as bind parameters.
+- **Who creates the roles**: the migrator creates the role on every tenant run. So `DB_ASSUME_TENANT_ROLE` now defaults to on. The app's login needs `CREATEROLE`. On PostgreSQL 16+ the migrator grants itself `SET` on each tenant role (`INHERIT FALSE`).
+- **Resolution**: the tenant comes from the principal (`req.principal.tenantKey`).
+  - A `Fineract-Platform-TenantId` header (or `?tenantIdentifier=`) that does not match → 403 `error.msg.not.authorized`.
+  - No principal → 401.
+  - Unknown, PROVISIONING or CLOSED tenant → 401 `error.msg.invalid.tenant.identifier`, as Fineract does for an unknown tenant.
+  - SUSPENDED tenant: reads only; writes → 403 `error.msg.tenant.suspended`.
+

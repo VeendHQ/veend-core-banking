@@ -4,6 +4,8 @@
  */
 
 import type { Request, Response, NextFunction } from 'express';
+import type { Principal } from '../platform/iam/principal.js';
+import type { TenantRecord } from '../platform/tenancy/registry.js';
 import type { RequestCache } from './express.js';
 
 declare global {
@@ -17,6 +19,10 @@ declare global {
       cacheKey?: string[];
       param?: (key: string, defaultValue?: unknown) => string;
       _required?: string[];
+      /** The authenticated caller, set by IAM (S7) only. */
+      principal?: Principal;
+      /** The caller's tenant, set by resolveTenant from the principal (S6). */
+      tenant?: TenantRecord;
     }
 
     interface Response {

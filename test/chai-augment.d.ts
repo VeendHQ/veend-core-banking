@@ -4,6 +4,7 @@
 declare namespace Chai {
   interface Assertion {
     rejected: Assertion;
+    rejectedWith(errorLike?: unknown, message?: string | RegExp): Assertion;
     fulfilled: Assertion;
     been: Assertion;
     calledOnce: void;

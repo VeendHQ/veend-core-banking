@@ -6,6 +6,7 @@
  */
 
 import type { Router } from 'express';
+import { createTenantsRouter } from './tenants.js';
 
 export interface FineractResource {
   /** Path under /api/v1, starting with a slash, for example `/businessdate`. */
@@ -13,6 +14,14 @@ export interface FineractResource {
   router: Router;
   /** True for a Fineract-Mod extension (marked `x-fineract-mod-extension` in the OpenAPI document). */
   extension?: boolean;
+  /**
+   * `tenant` (default): the caller's tenant is resolved and checked before the router runs
+   * (tenant-resolver.ts), and `req.tenant` is set. `platform`: platform-level resources that check their
+   * own credentials and never touch tenant data.
+   */
+  scope?: 'tenant' | 'platform';
 }
 
-export const FINERACT_RESOURCES: readonly FineractResource[] = [];
+export const FINERACT_RESOURCES: readonly FineractResource[] = [
+  { path: '/tenants', router: createTenantsRouter(), extension: true, scope: 'platform' }
+];

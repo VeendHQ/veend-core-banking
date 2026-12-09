@@ -115,9 +115,9 @@ describe('platform/db migrator', function () {
 
   it('refuses to run when an applied migration has no file', async function () {
     const dir = scratchMigrations();
-    fs.writeFileSync(path.join(dir, 'platform', '0002_extra.sql'), '-- migrate:up\nCREATE TABLE extra (id INT);\n');
+    fs.writeFileSync(path.join(dir, 'platform', '0099_extra.sql'), '-- migrate:up\nCREATE TABLE extra (id INT);\n');
     await migratePlatform({ migrationsDir: dir });
-    fs.rmSync(path.join(dir, 'platform', '0002_extra.sql'));
+    fs.rmSync(path.join(dir, 'platform', '0099_extra.sql'));
 
     const err = await rejection(migratePlatform({ migrationsDir: dir }));
     expect(err.message).to.match(/has no file in this build/);
@@ -125,20 +125,20 @@ describe('platform/db migrator', function () {
 
   it('rolls a failed migration back completely and resumes from it on the next run', async function () {
     const dir = scratchMigrations();
-    const bad = path.join(dir, 'platform', '0002_half_done.sql');
+    const bad = path.join(dir, 'platform', '0099_half_done.sql');
     fs.writeFileSync(bad, '-- migrate:up\nCREATE TABLE half_done (id INT);\nSELECT 1 / 0;\n');
 
     const err = await rejection(migratePlatform({ migrationsDir: dir }));
     expect(err).to.be.instanceOf(MigrationError);
-    expect((err as MigrationError).migration).to.equal('0002_half_done');
+    expect((err as MigrationError).migration).to.equal('0099_half_done');
     expect(await tableExists(pool(), 'platform.half_done')).to.equal(false);
     const status = await migrationStatus('platform', 'platform', { migrationsDir: dir });
-    expect(status.executed).to.deep.equal(['0001_platform_baseline']);
-    expect(status.pending).to.deep.equal(['0002_half_done']);
+    expect(status.executed).to.not.include('0099_half_done');
+    expect(status.pending).to.deep.equal(['0099_half_done']);
 
     fs.writeFileSync(bad, '-- migrate:up\nCREATE TABLE half_done (id INT);\n');
     const resumed = await migratePlatform({ migrationsDir: dir });
-    expect(resumed.applied).to.deep.equal(['0002_half_done']);
+    expect(resumed.applied).to.deep.equal(['0099_half_done']);
     expect(await tableExists(pool(), 'platform.half_done')).to.equal(true);
   });
 

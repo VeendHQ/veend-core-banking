@@ -10,6 +10,8 @@ import express from 'express';
 import request from 'supertest';
 import { createFineractRouter, FINERACT_MAX_BODY_BYTES } from '../../../src/api/fineract/router.js';
 import { COMMAND_RESULT_FIELDS, enumOption } from '../../../src/api/fineract/serializers.js';
+import { FINERACT_RESOURCES } from '../../../src/api/fineract/resources.js';
+import { tenantData } from '../../../src/api/fineract/tenants.js';
 import {
   conflict,
   domainRuleViolation,
@@ -32,7 +34,7 @@ interface Schema {
 interface OpenApiDoc {
   openapi: string;
   servers: Array<{ url: string }>;
-  paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+  paths: Record<string, Record<string, { responses: Record<string, unknown> } | unknown[]>>;
   components: {
     schemas: Record<string, Schema>;
     responses: Record<string, { content: { 'application/json': { example: Record<string, unknown> } } }>;
@@ -49,7 +51,7 @@ const props = (name: string) => keys(doc.components.schemas[name].properties ?? 
 describe('Provisional OpenAPI document (docs/api)', () => {
   it('is OpenAPI 3.0 and serves under the Fineract base path', () => {
     expect(doc.openapi).to.match(/^3\.0\./);
-    expect(doc.servers.map((s) => s.url)).to.include('/fineract-provider/api/v1');
+    expect(doc.servers.map((s) => s.url)).to.deep.equal(['/fineract-provider']);
   });
 
   it('CommandProcessingResult lists exactly the fields the serializer emits', () => {
@@ -63,6 +65,23 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     expect(doc.components.schemas.ApiParameterError.required!.slice().sort()).to.deep.equal(keys(body.errors![0]));
     expect(props('ApiErrorMessageArg')).to.deep.equal(['value']);
     expect(props('EnumOption')).to.deep.equal(keys(enumOption(1, 'c', 'v')));
+  });
+
+  it('TenantData lists exactly the fields GET /tenants/{key} returns', () => {
+    const record = {
+      key: 'alpha',
+      schema: 't_alpha',
+      name: 'A',
+      type: 'LENDER',
+      status: 'ACTIVE',
+      timezone: 'UTC',
+      baseCurrency: 'NGN',
+      sandboxOf: 'other',
+      config: { coaTemplate: 'x' },
+      createdAt: new Date(),
+      updatedAt: new Date()
+    } as const;
+    expect(props('TenantData')).to.deep.equal(keys(tenantData(record)));
   });
 
   const factories: Record<string, FineractApiError> = {
@@ -90,16 +109,22 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     expect(keys(doc.components.responses)).to.deep.equal(keys(factories));
   });
 
-  it('every documented path is served (actuator under /fineract-provider)', async () => {
-    const app = express().use('/fineract-provider', createFineractRouter({ resources: [] }));
+  it('every documented path is served, and FINERACT_RESOURCES are all documented', async () => {
+    // Default resources; no admin token or principal, so protected routes answer 401 (documented).
+    const app = express().use(express.json()).use('/fineract-provider', createFineractRouter({ actuator: { readiness: async () => ({ ready: true }) } }));
     const paths = Object.keys(doc.paths);
     expect(paths).to.not.be.empty;
     for (const path of paths) {
-      for (const method of Object.keys(doc.paths[path])) {
-        const res = await request(app)[method as 'get'](`/fineract-provider${path}`);
+      for (const method of Object.keys(doc.paths[path]).filter((m) => ['get', 'post', 'put', 'delete'].includes(m))) {
+        const operation = doc.paths[path][method] as { responses: Record<string, unknown> };
+        const url = `/fineract-provider${path.replace(/\{[^}]+\}/g, 'alpha')}`;
+        const res = await request(app)[method as 'get'](url);
         expect(res.status, `${method.toUpperCase()} ${path}`).to.not.equal(404);
-        expect(Object.keys(doc.paths[path][method].responses), `${method.toUpperCase()} ${path}`).to.include(String(res.status));
+        expect(Object.keys(operation.responses), `${method.toUpperCase()} ${path}`).to.include(String(res.status));
       }
+    }
+    for (const resource of FINERACT_RESOURCES) {
+      expect(paths, resource.path).to.include(`/api/v1${resource.path}`);
     }
   });
 });

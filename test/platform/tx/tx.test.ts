@@ -263,31 +263,7 @@ describe('platform/tx withTenantTx', function () {
     expect(path).to.equal('"platform"');
   });
 
-  describe('under tenant DB roles (ADR-003)', function () {
-    const roles = ['alpha', 'beta'].map(roleForTenant);
-
-    before(async function () {
-      for (const [i, t] of ['alpha', 'beta'].entries()) {
-        await getPool().query(`DROP ROLE IF EXISTS ${roles[i]}`);
-        await getPool().query(`CREATE ROLE ${roles[i]} NOLOGIN`);
-        await getPool().query(`GRANT USAGE ON SCHEMA t_${t}, platform TO ${roles[i]}`);
-      }
-    });
-
-    beforeEach(async function () {
-      for (const [i, t] of ['alpha', 'beta'].entries()) {
-        await getPool().query(`GRANT SELECT, INSERT, UPDATE ON t_${t}.account TO ${roles[i]}`);
-      }
-    });
-
-    after(async function () {
-      for (const [i, t] of ['alpha', 'beta'].entries()) {
-        await getPool().query(`DROP TABLE IF EXISTS t_${t}.account`);
-        await getPool().query(`REVOKE ALL ON SCHEMA t_${t}, platform FROM ${roles[i]}`);
-        await getPool().query(`DROP ROLE IF EXISTS ${roles[i]}`);
-      }
-    });
-
+  describe('under tenant DB roles (ADR-003; roles created by the migrator, S6)', function () {
     it("can read its own schema but not another tenant's", async function () {
       const own = await withTenantTx({ tenant: 'alpha', assumeRole: true }, async (tx) => {
         const [row] = await tx.query<{ role: string }>('SELECT current_user AS role');

@@ -7,6 +7,7 @@
  */
 
 import pg from 'pg';
+import config from '../../../src/config/index.js';
 
 export function testDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
@@ -33,7 +34,7 @@ export async function ensureTestDatabase(): Promise<void> {
   }
 }
 
-/** Drop the platform schema and every tenant schema, leaving an empty database. */
+/** Drop the platform schema and every tenant schema, and the test tenant roles, leaving an empty database. */
 export async function dropAppSchemas(pool: pg.Pool): Promise<void> {
   testDatabaseUrl();
   const { rows } = await pool.query<{ schema_name: string }>(
@@ -41,6 +42,25 @@ export async function dropAppSchemas(pool: pg.Pool): Promise<void> {
   );
   for (const { schema_name } of rows) {
     await pool.query(`DROP SCHEMA "${schema_name.replace(/"/g, '""')}" CASCADE`);
+  }
+  await dropTenantRoles(pool);
+}
+
+/**
+ * Drop the tenant roles of this deployment prefix. Roles are cluster-wide, so this only runs when the
+ * prefix names a test deployment (.env.test sets DB_ROLE_PREFIX=fmtest_).
+ */
+export async function dropTenantRoles(pool: pg.Pool): Promise<void> {
+  const prefix = config.database.rolePrefix;
+  if (!/test/.test(prefix)) return;
+  const { rows } = await pool.query<{ rolname: string }>(
+    "SELECT rolname FROM pg_roles WHERE starts_with(rolname, $1 || 't_')",
+    [prefix]
+  );
+  for (const { rolname } of rows) {
+    const role = `"${rolname.replace(/"/g, '""')}"`;
+    await pool.query(`DROP OWNED BY ${role}`);
+    await pool.query(`DROP ROLE ${role}`);
   }
 }
 

@@ -46,6 +46,8 @@ export interface Config {
   enableMcp: boolean;
   /** Bearer token required on /mcp routes when set (G8). */
   mcpAuthToken?: string;
+  /** Interim bearer token for platform-admin extension routes until IAM (S7). */
+  platformAdminToken?: string;
   /** MCP server name (used in Cursor/config and /mcp/info). Set via MCP_SERVER_NAME. */
   mcpServerName: string;
   /** Fineract-Mod PostgreSQL settings (ADR-002, G14). */

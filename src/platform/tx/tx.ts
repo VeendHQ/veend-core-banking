@@ -9,7 +9,10 @@
  *   one, so repositories can call it freely; for another tenant it is refused;
  * - Sequelize models used anywhere inside `fn` join the transaction automatically (CLS, ./cls.ts);
  * - any error rolls everything back; lock timeouts, deadlocks and serialization failures surface as a
- *   retryable `TxConflictError` (HTTP 409).
+ *   retryable `TxConflictError` (HTTP 409);
+ * - SQL that changes the role (`SET ROLE`, `RESET ROLE`, `RESET ALL`, `SET SESSION AUTHORIZATION`,
+ *   `set_config('role', ...)`) is refused: PostgreSQL checks role switches against the session user,
+ *   so inside the transaction such a statement could leave the tenant's role (ADR-003 amendment 2026-12-09).
  */
 
 import { QueryTypes, Transaction } from 'sequelize';
@@ -63,6 +66,18 @@ export interface TxHandle {
 
 const TABLE_NAME = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/;
 
+/**
+ * Statements that would change the transaction's role. Anchored at a statement start (or after `;`) so
+ * that `UPDATE x SET role = $1` on a column named "role" is not caught. A guard against mistakes, not a
+ * SQL parser: values always go in as bind parameters, never into the SQL text.
+ */
+const ROLE_CHANGE =
+  /(?:^|;)\s*(?:SET\s+(?:LOCAL\s+|SESSION\s+)?(?:ROLE|SESSION\s+AUTHORIZATION)\b|RESET\s+(?:ROLE|ALL|SESSION\s+AUTHORIZATION)\b)|\bset_config\s*\(\s*'(?:role|session_authorization)'/i;
+
+export function changesRole(sql: string): boolean {
+  return ROLE_CHANGE.test(sql);
+}
+
 function qualifiedTable(table: string): string {
   if (!TABLE_NAME.test(table)) throw new TxUsageError(`Invalid table name "${table}"`);
   return table.split('.').map(quoteIdent).join('.');
@@ -88,6 +103,7 @@ class Tx implements TxHandle {
 
   private async raw(sql: string, bind: readonly BindValue[]): Promise<[unknown[], { rowCount?: number | null }]> {
     if (this.closed) throw new TxUsageError('This transaction has already finished; do not keep TxHandle references');
+    if (changesRole(sql)) throw new TxUsageError('SQL inside a transaction must not change the role (ADR-003)');
     const result = await getSequelize().query(sql, {
       bind: bind.length ? (bind as unknown[]) : undefined,
       transaction: this.transaction,

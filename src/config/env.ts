@@ -67,6 +67,11 @@ export const EnvSchema = z.object({
    * an authenticated admin principal. Production refuses to start MCP without it.
    */
   MCP_AUTH_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
+  /**
+   * Bearer token for the platform-admin extension routes (`POST /tenants`). Interim until IAM (P0 S7)
+   * replaces it with a PLATFORM_ADMIN principal. Unset: those routes always answer 401.
+   */
+  PLATFORM_ADMIN_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** MCP server name (identifier in Cursor, /mcp/config, /mcp/info). */
   MCP_SERVER_NAME: z.string().default('express-api-framework-mcp'),
 
@@ -83,12 +88,12 @@ export const EnvSchema = z.object({
   DB_LOCK_TIMEOUT_MS: z.coerce.number().int().positive().default(3000),
   DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
   /**
-   * Run tenant transactions under the tenant's DB role (ADR-003). Off until the tenant provisioner (S6)
-   * creates the roles; then on everywhere.
+   * Run tenant transactions under the tenant's DB role (ADR-003). The migrator creates the roles (S6), so
+   * this is on everywhere; turn it off only to debug a privilege problem locally.
    */
   DB_ASSUME_TENANT_ROLE: z
     .string()
-    .default('false')
+    .default('true')
     .transform((v) => v === 'true' || v === 'yes'),
   /** Prefix for cluster-wide role names, so two databases on one cluster never share a tenant role. */
   DB_ROLE_PREFIX: z.string().regex(/^[a-z][a-z0-9_]{0,15}$/).default('fm_'),

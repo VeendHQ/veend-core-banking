@@ -24,6 +24,16 @@ Copy `.env.example` to `.env` and configure:
 
 ## Development
 
+Fineract-Mod keeps banking data in PostgreSQL. It uses `DATABASE_URL`, which defaults to `postgres://localhost:5432/fineract_mod`. The connecting role needs `CREATEROLE`, because each tenant gets its own DB role (ADR-003). Before the first run:
+
+```bash
+createdb fineract_mod
+npm run migrate                                           # platform schema
+npm run tenant -- provision --key demo --name "Demo"      # a tenant: schema t_demo, role fm_t_demo, ACTIVE
+```
+
+The HTTP equivalent is `POST /fineract-provider/api/v1/tenants` [Extension]. It needs `Authorization: Bearer $PLATFORM_ADMIN_TOKEN` (at least 32 characters) until IAM replaces that token.
+
 ```bash
 # Start development server with hot reload
 npm run dev

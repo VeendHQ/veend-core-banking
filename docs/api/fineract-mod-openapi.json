@@ -2,18 +2,14 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.1.0-s5",
-    "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
+    "version": "0.2.0-s6",
+    "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
   "servers": [
     {
-      "url": "/fineract-provider/api/v1",
-      "description": "Fineract API"
-    },
-    {
       "url": "/fineract-provider",
-      "description": "Actuator probes"
+      "description": "Fineract-Mod (API under /api/v1, probes under /actuator)"
     }
   ],
   "paths": {
@@ -119,6 +115,169 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants": {
+      "post": {
+        "tags": [
+          "Tenants"
+        ],
+        "x-fineract-mod-extension": true,
+        "security": [
+          {
+            "PlatformAdminToken": []
+          }
+        ],
+        "summary": "Provision a tenant (idempotent)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Provisioned, or already provisioned with the same attributes (then without `changes`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Tenants"
+        ],
+        "x-fineract-mod-extension": true,
+        "security": [
+          {
+            "PlatformAdminToken": []
+          }
+        ],
+        "summary": "List tenants",
+        "responses": {
+          "200": {
+            "description": "All tenants",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TenantData"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{key}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/TenantKey"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Tenants"
+        ],
+        "x-fineract-mod-extension": true,
+        "security": [
+          {
+            "PlatformAdminToken": []
+          }
+        ],
+        "summary": "One tenant",
+        "responses": {
+          "200": {
+            "description": "The tenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantData"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Tenants"
+        ],
+        "x-fineract-mod-extension": true,
+        "security": [
+          {
+            "PlatformAdminToken": []
+          }
+        ],
+        "summary": "Lifecycle: suspend, activate or close",
+        "parameters": [
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "suspend",
+                "activate",
+                "close"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status changed (no `changes` when it already had that status)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -349,6 +508,119 @@
             }
           }
         }
+      },
+      "TenantRequest": {
+        "type": "object",
+        "required": [
+          "key",
+          "name"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{2,30}$",
+            "description": "Immutable (BR-PLT-01); the schema is t_<key>. At most 27 characters when sandbox is true."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "LENDER",
+              "TREASURY",
+              "BANK"
+            ],
+            "default": "LENDER"
+          },
+          "timezone": {
+            "type": "string",
+            "default": "Africa/Lagos",
+            "description": "IANA time zone"
+          },
+          "baseCurrency": {
+            "type": "string",
+            "enum": [
+              "EUR",
+              "GBP",
+              "NGN",
+              "USD"
+            ],
+            "default": "NGN"
+          },
+          "coaTemplate": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "sandbox": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also provision the twin <key>_sbx"
+          }
+        }
+      },
+      "TenantData": {
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "type",
+          "status",
+          "timezone",
+          "baseCurrency",
+          "createdDate"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "baseCurrency": {
+            "type": "string"
+          },
+          "sandboxOf": {
+            "type": "string"
+          },
+          "coaTemplate": {
+            "type": "string"
+          },
+          "createdDate": {
+            "$ref": "#/components/schemas/FineractDate"
+          }
+        },
+        "example": {
+          "key": "alpha",
+          "name": "Alpha Lender",
+          "type": {
+            "id": 1,
+            "code": "tenantType.lender",
+            "value": "Lender"
+          },
+          "status": {
+            "id": 300,
+            "code": "tenantStatusType.active",
+            "value": "Active"
+          },
+          "timezone": "Africa/Lagos",
+          "baseCurrency": "NGN",
+          "createdDate": [
+            2026,
+            12,
+            9
+          ]
+        }
       }
     },
     "parameters": {
@@ -379,6 +651,15 @@
           "pattern": "^[A-Za-z0-9._:-]{1,128}$"
         },
         "description": "Echoed in the response; generated when absent or malformed."
+      },
+      "TenantKey": {
+        "name": "key",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{2,30}$"
+        }
       }
     },
     "responses": {
@@ -583,6 +864,13 @@
             }
           }
         }
+      }
+    },
+    "securitySchemes": {
+      "PlatformAdminToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Interim platform-admin credential (PLATFORM_ADMIN_TOKEN) until IAM (S7) issues PLATFORM_ADMIN principals."
       }
     }
   }

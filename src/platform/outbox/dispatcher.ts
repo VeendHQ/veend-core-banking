@@ -54,6 +54,7 @@ interface Row {
   payload: unknown;
   command_id: string | null;
   created_at: Date;
+  business_date: string | null;
 }
 
 function toRecord(tenant: string, row: Row): OutboxRecord {
@@ -63,6 +64,7 @@ function toRecord(tenant: string, row: Row): OutboxRecord {
     version: row.version,
     tenant,
     occurredAt: row.created_at.toISOString(),
+    ...(row.business_date ? { businessDate: row.business_date } : {}),
     ...(row.command_id ? { commandId: Number(row.command_id) } : {}),
     ...(row.aggregate_type
       ? {
@@ -109,7 +111,8 @@ export class OutboxDispatcher {
     for (;;) {
       const n = await withTenantTx({ tenant: tenantKey, statementTimeoutMs: 30_000 }, async (tx) => {
         const rows = await tx.query<Row>(
-          `SELECT id, event_uid, type, version, aggregate_type, aggregate_id, aggregate_external_id, payload, command_id, created_at
+          `SELECT id, event_uid, type, version, aggregate_type, aggregate_id, aggregate_external_id, payload, command_id, created_at,
+                  business_date
              FROM outbox_event
             WHERE dispatched_at IS NULL
             ORDER BY id

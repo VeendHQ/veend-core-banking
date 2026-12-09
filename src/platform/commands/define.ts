@@ -51,6 +51,12 @@ export interface CommandContext<P> {
   readonly payload: P;
   /** This command's `command_log` id, reserved before the handler runs. */
   readonly commandId: number;
+  /** The tenant's business date (`YYYY-MM-DD`) when the command started (FR-PLT-08). */
+  readonly businessDate: string;
+  /** When the command was submitted (the bus's clock). */
+  readonly submittedAt: Date;
+  /** The tenant's registry settings the command may need. */
+  readonly tenant: { readonly key: string; readonly timezone: string; readonly baseCurrency: string };
   /** The command's transaction on the tenant schema. */
   readonly tx: TxHandle;
   /** Record a change for `entity_audit` (written with the command, in the same transaction). */
@@ -89,6 +95,10 @@ export interface CommandDefinition<S extends ZodTypeAny = ZodTypeAny> {
   readonly handle: (ctx: CommandContext<z.output<S>>) => Promise<CommandOutput>;
 }
 
+/** A definition of any schema, as the registry holds them (a concrete schema type is not assignable otherwise). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyCommandDefinition = CommandDefinition<any>;
+
 const CODE = /^[A-Z][A-Z0-9_]*$/;
 
 /** Declare a command. Checks the declaration; register it with a `CommandRegistry` to make it runnable. */
@@ -106,7 +116,7 @@ export function defineCommand<S extends ZodTypeAny>(definition: CommandDefinitio
 export class CommandRegistry {
   private readonly commands = new Map<string, CommandDefinition>();
 
-  register(...definitions: CommandDefinition[]): this {
+  register(...definitions: AnyCommandDefinition[]): this {
     for (const definition of definitions) {
       if (this.commands.has(definition.type)) throw new CommandDefinitionError(`Command ${definition.type} is already registered`);
       this.commands.set(definition.type, definition);

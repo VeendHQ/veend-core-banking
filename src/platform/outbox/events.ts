@@ -10,6 +10,7 @@
 import { randomBytes } from 'node:crypto';
 import { canonicalJson } from '../commands/canonical.js';
 import type { TxHandle } from '../tx/index.js';
+import { readBusinessDate } from '../business-date/store.js';
 
 /** The LISTEN/NOTIFY channel; the payload is the tenant key. */
 export const OUTBOX_CHANNEL = 'fineract_mod_outbox';
@@ -33,6 +34,8 @@ export interface OutboxEnvelope {
   version: number;
   tenant: string;
   occurredAt: string;
+  /** The tenant's business date when the event was written (`YYYY-MM-DD`). */
+  businessDate?: string;
   commandId?: number;
   aggregate?: { type: string; id?: number; externalId?: string };
   data: unknown;
@@ -82,17 +85,18 @@ export function checkEvent(event: OutboxEventInput): void {
 export async function addOutboxEvents(
   tx: TxHandle,
   events: readonly OutboxEventInput[],
-  options: { commandId?: number } = {}
+  options: { commandId?: number; businessDate?: string } = {}
 ): Promise<string[]> {
   if (events.length === 0) return [];
   if (tx.kind !== 'tenant' || !tx.tenantKey) throw new OutboxEventError('Outbox events belong to a tenant transaction');
+  const businessDate = options.businessDate ?? (await readBusinessDate(tx));
   const uids: string[] = [];
   for (const event of events) {
     checkEvent(event);
     const uid = newEventUid();
     await tx.execute(
-      `INSERT INTO outbox_event (event_uid, type, version, aggregate_type, aggregate_id, aggregate_external_id, payload, command_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+      `INSERT INTO outbox_event (event_uid, type, version, aggregate_type, aggregate_id, aggregate_external_id, payload, command_id, business_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)`,
       [
         uid,
         event.type,
@@ -101,7 +105,8 @@ export async function addOutboxEvents(
         event.aggregate?.id === undefined ? null : String(event.aggregate.id),
         event.aggregate?.externalId ?? null,
         canonicalJson(event.data ?? null),
-        options.commandId ?? null
+        options.commandId ?? null,
+        businessDate
       ]
     );
     uids.push(uid);

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.3.0-s7",
+    "version": "0.4.0-s10",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -440,6 +440,211 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/businessdate": {
+      "get": {
+        "tags": [
+          "Business Date Management"
+        ],
+        "summary": "The business date and the COB date",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Both dates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BusinessDateData"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Business Date Management"
+        ],
+        "summary": "Move the business date or the COB date forward (UPDATE_BUSINESS_DATE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessDateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moved; `changes` holds businessDate and/or cobDate as [y, m, d], empty when nothing moved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/businessdate/{type}": {
+      "get": {
+        "tags": [
+          "Business Date Management"
+        ],
+        "summary": "One of the dates",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/BusinessDateType"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessDateData"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{key}/businessdate": {
+      "post": {
+        "tags": [
+          "Tenants"
+        ],
+        "x-fineract-mod-extension": true,
+        "security": [
+          {
+            "oauth2": [
+              "PLATFORM_ADMIN"
+            ]
+          }
+        ],
+        "summary": "Move a tenant's business date beyond tomorrow (platform administrator override)",
+        "description": "POST /businessdate refuses a business date more than one day past today in the tenant timezone, since a move forward cannot be undone. A platform administrator may go further here; the same UPDATE_BUSINESS_DATE command runs and command_log records the administrator. Never backwards.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantKey"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessDateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Moved; `changes` as for POST /businessdate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -915,6 +1120,61 @@
             "type": "string"
           }
         }
+      },
+      "BusinessDateData": {
+        "type": "object",
+        "required": [
+          "description",
+          "type",
+          "date"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "example": "Business Date"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BUSINESS_DATE",
+              "COB_DATE"
+            ]
+          },
+          "date": {
+            "$ref": "#/components/schemas/FineractDate"
+          }
+        }
+      },
+      "BusinessDateRequest": {
+        "type": "object",
+        "required": [
+          "type",
+          "date",
+          "dateFormat",
+          "locale"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "BUSINESS_DATE",
+              "COB_DATE"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "example": "10 December 2026"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "description": "BUSINESS_DATE also sets COB_DATE to the day before. Neither date moves backwards, and the business date moves at most one day past today in the tenant timezone without a platform administrator (403 domain rule; stricter than Fineract)."
       }
     },
     "parameters": {
@@ -953,6 +1213,18 @@
         "schema": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]{2,30}$"
+        }
+      },
+      "BusinessDateType": {
+        "name": "type",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "BUSINESS_DATE",
+            "COB_DATE"
+          ]
         }
       }
     },

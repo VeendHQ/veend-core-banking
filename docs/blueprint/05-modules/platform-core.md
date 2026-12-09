@@ -27,7 +27,7 @@ It owns the platform schema and the `command_log`, `entity_audit`, `idempotency_
 | FR-PLT-05 | Enforce idempotency on every money-moving or creating command (`Idempotency-Key` or derived) |
 | FR-PLT-06 | Hold commands for approval when maker-checker is enabled for the permission (optionally above an amount threshold). Approve or reject by a different user. Expire after the TTL |
 | FR-PLT-07 | Record every command (success, failure, pending, rejected) in a hash-chained `command_log`, plus entity before/after diffs |
-| FR-PLT-08 | Maintain a per-tenant business date and COB date. Allow manual advance for operations (with permission) and an automatic daily roll in the tenant timezone |
+| FR-PLT-08 | Maintain a per-tenant business date and COB date. Allow manual advance for operations (with permission) and an automatic daily roll in the tenant timezone. [V] S10 |
 | FR-PLT-09 | Expose a typed tenant configuration (timezone, currency, rounding default, max backdate days, COB schedule, reversal window) |
 | FR-PLT-10 | Provide health and readiness checks, and a migration-status endpoint |
 | FR-PLT-11 | **Transaction limits** (RT-10): per role and permission, a maximum amount per command and per business day. A command above the limit is refused with Fineract's 403 domain-rule violation `error.msg.transaction.limit.exceeded` (ADR-012), or routed to maker-checker when configured (P1). Limits are stored in `transaction_limit(role_id, permission_code, currency, per_txn_max, per_day_max)`. [V] S8 |
@@ -53,7 +53,7 @@ It owns the platform schema and the `command_log`, `entity_audit`, `idempotency_
 | BR-PLT-02 | An idempotency record is `(tenant, client_id, key)`. A replay with the same `request_hash` returns the stored status and body. A different hash returns 409. A record is written **only on commit** |
 | BR-PLT-03 | The maker cannot be the checker. A checker needs `<PERMISSION>_CHECKER`. The approval re-validates against current state |
 | BR-PLT-04 | A pending command expires after `maker_checker_ttl_hours` (default 72) and becomes EXPIRED |
-| BR-PLT-05 | The business date never goes backwards. Advancing more than 1 day queues COB for each skipped date in order |
+| BR-PLT-05 | The business date never goes backwards. Advancing more than 1 day queues COB for each skipped date in order. [V] S10: never backwards is enforced in the command and by a trigger. Because a forward move cannot be undone, a manual move may go at most one day past today in the tenant timezone (`error.msg.businessdate.too.far.ahead`). Beyond that it needs a platform administrator, via `POST /tenants/{key}/businessdate` (decided 2026-12-09). A jump lists the skipped COB dates in the `business_date.changed` event, which COB (P2) will consume |
 | BR-PLT-06 | `command_log.hash = sha256(prev_hash ‖ id ‖ type ‖ payload_hash ‖ status ‖ finished_at)`. The genesis row has `prev_hash = sha256(tenant_key)` |
 | BR-PLT-07 | Service-client tokens last 10 minutes. Client secrets are stored as argon2id hashes and rotated with 2 active secrets |
 | BR-PLT-08 | A human user locks after 5 failed logins in 15 minutes |
@@ -102,6 +102,8 @@ CREATE INDEX ON command_log (status) WHERE status = 'PENDING_APPROVAL';
 CREATE TABLE entity_audit (id BIGSERIAL PRIMARY KEY, command_id BIGINT REFERENCES command_log(id), entity TEXT, entity_id BIGINT, before JSONB, after JSONB);
 CREATE TABLE idempotency_key (client_id TEXT, key TEXT, request_hash TEXT NOT NULL, status_code INT NOT NULL, response JSONB NOT NULL,
   command_id BIGINT, created_at TIMESTAMPTZ DEFAULT now(), PRIMARY KEY (client_id, key));
+-- [V] db/migrations/tenant/0005_business_date.sql (S10): seeded with today in the tenant timezone. A trigger refuses backwards
+-- moves, and a deferred trigger keeps COB < BUSINESS. command_log and outbox_event gain business_date.
 CREATE TABLE business_date (type TEXT PRIMARY KEY CHECK (type IN ('BUSINESS','COB')), date DATE NOT NULL, updated_at TIMESTAMPTZ);
 CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version INT NOT NULL, updated_by TEXT, updated_at TIMESTAMPTZ);
 ```
@@ -120,11 +122,11 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 | `GET /permissions?makerCheckerable=true`, `PUT /permissions` (maker-checker config) | Fineract [V] | Replaces a bespoke `/maker-checker/config` |
 | `GET /makercheckers?...`, `GET /makercheckers/searchtemplate`, `POST /makercheckers/{auditId}?command=approve|reject`, `DELETE /makercheckers/{auditId}` | Fineract [V] | Checker inbox |
 | `GET /audits`, `GET /audits/{auditId}`, `GET /audits/searchtemplate` | Fineract [V] | Backed by `command_log`; before/after diff on the detail |
-| `GET /businessdate`, `POST /businessdate` (`{type: BUSINESS_DATE|COB_DATE, date}`) | Fineract [V] | Ops permission `UPDATE_BUSINESS_DATE` |
+| `GET /businessdate`, `POST /businessdate` (`{type: BUSINESS_DATE|COB_DATE, date}`) | Fineract [V] | Ops permission `UPDATE_BUSINESS_DATE`. [V] S10 `src/api/fineract/businessdate.ts`, also `GET /businessdate/{type}`. POST is the UPDATE_BUSINESS_DATE command. Setting BUSINESS_DATE sets COB_DATE to the day before. Neither date moves backwards, and the business date moves at most one day past today (403 domain rules; stricter than Fineract) |
 | `GET/PUT /configurations`, `/configurations/{id}`, `/configurations/name/{name}` | Fineract [V] |  |
 | `GET /jobs`, `GET /jobs/{jobId}`, `POST /jobs/{jobId}?command=executeJob`, `GET /jobs/{jobId}/runhistory`, `PUT /jobs/{jobId}` | Fineract [V] | COB and periodic jobs appear here |
 | `POST /caches` | Fineract [V] | No-op acknowledgement |
-| `POST /tenants` (`{key, name, type, timezone, baseCurrency, coaTemplate, sandbox}`), `GET /tenants`, `GET /tenants/{key}`, `POST /tenants/{key}?command=suspend\|activate\|close` | [Extension] | Platform admin only; Fineract provisions tenants at DB level. [V] S6 `src/api/fineract/tenants.ts`; since S7 a platform client holding the `PLATFORM_ADMIN` scope |
+| `POST /tenants` (`{key, name, type, timezone, baseCurrency, coaTemplate, sandbox}`), `GET /tenants`, `GET /tenants/{key}`, `POST /tenants/{key}?command=suspend\|activate\|close`, `POST /tenants/{key}/businessdate` (business-date override, S10) | [Extension] | Platform admin only; Fineract provisions tenants at DB level. [V] S6 `src/api/fineract/tenants.ts`; since S7 a platform client holding the `PLATFORM_ADMIN` scope |
 | `GET /actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | Fineract (Spring actuator) [V] | Same path so existing probes work |
 
 ## 7. Service-layer responsibilities
@@ -161,7 +163,7 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
 |---|---|
 | Idempotent replay while the original is still running | The second request waits on an advisory lock `pg_advisory_xact_lock(hash(client,key))` up to 5 s, then replays; if the original is still running it gets 425, Fineract's in-flight status (api-design §2). [V] S8; duplicates reaching the same process share the first request's result in memory instead of each holding a connection |
 | Approval after the underlying state changed | Re-validation fails, the command becomes FAILED with the reason, and the maker is notified |
-| Business-date advance while COB is still running for the previous date | Rejected (409) |
+| Business-date advance while COB is still running for the previous date | Rejected (409). Arrives with COB (P2) |
 | Tenant suspended | All non-read commands return 403 `validation.msg.domain.rule.violation` with `error.msg.tenant.suspended` [V] S6 |
 | Audit write fails | The command fails; audit is never skipped |
 
@@ -188,9 +190,13 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
     - `commandRoute` for Fineract write routes.
     - Maker-checker holding (FR-PLT-06) and the outbox hook come with P1 and S9.
   - S9 (2026-12-09): the outbox. `ctx.emit` writes `outbox_event` in the command transaction, and a dispatcher with SKIP LOCKED and NOTIFY hands events to the `outboxEvent` queue (ADR-006).
+  - S10 (2026-12-09): the business date.
+    - `business_date`, seeded per tenant timezone, never backwards.
+    - `GET/POST /businessdate` and the UPDATE_BUSINESS_DATE command. Manual moves go at most to tomorrow; beyond that a platform administrator uses `POST /tenants/{key}/businessdate` (decided 2026-12-09).
+    - The clock rolls each tenant at local midnight through the bus, with one leader elected by advisory lock.
+    - `command_log` and `outbox_event` record the business date, so daily limits count per business day and events carry `businessDate`.
   - Still to come:
-    - business date (S10);
     - human users (`app_user`, OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
     - `/users`, `/roles`, `/permissions` (P1);
     - the CoA template and tenant admin user seeds.
-- Open: [A] the IdP choice, the tenant count, and whether any lender requires a dedicated DB (handled by ADR-003's escape hatch).
+- Open: [A] whether COB_DATE should follow the business date (Fineract's adjustment, what S10 does) or advance only when a COB run completes (cob-jobs §6); settle with COB in P2. [A] The IdP choice, the tenant count, and whether any lender requires a dedicated DB (handled by ADR-003's escape hatch).

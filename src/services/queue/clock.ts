@@ -3,6 +3,8 @@ import log from '../logger/index.js';
 import Model from './Model.js';
 import { getQueue, createJob } from './bull.js';
 import config from '../../config/index.js';
+import { BusinessDateClock } from '../../platform/business-date/index.js';
+import { onShutdown, setupShutdownHandlers } from '../shutdown.js';
 
 /** CronJob expects timeZone to be a string; omit when missing or non-string to avoid .toLowerCase() errors. */
 const clockTimeZone =
@@ -98,3 +100,11 @@ if (config.cleanUpFailedJobs === 'yes') {
     ...(clockTimeZone ? { timeZone: clockTimeZone } : {})
   });
 }
+
+// Business-date roll (FR-PLT-08, S10): every tenant's business date follows its local midnight. Any
+// number of clock processes may run; one leader (a PostgreSQL advisory lock) rolls.
+const businessDateClock = new BusinessDateClock();
+onShutdown(() => businessDateClock.stop());
+setupShutdownHandlers();
+businessDateClock.start();
+log.info('Business date clock started');

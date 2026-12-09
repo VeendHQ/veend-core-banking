@@ -75,6 +75,23 @@ export class CommandInProgressError extends CommandError {
   }
 }
 
+/**
+ * A business rule refused the command (Fineract 403 `validation.msg.domain.rule.violation`, with this
+ * code in `errors[0]`). Handlers throw it for invalid state transitions and similar refusals.
+ */
+export class DomainRuleError extends CommandError {
+  readonly name: string = 'DomainRuleError';
+  readonly args: readonly unknown[];
+  constructor(
+    readonly code: string,
+    message: string,
+    ...args: unknown[]
+  ) {
+    super(message);
+    this.args = args;
+  }
+}
+
 export type LimitKind = 'PER_TRANSACTION' | 'PER_DAY';
 
 /** The amount is over a transaction limit of the principal's roles (FR-PLT-11; Fineract 403 domain rule). */

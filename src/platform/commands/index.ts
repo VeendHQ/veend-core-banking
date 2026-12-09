@@ -5,6 +5,7 @@ export {
   defineCommand,
   type CommandContext,
   type CommandDefinition,
+  type AnyCommandDefinition,
   type CommandOutput,
   type EntityChange,
   type IdempotencyMode
@@ -15,6 +16,7 @@ export {
   CommandInProgressError,
   CommandNotPermittedError,
   CommandValidationError,
+  DomainRuleError,
   IdempotencyKeyInvalidError,
   IdempotencyKeyRequiredError,
   IdempotencyKeyReusedError,

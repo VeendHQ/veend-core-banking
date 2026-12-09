@@ -9,6 +9,7 @@ import type { Router } from 'express';
 import type { RouteSpec } from './access.js';
 import { AUTHENTICATION_ROUTES, USERDETAILS_ROUTES } from './authentication.js';
 import { TENANT_ROUTES } from './tenants.js';
+import { BUSINESS_DATE_ROUTES } from './businessdate.js';
 
 export interface FineractResource {
   /** Path under /api/v1, starting with a slash, for example `/businessdate`. */
@@ -33,5 +34,6 @@ export interface FineractResource {
 export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/authentication', routes: AUTHENTICATION_ROUTES, scope: 'platform' },
   { path: '/userdetails', routes: USERDETAILS_ROUTES },
+  { path: '/businessdate', routes: BUSINESS_DATE_ROUTES },
   { path: '/tenants', routes: TENANT_ROUTES, extension: true, scope: 'platform' }
 ];

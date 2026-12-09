@@ -12,6 +12,7 @@ import {
   CommandInProgressError,
   CommandNotPermittedError,
   CommandValidationError,
+  DomainRuleError,
   IdempotencyKeyInvalidError,
   IdempotencyKeyRequiredError,
   IdempotencyKeyReusedError,
@@ -55,6 +56,7 @@ function commandError(err: unknown): FineractApiError | undefined {
   }
   if (err instanceof IdempotencyKeyReusedError) return idempotencyKeyReused();
   if (err instanceof CommandInProgressError) return idempotentCommandInProgress();
+  if (err instanceof DomainRuleError) return domainRuleViolation(err.code, err.message, ...err.args);
   if (err instanceof TransactionLimitExceededError) {
     return domainRuleViolation(err.code, err.message, err.limit.amount.toFixed(), err.limit.currency.code);
   }

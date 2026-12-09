@@ -46,6 +46,8 @@ To get a 10-minute token, run `curl -u <client_id>:<secret> -d grant_type=client
 
 Commands write their events to each tenant's `outbox_event` table. The workers process (`npm run workers`) hands them to the `outboxEvent` queue when `OUTBOX_DISPATCH_ENABLED=true`. That is off by default until webhook delivery exists (ADR-006), and until then events simply wait in the table.
 
+Each tenant has a business date (`GET /fineract-provider/api/v1/businessdate`). It starts as today in the tenant's timezone, and the clock process (`npm run clock`) rolls it at local midnight. Operations can move it forward with `POST /businessdate`, never back, and at most to tomorrow. A platform administrator can go further with `POST /tenants/{key}/businessdate`.
+
 ```bash
 # Start development server with hot reload
 npm run dev

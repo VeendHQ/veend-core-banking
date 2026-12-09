@@ -12,6 +12,7 @@ import { withTenantTx, type TxHandle } from '../tx/index.js';
 import { canonicalHash, canonicalJson, sha256Hex } from './canonical.js';
 import type { EntityChange } from './define.js';
 import type { ErrorSummary } from './errors.js';
+import { readBusinessDate } from '../business-date/store.js';
 
 export type FinalStatus = 'SUCCEEDED' | 'FAILED' | 'REJECTED';
 
@@ -32,6 +33,8 @@ export interface CommandLogEntry {
   result?: unknown;
   error?: ErrorSummary;
   submittedAt: Date;
+  /** The business date the row is written on; read in the transaction when absent. */
+  businessDate?: string;
 }
 
 const SEP = '\u001f';
@@ -55,6 +58,7 @@ export async function reserveCommandId(tx: TxHandle): Promise<number> {
 /** Write a finished command and extend the chain. Returns the row's id and hash. */
 export async function appendCommandLog(tx: TxHandle, entry: CommandLogEntry): Promise<{ id: number; hash: string }> {
   const id = entry.id ?? (await reserveCommandId(tx));
+  const businessDate = entry.businessDate ?? (await readBusinessDate(tx));
   const payload = canonicalJson(entry.payload);
   const payloadHash = sha256Hex(payload);
   const [head] = await tx.query<{ last_seq: string; last_hash: string }>('SELECT last_seq, last_hash FROM command_chain FOR UPDATE');
@@ -65,8 +69,8 @@ export async function appendCommandLog(tx: TxHandle, entry: CommandLogEntry): Pr
   await tx.execute(
     `INSERT INTO command_log (id, chain_seq, type, permission_code, entity, entity_id, actor_type, actor_id, status,
                               payload_canonical, payload_hash, idempotency_key, amount, currency, result, error,
-                              submitted_at, finished_at, prev_hash, hash)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17, $18, $19, $20)`,
+                              submitted_at, finished_at, prev_hash, hash, business_date)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17, $18, $19, $20, $21)`,
     [
       id,
       seq.toString(),
@@ -87,7 +91,8 @@ export async function appendCommandLog(tx: TxHandle, entry: CommandLogEntry): Pr
       entry.submittedAt,
       finishedAt,
       head.last_hash,
-      hash
+      hash,
+      businessDate
     ]
   );
   await tx.execute('UPDATE command_chain SET last_seq = $1, last_hash = $2', [seq.toString(), hash]);

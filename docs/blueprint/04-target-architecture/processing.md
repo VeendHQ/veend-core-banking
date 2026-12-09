@@ -139,7 +139,7 @@ sequenceDiagram
 
 | Concept | Design |
 |---|---|
-| Business date | `business_date(tenant, type ∈ {BUSINESS, COB}, date)`. BUSINESS defaults to "today in the tenant timezone" and is advanced by the clock at local midnight. COB date = BUSINESS − 1 |
+| Business date | `business_date(tenant, type ∈ {BUSINESS, COB}, date)`. BUSINESS defaults to "today in the tenant timezone" and is advanced by the clock at local midnight. COB date = BUSINESS − 1. [V] S10 `src/platform/business-date`: the clock runs in the clock process, the leader holds a session advisory lock, and each roll is an UPDATE_BUSINESS_DATE command with key `clock-<date>` |
 | COB trigger | The clock enqueues `cob.run(tenant, cobDate)` after the business date advances |
 | Partitioning | Active loans are split into partitions of 500 loan ids → Bull jobs `cob.partition(tenant, cobDate, [ids])` with concurrency N per tenant |
 | Per-loan steps (in order; mirrors [V] Fineract `cob/loan` steps) | 1. **Lock** (row-level `FOR UPDATE SKIP LOCKED`; online commands touching a locked loan return 409 (as Fineract `COBApiFilter`)) · 2. **CheckDueInstallments** → emit `loan.installment_due` · 3. **Overdue detection** and **arrears aging** (days past due by oldest unpaid installment) · 4. **Apply overdue penalties** (charges with time type OVERDUE_FEES(9)) · 5. **Periodic accrual** (ACCRUAL_PERIODIC products) · 6. **Delinquency classification** (buckets, NPA flag; interest suspension if configured) · 7. **Invariant check** (summary = schedule − allocations; sub-ledger = GL portfolio share) · 8. `last_cob_date = cobDate` |

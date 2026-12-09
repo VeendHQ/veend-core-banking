@@ -4,6 +4,7 @@
  *   POST /tenants                                      provision (idempotent)  {key, name, type?, timezone?, baseCurrency?, coaTemplate?, sandbox?}
  *   GET  /tenants, GET /tenants/{key}                  registry reads
  *   POST /tenants/{key}?command=suspend|activate|close lifecycle
+ *   POST /tenants/{key}/businessdate                 move a tenant's business date beyond tomorrow (S10)
  *
  * Platform administrators only: a platform client holding the PLATFORM_ADMIN scope (S7). Fineract
  * provisions tenants at database level and has no such resource.
@@ -28,6 +29,12 @@ import {
   type TenantStatus
 } from '../../platform/tenancy/registry.js';
 import type { RouteSpec } from './access.js';
+import { businessDateInput } from './businessdate.js';
+import { IDEMPOTENCY_KEY_HEADER } from './error-handler.js';
+import { sendCommandOutcome } from './commands.js';
+import '../../platform/business-date/register.js';
+import { platformOverridePrincipal } from '../../platform/business-date/command.js';
+import { commandBus } from '../../platform/commands/bus.js';
 import {
   dataIntegrityError,
   domainRuleViolation,
@@ -195,6 +202,24 @@ export const TENANT_ROUTES: readonly RouteSpec[] = [
           changes: before?.status !== tenant.status ? { status: statusOption(tenant.status) } : undefined
         })
       );
+    })
+  },
+  {
+    // The platform administrator's override of the one-day limit on business-date moves (decided
+    // 2026-12-09). Same body and command as POST /businessdate; command_log records the administrator.
+    method: 'post',
+    path: '/:key/businessdate',
+    access: 'platformAdmin',
+    handler: handle(async (req, res) => {
+      const tenant = await findTenant(req.params.key);
+      if (!tenant || (tenant.status !== 'ACTIVE' && tenant.status !== 'SUSPENDED')) {
+        throw new TenantStateError(req.params.key, tenant?.status, 'ACTIVE');
+      }
+      const outcome = await commandBus.execute('UPDATE_BUSINESS_DATE', businessDateInput(req), {
+        principal: platformOverridePrincipal(req.principal!, tenant.key),
+        idempotencyKey: req.get(IDEMPOTENCY_KEY_HEADER)
+      });
+      sendCommandOutcome(res, outcome);
     })
   }
 ];

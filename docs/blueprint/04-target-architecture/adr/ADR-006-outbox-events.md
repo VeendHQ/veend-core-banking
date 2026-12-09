@@ -31,5 +31,5 @@
   - Several dispatchers may run, but only per-dispatcher id order is guaranteed. Per-aggregate ordering (BR-EVT-04) is the job of the delivery layer (P5).
 - **Sink.** `QueueSink` adds one Bull job per event to the `outboxEvent` queue, with the event id as the job id.
 - **Running it.** The workers process runs the dispatcher when `OUTBOX_DISPATCH_ENABLED=true`. That stays off until the P5 webhook workers consume the queue. Until then, events wait safely in `outbox_event`.
-- **Not yet.** Purging dispatched events, and the `businessDate` envelope field (S10).
+- **Not yet.** Purging dispatched events. Since S10, envelopes carry `businessDate`: the tenant's business date when the event was written.
 

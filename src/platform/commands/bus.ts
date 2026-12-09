@@ -23,6 +23,7 @@ import log from '../../services/logger/index.js';
 import type { Principal } from '../iam/principal.js';
 import { hasPermission } from '../iam/permissions.js';
 import type { Money } from '../money/index.js';
+import { readBusinessDate } from '../business-date/store.js';
 import { tenantDirectory } from '../tenancy/registry.js';
 import { currentTx, TxConflictError, TxUsageError, withTenantTx } from '../tx/index.js';
 import { appendCommandLog, reserveCommandId, writeEntityAudit, type FinalStatus } from './audit.js';
@@ -45,6 +46,8 @@ export const IN_FLIGHT_WAIT_MS = 5_000;
 export interface CommandBusOptions {
   /** How long a duplicate waits for the first request with its key. Default 5 s (platform-core §12). */
   inFlightWaitMs?: number;
+  /** The clock commands see (`ctx.submittedAt`); tests set it. */
+  now?: () => Date;
 }
 
 export interface ExecuteOptions {
@@ -95,12 +98,14 @@ function waitFor<T>(promise: Promise<T>, ms: number): Promise<T> {
 export class CommandBus {
   private readonly inFlight = new Map<string, Flight>();
   private readonly inFlightWaitMs: number;
+  private readonly now: () => Date;
 
   constructor(
     private readonly registry: CommandRegistry = commandRegistry,
     options: CommandBusOptions = {}
   ) {
     this.inFlightWaitMs = options.inFlightWaitMs ?? IN_FLIGHT_WAIT_MS;
+    this.now = options.now ?? (() => new Date());
   }
 
   async execute(type: string, input: unknown, options: ExecuteOptions): Promise<CommandOutcome> {
@@ -112,7 +117,7 @@ export class CommandBus {
       definition,
       principal: principal as Principal & { tenantKey: string },
       input,
-      submittedAt: new Date()
+      submittedAt: this.now()
     };
 
     if (!hasPermission(principal.permissions, definition.permission)) {
@@ -151,8 +156,10 @@ export class CommandBus {
   private async run(prepared: Prepared): Promise<CommandOutcome> {
     const { definition, principal, claim } = prepared;
     const tenantKey = principal.tenantKey;
+    // Read before the transaction: the registry lives on the platform schema (cached, 10 s).
+    const tenant = await tenantDirectory.get(tenantKey);
+    if (!tenant) throw new Error(`Tenant ${tenantKey} is not in the registry`);
     const stage = { running: false };
-    const timezone = prepared.amount ? ((await tenantDirectory.get(tenantKey))?.timezone ?? 'UTC') : 'UTC';
     try {
       return await withTenantTx(tenantKey, async (tx) => {
         if (claim) {
@@ -160,7 +167,8 @@ export class CommandBus {
           if (stored) return replay(stored.status, stored.json, stored.commandId);
         }
         stage.running = true;
-        if (prepared.amount) await checkTransactionLimits(tx, tenantKey, principal, definition.permission, prepared.amount, timezone);
+        const businessDate = await readBusinessDate(tx);
+        if (prepared.amount) await checkTransactionLimits(tx, tenantKey, principal, definition.permission, prepared.amount, businessDate);
 
         const commandId = await reserveCommandId(tx);
         const changes: EntityChange[] = [];
@@ -171,6 +179,9 @@ export class CommandBus {
           principal,
           payload: prepared.payload,
           commandId,
+          businessDate,
+          submittedAt: prepared.submittedAt,
+          tenant: { key: tenant.key, timezone: tenant.timezone, baseCurrency: tenant.baseCurrency },
           tx,
           audit: (change) => {
             changes.push(change);
@@ -182,15 +193,18 @@ export class CommandBus {
         });
         const body = commandProcessingResult(output.result ?? {});
         const json = JSON.stringify(body);
+        // Rows record the business date as it stands when they are written (a date change records the new one).
+        const writtenOn = await readBusinessDate(tx);
         await appendCommandLog(tx, {
           ...this.logFields(prepared, 'SUCCEEDED'),
           id: commandId,
+          businessDate: writtenOn,
           entity: output.entity,
           entityId: output.entityId,
           result: body
         });
         await writeEntityAudit(tx, commandId, changes);
-        await addOutboxEvents(tx, events, { commandId });
+        await addOutboxEvents(tx, events, { commandId, businessDate: writtenOn });
         if (claim) await storeResponse(tx, principal.actorId, claim, { status: 200, json, commandId });
         return { status: 200, body, json, servedFromCache: false, commandId };
       });

@@ -8,8 +8,8 @@
  * marking replays with `x-served-from-cache: true` as Fineract does.
  */
 
-import type { Request } from 'express';
-import { commandBus, type CommandBus } from '../../platform/commands/bus.js';
+import type { Request, Response } from 'express';
+import { commandBus, type CommandBus, type CommandOutcome } from '../../platform/commands/bus.js';
 import { commandRegistry, type CommandRegistry } from '../../platform/commands/define.js';
 import type { HttpMethod, RouteSpec } from './access.js';
 import { IDEMPOTENCY_KEY_HEADER } from './error-handler.js';
@@ -42,8 +42,13 @@ export function commandRoute(options: CommandRouteOptions): RouteSpec {
         principal: req.principal,
         idempotencyKey: req.get(IDEMPOTENCY_KEY_HEADER)
       });
-      if (outcome.servedFromCache) res.set(SERVED_FROM_CACHE_HEADER, 'true');
-      res.status(outcome.status).type('application/json').send(outcome.json);
+      sendCommandOutcome(res, outcome);
     }
   };
+}
+
+/** Answer with a command's exact response text, marking replays as Fineract does. */
+export function sendCommandOutcome(res: Response, outcome: CommandOutcome): void {
+  if (outcome.servedFromCache) res.set(SERVED_FROM_CACHE_HEADER, 'true');
+  res.status(outcome.status).type('application/json').send(outcome.json);
 }

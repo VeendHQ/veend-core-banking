@@ -1,0 +1,105 @@
+/**
+ * Keeps the provisional OpenAPI document (docs/api/fineract-mod-openapi.json) in step with the code:
+ * the shared schemas list exactly the fields the code produces, every documented path is served,
+ * and every documented error example carries the status and code our factories produce.
+ */
+
+import { expect } from 'chai';
+import { readFileSync } from 'node:fs';
+import express from 'express';
+import request from 'supertest';
+import { createFineractRouter, FINERACT_MAX_BODY_BYTES } from '../../../src/api/fineract/router.js';
+import { COMMAND_RESULT_FIELDS, enumOption } from '../../../src/api/fineract/serializers.js';
+import {
+  conflict,
+  domainRuleViolation,
+  notFound,
+  parameterError,
+  payloadTooLarge,
+  serverSideError,
+  serviceUnavailable,
+  tooManyRequests,
+  unAuthenticated,
+  validationErrors,
+  type FineractApiError
+} from '../../../src/api/fineract/errors.js';
+
+interface Schema {
+  required?: string[];
+  properties?: Record<string, unknown>;
+}
+
+interface OpenApiDoc {
+  openapi: string;
+  servers: Array<{ url: string }>;
+  paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+  components: {
+    schemas: Record<string, Schema>;
+    responses: Record<string, { content: { 'application/json': { example: Record<string, unknown> } } }>;
+  };
+}
+
+const doc = JSON.parse(
+  readFileSync(new URL('../../../docs/api/fineract-mod-openapi.json', import.meta.url), 'utf8')
+) as OpenApiDoc;
+
+const keys = (o: object) => Object.keys(o).sort();
+const props = (name: string) => keys(doc.components.schemas[name].properties ?? {});
+
+describe('Provisional OpenAPI document (docs/api)', () => {
+  it('is OpenAPI 3.0 and serves under the Fineract base path', () => {
+    expect(doc.openapi).to.match(/^3\.0\./);
+    expect(doc.servers.map((s) => s.url)).to.include('/fineract-provider/api/v1');
+  });
+
+  it('CommandProcessingResult lists exactly the fields the serializer emits', () => {
+    expect(props('CommandProcessingResult')).to.deep.equal([...COMMAND_RESULT_FIELDS].sort());
+  });
+
+  it('ApiGlobalErrorResponse and ApiParameterError list exactly the keys the factories produce', () => {
+    const body = validationErrors([parameterError('validation.msg.x.cannot.be.blank', 'x is mandatory', 'x')]).body;
+    expect(props('ApiGlobalErrorResponse')).to.deep.equal(keys(body));
+    expect(props('ApiParameterError')).to.deep.equal(keys(body.errors![0]));
+    expect(doc.components.schemas.ApiParameterError.required!.slice().sort()).to.deep.equal(keys(body.errors![0]));
+    expect(props('ApiErrorMessageArg')).to.deep.equal(['value']);
+    expect(props('EnumOption')).to.deep.equal(keys(enumOption(1, 'c', 'v')));
+  });
+
+  const factories: Record<string, FineractApiError> = {
+    BadRequest: validationErrors([parameterError('validation.msg.x.cannot.be.blank', 'x', 'x')]),
+    Unauthenticated: unAuthenticated(),
+    Forbidden: domainRuleViolation('error.msg.x', 'x'),
+    NotFound: notFound('error.msg.x.id.invalid', 'x', 7),
+    Conflict: conflict('unknown', 'LOCK_TIMEOUT'),
+    PayloadTooLarge: payloadTooLarge(FINERACT_MAX_BODY_BYTES),
+    TooManyRequests: tooManyRequests(),
+    ServerError: serverSideError(),
+    ServiceUnavailable: serviceUnavailable('error.msg.platform.service.unavailable', 'x')
+  };
+
+  for (const [name, error] of Object.entries(factories)) {
+    it(`response ${name}: example status, code and keys match the factory`, () => {
+      const example = doc.components.responses[name].content['application/json'].example;
+      expect(example.httpStatusCode).to.equal(String(error.status));
+      expect(example.userMessageGlobalisationCode).to.equal(error.body.userMessageGlobalisationCode);
+      expect(keys(example)).to.deep.equal(keys(error.body));
+    });
+  }
+
+  it('every documented response is checked above', () => {
+    expect(keys(doc.components.responses)).to.deep.equal(keys(factories));
+  });
+
+  it('every documented path is served (actuator under /fineract-provider)', async () => {
+    const app = express().use('/fineract-provider', createFineractRouter({ resources: [] }));
+    const paths = Object.keys(doc.paths);
+    expect(paths).to.not.be.empty;
+    for (const path of paths) {
+      for (const method of Object.keys(doc.paths[path])) {
+        const res = await request(app)[method as 'get'](`/fineract-provider${path}`);
+        expect(res.status, `${method.toUpperCase()} ${path}`).to.not.equal(404);
+        expect(Object.keys(doc.paths[path][method].responses), `${method.toUpperCase()} ${path}`).to.include(String(res.status));
+      }
+    }
+  });
+});

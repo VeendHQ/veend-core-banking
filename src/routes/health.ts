@@ -17,6 +17,15 @@ function criticalStores(db: ReturnType<typeof checkDatabaseHealth>, postgres: bo
   return config.mongoEnabled ? { postgres, mongo: db.mongo, logMongo: db.logMongo } : { postgres };
 }
 
+/**
+ * Whether the stores the API needs are reachable. Shared by GET /health/ready and the Fineract
+ * actuator readiness probe (src/api/fineract/actuator.ts).
+ */
+export async function checkReadiness(): Promise<{ ready: boolean; stores: Record<string, boolean> }> {
+  const stores = criticalStores(checkDatabaseHealth(), await pingDatabase());
+  return { ready: Object.values(stores).every(Boolean), stores };
+}
+
 const router: Router = express.Router();
 
 /**
@@ -108,10 +117,8 @@ router.get('/', async (_req: ExpressRequest, res: ExpressResponse) => {
  */
 router.get('/ready', async (_req: ExpressRequest, res: ExpressResponse) => {
   try {
-    const critical = criticalStores(checkDatabaseHealth(), await pingDatabase());
-
     // Application is ready if critical databases are connected
-    const isReady = Object.values(critical).every(Boolean);
+    const { ready: isReady, stores: critical } = await checkReadiness();
     
     if (isReady) {
       res.status(200).json({

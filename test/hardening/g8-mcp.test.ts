@@ -4,7 +4,9 @@
  * request logs or Trash; deletes are backed up to Trash first; operator fields are refused.
  */
 
-import { expect } from 'chai';
+import chai, { expect } from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+chai.use(chaiAsPromised);
 import express from 'express';
 import request from 'supertest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -18,6 +20,11 @@ import {
   type ModelToolDeps
 } from '../../src/mcp/servers/models/tools.js';
 import type { TrashJobData } from '../../src/types/queue.js';
+import {
+  getModelListResource,
+  getModelRecordResource,
+  getModelSearchResource
+} from '../../src/mcp/servers/models/resources.js';
 import { createMcpAuth, type McpAuthPolicy } from '../../src/mcp/auth.js';
 import { resolveMcpEnabled } from '../../src/config/index.js';
 
@@ -217,7 +224,7 @@ describe('hardening G8: MCP', function () {
       }
     });
 
-    it('serves resources and advertises no tools while only framework models exist', async function () {
+    it('exposes neither resources nor tools for request logs and Trash', async function () {
       const server = await createModelsMCPServer(
         { name: 'test', version: '0.0.0', transports: [] },
         { models: { RequestLogs: fakeModel(), Trash: fakeModel() }, metadata: meta('RequestLogs', 'Trash') }
@@ -228,10 +235,44 @@ describe('hardening G8: MCP', function () {
       await client.connect(clientSide);
       try {
         expect(client.getServerCapabilities()?.tools).to.equal(undefined);
-        expect((await client.listResources()).resources.length).to.be.greaterThan(0);
+        // With nothing to expose the server has no resource handlers: an empty list or "Method not found".
+        const orNone = <T>(p: Promise<T>, pick: (r: T) => string[]) => p.then(pick, () => [] as string[]);
+        const uris = await orNone(client.listResources(), (r) => r.resources.map((x) => x.uri));
+        const templates = await orNone(client.listResourceTemplates(), (r) => r.resourceTemplates.map((x) => x.uriTemplate));
+        for (const uri of [...uris, ...templates]) {
+          expect(uri).to.not.match(/^(requestlogs|trash):\/\//);
+        }
+        const read = await client.readResource({ uri: 'requestlogs://list' }).then(
+          () => 'served',
+          () => 'refused'
+        );
+        expect(read).to.equal('refused');
       } finally {
         await client.close();
         await server.close();
+      }
+    });
+
+    it('refuses request logs and Trash in the resource helpers too', async function () {
+      for (const name of ['RequestLogs', 'Trash']) {
+        await expect(getModelListResource(name)).to.be.rejectedWith(/not found/);
+        await expect(getModelRecordResource(name, '0'.repeat(24))).to.be.rejectedWith(/not found/);
+        await expect(getModelSearchResource(name, 'x')).to.be.rejectedWith(/not found/);
+      }
+    });
+
+    it('hides request logs and Trash from /mcp/config and /mcp/info', async function () {
+      const { createTestServer } = await import('../helpers.js');
+      const test = await createTestServer();
+      try {
+        const config = await request(test.app).get('/mcp/config').expect(200);
+        const info = await request(test.app).get('/mcp/info').expect(200);
+        const text = JSON.stringify([config.body, info.body]).toLowerCase();
+        expect(text).to.not.include('requestlogs://');
+        expect(text).to.not.include('trash://');
+      } finally {
+        test.server.closeAllConnections();
+        await new Promise<void>((resolve) => test.server.close(() => resolve()));
       }
     });
   });

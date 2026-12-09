@@ -1,8 +1,9 @@
 import log from '../logger/index.js';
+import { redact } from '../../platform/logging/redact.js';
 import { ExpressRequest, ExpressResponse } from '../../types/express.js';
 
 export default function unauthorized(this: ExpressResponse, data?: any, message?: string): void {
-  log.warn('sending unauthorized response: ', data, message || 'unauthorized');
+  log.warn('sending unauthorized response', { requestId: (this.req as ExpressRequest | undefined)?.requestId, message: message || 'unauthorized', data: redact(data) });
   const req = this.req as ExpressRequest;
   const res = this;
 

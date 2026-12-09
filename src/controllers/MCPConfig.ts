@@ -9,6 +9,7 @@ import config from '../config/index.js';
 import pkg from '../../package.json' with { type: 'json' };
 import { getAllModelMetadata } from '../mcp/utils/model-metadata.js';
 import { listModelTools } from '../mcp/servers/models/tools.js';
+import { isMcpVisible } from '../mcp/policy.js';
 import mcpRegistry from '../mcp/registry.js';
 import log from '../services/logger/index.js';
 
@@ -49,7 +50,8 @@ const MCPConfigController = {
 
       // Get MCP server information
       const registeredServices = mcpRegistry.getRegisteredServices();
-      const modelMetadata = await getAllModelMetadata();
+      // Request logs and Trash are never exposed over MCP (src/mcp/policy.ts).
+      const modelMetadata = (await getAllModelMetadata()).filter((m) => isMcpVisible(m.name));
 
       // G8: the tools the server registers: writes for generated services only (never request logs or Trash).
       const tools = await listModelTools();
@@ -200,7 +202,8 @@ const MCPConfigController = {
   ): Promise<void> {
     try {
       const registeredServices = mcpRegistry.getRegisteredServices();
-      const modelMetadata = await getAllModelMetadata();
+      // Request logs and Trash are never exposed over MCP (src/mcp/policy.ts).
+      const modelMetadata = (await getAllModelMetadata()).filter((m) => isMcpVisible(m.name));
       const tools = await listModelTools();
 
       const info = {

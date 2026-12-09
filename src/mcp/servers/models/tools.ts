@@ -22,9 +22,9 @@ import jobs from '../../../services/queue/jobs.js';
 import { isSafeFieldPath } from '../../../services/query/filter.js';
 import type { ModelMetadata } from '../../../types/models.js';
 import type { TrashJobData } from '../../../types/queue.js';
+import { isMcpVisible } from '../../policy.js';
 
-/** Framework models MCP must never write: the request log (audit trail) and the deleted-record store. */
-export const PROTECTED_MODELS: ReadonlySet<string> = new Set(['RequestLogs', 'Trash']);
+export { PROTECTED_MODELS } from '../../policy.js';
 
 /** The most records one create_many call may create. */
 export const MAX_CREATE_MANY = 100;
@@ -60,7 +60,7 @@ export interface ModelToolDeps {
 
 export function isMcpWritable(name: string, model: unknown): model is WritableModel {
   return (
-    !PROTECTED_MODELS.has(name) &&
+    isMcpVisible(name) &&
     (typeof model === 'object' || typeof model === 'function') &&
     model !== null &&
     (model as WritableModel)._mcpWritable === true &&

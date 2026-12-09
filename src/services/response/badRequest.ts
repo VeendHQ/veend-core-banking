@@ -1,8 +1,9 @@
 import log from '../logger/index.js';
+import { redact } from '../../platform/logging/redact.js';
 import { ExpressRequest, ExpressResponse } from '../../types/express.js';
 
 export default function badRequest(this: ExpressResponse, data?: any, message?: string): void {
-  log.warn('Sending bad request response: ', data, message || 'bad request');
+  log.warn('Sending bad request response', { requestId: (this.req as ExpressRequest | undefined)?.requestId, message: message || 'bad request', data: redact(data) });
   const req = this.req as ExpressRequest;
   const res = this;
 

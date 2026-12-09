@@ -71,7 +71,8 @@ Extensions are resources Fineract does not have. They are the only place where w
 | Error message text | Fineract's | May differ; codes and structure identical | veend-tenant only logs them [V] |
 | Additional response fields | — | Optional extras (for example `commandLogId`, `requestId`) | Never removed or renamed |
 | Health | `/actuator/health` | Same, plus liveness/readiness | — |
-| Rate limiting, request ids | — | Added | Operations |
+| Rate limiting, request ids | — | Added: 429 `error.msg.rate.limit.exceeded` and 413 `error.msg.request.body.too.large` (10 MiB) in Fineract's error shape; `X-Request-Id` echoed | Operations |
+| Statement timeout | Depends on the database and driver [A] | 503 `error.msg.platform.service.unavailable` (retryable), like Fineract's `serviceUnavailable` | processing §1 R5 |
 
 Every difference is also listed in [D6 §4](../07-migration-strategy.md#4-api-compatibility-considerations) and covered by a contract test.
 
@@ -99,7 +100,7 @@ A subsequent `GET /loans/48211?associations=transactions` returns the transactio
 
 ## 6. Contract and testing
 
-1. **Pinned contract**: P-D D12 commits the Fineract OpenAPI document for the version LendLot runs to `docs/api/fineract-openapi-<version>.yaml` (the only non-Markdown artefact of this phase, produced in P0, not now).
+1. **Pinned contract**: P-D D12 commits the Fineract OpenAPI document for the version LendLot runs to `docs/api/fineract-openapi-<version>.yaml` (the only non-Markdown artefact of this phase, produced in P0, not now). Until then `docs/api/fineract-mod-openapi.json` (S5, provisional) records what we serve and the shared shapes, checked against the code by `test/api/fineract/openapi.test.ts`.
 2. **Recorded-traffic suite**: scrubbed `APICalls` samples from veend-tenant and Giro replayed against Fineract-Mod; the consumed fields (D2.2 §3, D2.7 §4) must match exactly. This is gate G5.
 3. **Oracle suite**: for each scenario in the golden harness (ADR-009), the same request sequence is sent to Fineract and Fineract-Mod and the responses are diffed field by field, ignoring only the documented differences in §4.
 4. **Schema suite**: our generated OpenAPI is validated against the pinned Fineract document for every path we claim to serve (no missing required fields, no type changes).

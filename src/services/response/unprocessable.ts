@@ -1,8 +1,9 @@
 import log from '../logger/index.js';
+import { redact } from '../../platform/logging/redact.js';
 import { ExpressRequest, ExpressResponse } from '../../types/express.js';
 
 export default function unprocessable(this: ExpressResponse, data?: any, message?: string): void {
-  log.warn('Sending unprocessable entity response: ', data, message || 'unprocessable entity');
+  log.warn('Sending unprocessable entity response', { requestId: (this.req as ExpressRequest | undefined)?.requestId, message: message || 'unprocessable entity', data: redact(data) });
   const req = this.req as ExpressRequest;
   const res = this;
 

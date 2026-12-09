@@ -1,6 +1,7 @@
 import modelsPromise from '../../models/index.js';
 import queue from './index.js';
 import log from '../logger/index.js';
+import { redactUrl } from '../../platform/logging/redact.js';
 import axios from 'axios';
 import request from '../request/index.js';
 import { RequestLogJobData, ResponseLogJobData, TrashJobData, WebhookJobData, HTTPRequestJobData } from '../../types/queue.js';
@@ -73,7 +74,8 @@ const jobs = {
 
   // Send HTTP Request
   sendHTTPRequest: async (data: HTTPRequestJobData): Promise<any> => {
-    log.info('Sending HTTP ' + data.method + ' request to ' + data.url + ' with data => ' + JSON.stringify(data.data) + ' and headers => ' + JSON.stringify(data.headers));
+    // N11: method and URL only; payloads and headers (tokens) stay out of the log.
+    log.info('Sending HTTP ' + data.method + ' request to ' + redactUrl(data.url));
 
     const options: any = {
       method: data.method,

@@ -1,8 +1,9 @@
 import log from '../logger/index.js';
+import { redact } from '../../platform/logging/redact.js';
 import { ExpressRequest, ExpressResponse } from '../../types/express.js';
 
 export default function forbidden(this: ExpressResponse, data?: any, message?: string): void {
-  log.warn('Sending forbidden response: ', data, message || 'forbidden');
+  log.warn('Sending forbidden response', { requestId: (this.req as ExpressRequest | undefined)?.requestId, message: message || 'forbidden', data: redact(data) });
   const req = this.req as ExpressRequest;
   const res = this;
 

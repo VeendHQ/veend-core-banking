@@ -15,7 +15,6 @@ import bodyParser from 'body-parser';
 import cors from 'cors';
 import hpp from 'hpp';
 import contentLength from 'express-content-length-validator';
-import url from 'url';
 import fnv from 'fnv-plus';
 import RedisCache from '../services/cache/redis-cache.js';
 import queue from '../services/queue/index.js';
@@ -27,6 +26,13 @@ import health from './health.js';
 import mcp from './mcp.js';
 import { latestVersionModules, parseRouteFile, type RouteFile } from '../services/routing/versions.js';
 import { FINERACT_BASE_PATH, isFineractPath } from '../api/fineract/paths.js';
+import { loggableBody, redactUrl } from '../platform/logging/redact.js';
+import { createFineractRouter } from '../api/fineract/router.js';
+import { fineractErrorHandler } from '../api/fineract/error-handler.js';
+import { tooManyRequests } from '../api/fineract/errors.js';
+
+/** A client-supplied X-Request-Id we echo back (api-design §2 "Tracing"); anything else is replaced. */
+const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_CONTENT_LENGTH_ACCEPTED = parseInt(config.maxContentLength || '9999', 10);
@@ -103,14 +109,9 @@ async function createRouter(): Promise<Router> {
   };
   
   (router as RouterWithLoadRoutes)._sanitizeRequestUrl = function (req: ExpressRequest): string {
-    const requestUrl = url.format({
-      protocol: req.protocol,
-      host: req.hostname,
-      pathname: req.originalUrl || req.url,
-      query: req.query as Record<string, string>
-    });
-  
-    return requestUrl.replace(/(password=).*?(&|$)/ig, '$1<hidden>$2');
+    // The URL as received. (Formatting originalUrl as a pathname used to escape its '?', so the query
+    // string slipped past redaction.) N11: sensitive query values (password, token, bvn, ...) are redacted.
+    return redactUrl(`${req.protocol}://${req.hostname}${req.originalUrl || req.url}`);
   };
   
   (router as RouterWithLoadRoutes)._allRequestData = function (req: ExpressRequest, _res: ExpressResponse, next: ExpressNext): void {
@@ -195,15 +196,20 @@ async function createRouter(): Promise<Router> {
   // Log requests here
   router.use((req: ExpressRequest, res: ExpressResponse, next: ExpressNext) => {
     const ipAddress = req.ip || '127.0.0.1';
-    req.requestId = fnv.hash(shortId.generate() + Math.floor(100000 + Math.random() * 900000) + '' + Date.now() + '' + ipAddress, 128).str();
+    const clientRequestId = req.get('x-request-id');
+    req.requestId = clientRequestId && CLIENT_REQUEST_ID.test(clientRequestId)
+      ? clientRequestId
+      : fnv.hash(shortId.generate() + Math.floor(100000 + Math.random() * 900000) + '' + Date.now() + '' + ipAddress, 128).str();
     res.set('X-Request-Id', req.requestId);
   
+    const requestUrl = (router as RouterWithLoadRoutes)._sanitizeRequestUrl(req);
     const reqLog = {
       RequestId: req.requestId,
       ipAddress: ipAddress,
-      url: (router as RouterWithLoadRoutes)._sanitizeRequestUrl(req),
+      url: requestUrl,
       method: req.method,
-      body: _.omit(req.body, ['password', 'cardno']),
+      // N11: no body at all on the Fineract API; elsewhere a copy with secrets and personal data redacted.
+      body: loggableBody(req.body, isFineractPath(req.originalUrl)),
       app: req.appId,
       user: req.accountId,
       device: req.get('user-agent') || '',
@@ -215,7 +221,8 @@ async function createRouter(): Promise<Router> {
       .save()
       .catch((err: unknown) => log.error('Request log queue save failed:', err));
 
-    log.info(reqLog);
+    // No body, IP or device at info level (operations.md "Logs").
+    log.info('request', { requestId: req.requestId, method: req.method, url: requestUrl });
     next();
   });
   
@@ -224,7 +231,15 @@ async function createRouter(): Promise<Router> {
   // Watch for encrypted requests
   router.use(encryption.interpreter);
   router.use(hpp());
-  router.use(contentLength.validateMax({ max: MAX_CONTENT_LENGTH_ACCEPTED, status: 400, message: 'Stop! Maximum content length exceeded.' })); // max size accepted for the content-length
+  // max size accepted for the content-length; the Fineract API applies its own limit, in its error shape
+  const validateContentLength = contentLength.validateMax({ max: MAX_CONTENT_LENGTH_ACCEPTED, status: 400, message: 'Stop! Maximum content length exceeded.' });
+  router.use((req: ExpressRequest, res: ExpressResponse, next: ExpressNext) => {
+    if (isFineractPath(req.originalUrl)) {
+      next();
+      return;
+    }
+    validateContentLength(req, res, next);
+  });
   // add the param function to request object
   router.use((router as RouterWithLoadRoutes)._allRequestData);
   
@@ -245,7 +260,12 @@ async function createRouter(): Promise<Router> {
         ];
         return parts.join(':');
       },
-      handler: (_req: ExpressRequest, res: ExpressResponse, _next: ExpressNext, options: { message: string; statusCode: number }) => {
+      handler: (req: ExpressRequest, res: ExpressResponse, _next: ExpressNext, options: { message: string; statusCode: number }) => {
+        if (isFineractPath(req.originalUrl)) {
+          const error = tooManyRequests();
+          res.status(error.status).json(error.body);
+          return;
+        }
         res.status(options.statusCode).json({ message: options.message || 'Rate limit exceeded' });
       },
       store: new RedisStore({
@@ -274,6 +294,11 @@ async function createRouter(): Promise<Router> {
   
   // G10: financial routes always say no-store, whatever NO_CACHE is set to.
   router.use(FINERACT_BASE_PATH, nocache());
+
+  // The Fineract API (ADR-012, S5). Its router ends in a Fineract 404, so nothing below sees these
+  // paths; the path-scoped error handler gives earlier failures (bad JSON, oversize bodies) its shape.
+  router.use(FINERACT_BASE_PATH, createFineractRouter());
+  router.use(FINERACT_BASE_PATH, fineractErrorHandler);
 
   // no client side caching
   if (config.noFrontendCaching === 'yes') {

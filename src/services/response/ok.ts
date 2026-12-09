@@ -38,7 +38,7 @@ export default function ok(this: ExpressResponse, data: any, cache?: boolean, ex
     encryption.encrypt(text, key)
       .then((resp: any) => {
         debugLog('got response from encryption method: ', resp);
-        log.info('Sending ok response: ', response.response);
+        log.info('Sending ok response', { requestId: req.requestId }); // N11: never the data
         response.response.secure = true;
         response.response.data = resp.encryptedText;
         response.response.truth = resp.truth;
@@ -49,7 +49,7 @@ export default function ok(this: ExpressResponse, data: any, cache?: boolean, ex
         res.serverError?.(err);
       });
   } else {
-    log.info('Sending ok response: ', response.response);
+    log.info('Sending ok response', { requestId: req.requestId }); // N11: never the data
     if (data) {
       // Only cache GET calls
       if (req.method === 'GET' && config.noFrontendCaching !== 'yes' && !isFineractPath(req.originalUrl)) {

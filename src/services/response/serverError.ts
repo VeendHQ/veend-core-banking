@@ -1,8 +1,9 @@
 import log from '../logger/index.js';
+import { redact } from '../../platform/logging/redact.js';
 import { ExpressRequest, ExpressResponse } from '../../types/express.js';
 
 export default function serverError(this: ExpressResponse, data?: any, message?: string): void {
-  log.error('sending server error response: ', data, message || 'server error');
+  log.error('sending server error response', { requestId: (this.req as ExpressRequest | undefined)?.requestId, message: message || 'server error', data: redact(data) });
 
   const req = this.req as ExpressRequest;
   const res = this;

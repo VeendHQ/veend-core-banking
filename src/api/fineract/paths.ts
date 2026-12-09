@@ -1,6 +1,6 @@
 /**
- * Where the Fineract API is served (ADR-012). The router for it arrives in S5; the framework middleware
- * already treats everything under FINERACT_BASE_PATH as a financial route:
+ * Where the Fineract API is served (ADR-012). `src/api/fineract/router.ts` serves it; the framework
+ * middleware treats everything under FINERACT_BASE_PATH as a financial route:
  * - never cached, and always sent with Cache-Control: no-store (G10);
  * - never passed through the legacy x-tag payload "encryption" (G11): TLS and real auth instead.
  */

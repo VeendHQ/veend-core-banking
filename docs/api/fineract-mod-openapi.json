@@ -1,0 +1,589 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Fineract-Mod API (provisional)",
+    "version": "0.1.0-s5",
+    "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
+    "x-fineract-mod-status": "provisional; [A version] until D12"
+  },
+  "servers": [
+    {
+      "url": "/fineract-provider/api/v1",
+      "description": "Fineract API"
+    },
+    {
+      "url": "/fineract-provider",
+      "description": "Actuator probes"
+    }
+  ],
+  "paths": {
+    "/actuator/health": {
+      "get": {
+        "tags": [
+          "Actuator"
+        ],
+        "summary": "Overall health (Spring actuator, probes enabled)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActuatorHealth"
+                },
+                "example": {
+                  "status": "UP",
+                  "groups": [
+                    "liveness",
+                    "readiness"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActuatorHealth"
+                },
+                "example": {
+                  "status": "DOWN",
+                  "groups": [
+                    "liveness",
+                    "readiness"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/actuator/health/liveness": {
+      "get": {
+        "tags": [
+          "Actuator"
+        ],
+        "summary": "Liveness probe: the process serves HTTP",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActuatorHealth"
+                },
+                "example": {
+                  "status": "UP"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/actuator/health/readiness": {
+      "get": {
+        "tags": [
+          "Actuator"
+        ],
+        "summary": "Readiness probe: the stores the API needs are reachable",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActuatorHealth"
+                },
+                "example": {
+                  "status": "UP"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActuatorHealth"
+                },
+                "example": {
+                  "status": "OUT_OF_SERVICE"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiGlobalErrorResponse": {
+        "type": "object",
+        "required": [
+          "developerMessage",
+          "httpStatusCode",
+          "defaultUserMessage",
+          "userMessageGlobalisationCode"
+        ],
+        "properties": {
+          "developerMessage": {
+            "type": "string"
+          },
+          "httpStatusCode": {
+            "type": "string",
+            "description": "The HTTP status as a string, as Fineract sends it (\"400\")."
+          },
+          "defaultUserMessage": {
+            "type": "string"
+          },
+          "userMessageGlobalisationCode": {
+            "type": "string",
+            "description": "Fineract's code; clients match on this, not on message text."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiParameterError"
+            },
+            "description": "Absent when the error has no parameter detail (401, 409, 413, 429)."
+          }
+        }
+      },
+      "ApiParameterError": {
+        "type": "object",
+        "required": [
+          "developerMessage",
+          "defaultUserMessage",
+          "userMessageGlobalisationCode",
+          "parameterName",
+          "value",
+          "args"
+        ],
+        "properties": {
+          "developerMessage": {
+            "type": "string"
+          },
+          "defaultUserMessage": {
+            "type": "string"
+          },
+          "userMessageGlobalisationCode": {
+            "type": "string"
+          },
+          "parameterName": {
+            "type": "string",
+            "description": "\"id\" for errors not tied to a parameter; `charges[0][amount]` for array elements."
+          },
+          "value": {
+            "nullable": true,
+            "description": "The value sent, when the error echoes it; otherwise null."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiErrorMessageArg"
+            }
+          }
+        }
+      },
+      "ApiErrorMessageArg": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "nullable": true
+          }
+        },
+        "description": "[A] The { value } shape is not yet verified against a running Fineract."
+      },
+      "CommandProcessingResult": {
+        "type": "object",
+        "description": "Write result. Only the ids that apply are present; null fields and empty `changes` are left out.",
+        "properties": {
+          "commandId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "groupId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "clientId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "loanId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "savingsId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "resourceId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subResourceId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "transactionId": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "resourceIdentifier": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "gsimId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "glimId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rollbackTransaction": {
+            "type": "boolean"
+          },
+          "resourceExternalId": {
+            "type": "string"
+          },
+          "subResourceExternalId": {
+            "type": "string"
+          },
+          "loanExternalId": {
+            "type": "string"
+          },
+          "subResources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "resourceId": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "resourceExternalId": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "FineractDate": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "example": [
+          2026,
+          10,
+          28
+        ],
+        "description": "Dates in responses: [yyyy, m, d]."
+      },
+      "EnumOption": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "value"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "example": {
+          "id": 300,
+          "code": "loanStatusType.active",
+          "value": "Active"
+        }
+      },
+      "ActuatorHealth": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "UP",
+              "DOWN",
+              "OUT_OF_SERVICE"
+            ]
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "TenantId": {
+        "name": "Fineract-Platform-TenantId",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Must match the caller's tenant (enforced from S6)."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Replays return the original response with x-served-from-cache: true (from S8)."
+      },
+      "RequestId": {
+        "name": "X-Request-Id",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "description": "Echoed in the response; generated when absent or malformed."
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Validation errors (PlatformApiDataValidationException).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "The request was invalid. This typically will happen due to validation errors which are provided.",
+              "httpStatusCode": "400",
+              "defaultUserMessage": "Validation errors exist.",
+              "userMessageGlobalisationCode": "validation.msg.validation.errors.exist",
+              "errors": [
+                {
+                  "developerMessage": "The parameter `firstname` is mandatory.",
+                  "defaultUserMessage": "The parameter `firstname` is mandatory.",
+                  "userMessageGlobalisationCode": "validation.msg.client.firstname.cannot.be.blank",
+                  "parameterName": "firstname",
+                  "value": null,
+                  "args": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Unauthenticated": {
+        "description": "No or bad credentials.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "Invalid authentication details were passed in api request.",
+              "httpStatusCode": "401",
+              "defaultUserMessage": "Unauthenticated. Please login.",
+              "userMessageGlobalisationCode": "error.msg.not.authenticated"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "No permission (error.msg.not.authorized) or a business-rule violation (validation.msg.domain.rule.violation, the rule's code in errors[0]).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "Request was understood but caused a domain rule violation.",
+              "httpStatusCode": "403",
+              "defaultUserMessage": "Errors contain reason for domain rule violation.",
+              "userMessageGlobalisationCode": "validation.msg.domain.rule.violation",
+              "errors": [
+                {
+                  "developerMessage": "Transaction date is in a closed period.",
+                  "defaultUserMessage": "Transaction date is in a closed period.",
+                  "userMessageGlobalisationCode": "error.msg.loan.transaction.date.cannot.be.in.closed.period",
+                  "parameterName": "id",
+                  "value": null,
+                  "args": []
+                }
+              ]
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Unknown resource or id (ids of another tenant included).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "The requested resource is not available.",
+              "httpStatusCode": "404",
+              "defaultUserMessage": "The requested resource is not available.",
+              "userMessageGlobalisationCode": "error.msg.resource.not.found",
+              "errors": [
+                {
+                  "developerMessage": "Client with identifier 7 does not exist",
+                  "defaultUserMessage": "Client with identifier 7 does not exist",
+                  "userMessageGlobalisationCode": "error.msg.client.id.invalid",
+                  "parameterName": "id",
+                  "value": null,
+                  "args": [
+                    {
+                      "value": 7
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Concurrent modification (retry) or a loan locked by COB (error.msg.loan.locked).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "The server is currently unable to handle the request due to concurrent modification on unknown [LOCK_TIMEOUT], please try again",
+              "httpStatusCode": "409",
+              "defaultUserMessage": "The server is currently unable to handle the request due to concurrent modification on unknown [LOCK_TIMEOUT], please try again",
+              "userMessageGlobalisationCode": "error.msg.platform.service.unknown.conflict"
+            }
+          }
+        }
+      },
+      "PayloadTooLarge": {
+        "description": "Request body above the limit (Fineract-Mod).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "The request body is too large.",
+              "httpStatusCode": "413",
+              "defaultUserMessage": "The request body exceeds 10485760 bytes.",
+              "userMessageGlobalisationCode": "error.msg.request.body.too.large"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Rate limit reached (Fineract-Mod, additive).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "Too many requests. Try again later.",
+              "httpStatusCode": "429",
+              "defaultUserMessage": "Too many requests. Try again later.",
+              "userMessageGlobalisationCode": "error.msg.rate.limit.exceeded"
+            }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "Unexpected failure; no internal detail.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "An unexpected error occurred on the platform server.",
+              "httpStatusCode": "500",
+              "defaultUserMessage": "An unexpected error occurred on the platform server.",
+              "userMessageGlobalisationCode": "error.msg.platform.server.side.error",
+              "errors": [
+                {
+                  "developerMessage": "An unexpected error occurred on the platform server.",
+                  "defaultUserMessage": "An unexpected error occurred on the platform server.",
+                  "userMessageGlobalisationCode": "error.msg.platform.server.side.error",
+                  "parameterName": "id",
+                  "value": null,
+                  "args": []
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "Temporarily unable to serve (for example a statement timeout); retry.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiGlobalErrorResponse"
+            },
+            "example": {
+              "developerMessage": "The server is currently unable to handle the request , please try after some time.",
+              "httpStatusCode": "503",
+              "defaultUserMessage": "The server is currently unable to handle the request , please try after some time.",
+              "userMessageGlobalisationCode": "error.msg.platform.service.unavailable",
+              "errors": [
+                {
+                  "developerMessage": "The request took too long; please try again.",
+                  "defaultUserMessage": "The request took too long; please try again.",
+                  "userMessageGlobalisationCode": "error.msg.platform.service.unavailable",
+                  "parameterName": "id",
+                  "value": null,
+                  "args": []
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

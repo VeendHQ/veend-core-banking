@@ -2,10 +2,29 @@ import winston from 'winston';
 import config from '../../config/index.js';
 import { ExpressRequest, ExpressResponse, ExpressNext } from '../../types/express.js';
 import winstonLoggly from 'winston-loggly-bulk';
+import { isSensitiveKey, redact, REDACTED } from '../../platform/logging/redact.js';
+
+const PASS_THROUGH = new Set(['level', 'message', 'service', 'stack']);
+
+/**
+ * N11 backstop: every log entry's fields are redacted before any transport sees them (secrets and
+ * personal data by key name, nested objects included). Callers still must not log bodies at info level.
+ */
+export const redactFormat = winston.format((info) => {
+  const entry = info as Record<string, unknown>;
+  for (const key of Object.keys(entry)) {
+    if (PASS_THROUGH.has(key)) continue;
+    entry[key] = isSensitiveKey(key) ? REDACTED : redact(entry[key]);
+  }
+  if (entry.message !== null && typeof entry.message === 'object') {
+    entry.message = redact(entry.message);
+  }
+  return info;
+});
 
 const log = winston.createLogger({
   level: 'info',
-  format: winston.format.json(),
+  format: winston.format.combine(winston.format.errors({ stack: true }), redactFormat(), winston.format.json()),
   defaultMeta: { service: 'api-template' },
   transports: [
     new winston.transports.Console({

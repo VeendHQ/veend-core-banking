@@ -17,7 +17,7 @@
 | G6 | IAM middleware: OAuth2/OIDC, RBAC, tenant resolution |
 | G7 | Financial modules do **not** use generated CRUD controllers. The generator stays available for non-financial data, with bulk PUT/DELETE removed from the templates. [V] S4, amended 2026-12-08 (see below): MongoDB and API-backed services only; `--sql` is refused |
 | G8 | MCP disabled in production by default. When enabled: authenticated, admin tenants only. Any tool that writes banking data must call the `CommandBus`. [V] S4: every `/mcp` route needs `Authorization: Bearer <MCP_AUTH_TOKEN>` when a token is set, and production never enables MCP without one; the shared token is interim until IAM (S7) checks for a platform-admin principal. Amended 2026-12-09 (see below): write tools exist for generated services only |
-| G9 | Synchronous `command_log` audit; request logs stay asynchronous (non-authoritative) |
+| G9 | Synchronous `command_log` audit; request logs stay asynchronous (non-authoritative). [V] 2026-12-09 (N11): request logs keep no body on the Fineract API and a redacted body elsewhere, with sensitive query values redacted; info-level logs carry no bodies; every log entry passes the redactor in `src/platform/logging/redact.ts`; tested by `test/hardening/n11-log-redaction.test.ts` |
 | G10 | GET cache disabled for `/v1` and compat routes (`Cache-Control: no-store`) |
 | G11 | Remove the x-tag "encryption" path from the Fineract-Mod routes; TLS + OAuth2 instead |
 | G12 | Remove the `searchIndex` PII tagging; use explicit indexed search columns. [V] S4: the `searchIndex` queue, worker and job are deleted; generated models have no `tags` field and search through a text index on fields named in the model |
@@ -49,7 +49,7 @@
 - Decided by the product owner on 2026-12-09. It replaces "read-only resources" in G8 for services made by the generator; everything else in G8 stands.
 - **Change:** `src/mcp/servers/models/tools.ts` is restored. It registers `create_<model>`, `create_many_<model>`, `update_<model>` and `delete_<model>` for:
   - models that set `_mcpWritable = true`, which the generator's model templates do and hand-written models do not;
-  - never `RequestLogs` or `Trash`, marked or not, so MCP cannot alter the request log or the deleted-record store.
+  - never `RequestLogs` or `Trash`, marked or not, so MCP cannot alter the request log or the deleted-record store. Since 2026-12-09 these two models are not MCP resources either (`src/mcp/policy.ts`): the request log holds IP addresses and redacted bodies, and Trash holds copies of deleted records (N11).
 - **Safeguards:**
   - Field names that are, or contain, MongoDB operators (`$set`, `$where`, ...) are refused, and so is `_id`.
   - `create_many` takes at most 100 items.

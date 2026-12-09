@@ -2,7 +2,9 @@
  * Transaction failures that callers handle by class, not by parsing driver messages.
  *
  * `httpStatus` is what the API layer returns (processing §1 R4: a lock timeout is a retryable 409).
- * The Fineract error body (`ApiGlobalErrorResponse`) is built from these in S5.
+ * The Fineract error body (`ApiGlobalErrorResponse`) is built from these by `src/api/fineract/error-handler.ts`:
+ * TxConflictError → 409 `error.msg.platform.service.unknown.conflict`, TxTimeoutError → 503
+ * `error.msg.platform.service.unavailable`.
  */
 
 export type TxConflictReason = 'LOCK_TIMEOUT' | 'DEADLOCK' | 'SERIALIZATION_FAILURE';
@@ -23,8 +25,8 @@ export class TxConflictError extends Error {
 
 /**
  * A statement ran past the transaction's statement_timeout (processing §1 R5).
- * [A] The status code for this case is not in the specs; 503 is used until S5 settles the Fineract
- * error mapping.
+ * Mapped to Fineract's `serviceUnavailable` (503, retryable). [A] Which status Fineract returns for a
+ * statement timeout depends on its database and driver; confirm against the pinned version (D12).
  */
 export class TxTimeoutError extends Error {
   readonly httpStatus = 503;

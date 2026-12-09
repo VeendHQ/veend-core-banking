@@ -44,8 +44,9 @@ Object.keys(queues).forEach((queueName) => {
     log.warn(`Job ${job.id} stalled in queue ${queueName}`);
   });
 
-  queue.on('completed', (job: BullJob, result: any) => {
-    log.info(`Job ${job.id} completed in queue ${queueName}`, result);
+  queue.on('completed', (job: BullJob) => {
+    // N11: never the job result; for logRequest it is the stored request log.
+    log.info(`Job ${job.id} completed in queue ${queueName}`);
   });
 
   queue.on('failed', (job: BullJob | undefined, error: Error) => {

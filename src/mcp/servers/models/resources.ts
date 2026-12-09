@@ -8,6 +8,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import modelsPromise from '../../../models/index.js';
 import { getAllModelMetadata } from '../../utils/model-metadata.js';
 import type { ModelMetadata } from '../../../types/models.js';
+import { isMcpVisible } from '../../policy.js';
 
 /**
  * Register model resources with MCP server
@@ -17,6 +18,8 @@ export async function registerModelResources(mcpServer: McpServer): Promise<void
 
   for (const meta of modelMetadata) {
     const modelName = meta.name;
+    // Request logs and Trash are never exposed over MCP (src/mcp/policy.ts).
+    if (!isMcpVisible(modelName)) continue;
     const modelNameLower = modelName.toLowerCase();
     const baseUri = `${modelNameLower}://`;
 
@@ -179,7 +182,7 @@ export async function getModelListResource(
   query?: Record<string, unknown>
 ): Promise<unknown> {
   const models = await modelsPromise;
-  const Model = models[modelName];
+  const Model = isMcpVisible(modelName) ? models[modelName] : undefined;
   if (!Model) {
     throw new Error(`Model ${modelName} not found`);
   }
@@ -218,7 +221,7 @@ export async function getModelRecordResource(
   id: string
 ): Promise<unknown> {
   const models = await modelsPromise;
-  const Model = models[modelName];
+  const Model = isMcpVisible(modelName) ? models[modelName] : undefined;
   if (!Model) {
     throw new Error(`Model ${modelName} not found`);
   }
@@ -248,16 +251,20 @@ export async function getModelSearchResource(
   searchQuery: string
 ): Promise<unknown> {
   const models = await modelsPromise;
-  const Model = models[modelName];
+  const Model = isMcpVisible(modelName) ? models[modelName] : undefined;
   if (!Model) {
     throw new Error(`Model ${modelName} not found`);
   }
 
   const allMetadata = await getAllModelMetadata();
   const metadata = allMetadata.find((m) => m.name === modelName);
-  const search = (Model as unknown as { search?: (q: string) => { lean: () => Promise<unknown[]> } }).search;
+  const search = (Model as unknown as { search?: (q: string) => unknown }).search;
+  // A generated model's search is async (it waits for the text index); older ones return a query.
+  const found = search ? search.call(Model, searchQuery) : undefined;
   const results = search
-    ? await search.call(Model, searchQuery).lean()
+    ? await (found && typeof (found as { lean?: unknown }).lean === 'function'
+        ? (found as { lean: () => Promise<unknown[]> }).lean()
+        : (found as Promise<unknown[]>))
     : [];
 
   return {

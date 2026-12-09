@@ -5,14 +5,11 @@
  *   GET  /tenants, GET /tenants/{key}                  registry reads
  *   POST /tenants/{key}?command=suspend|activate|close lifecycle
  *
- * Platform administrators only. Fineract provisions tenants at database level and has no such resource.
- * Until IAM (S7) brings a PLATFORM_ADMIN principal, the interim credential is the bearer token in
- * PLATFORM_ADMIN_TOKEN; without it set these routes always answer 401.
+ * Platform administrators only: a platform client holding the PLATFORM_ADMIN scope (S7). Fineract
+ * provisions tenants at database level and has no such resource.
  */
 
-import { createHash, timingSafeEqual } from 'node:crypto';
-import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
-import config from '../../config/index.js';
+import type { Request, Response } from 'express';
 import {
   TenantConflictError,
   TenantInputError,
@@ -30,42 +27,18 @@ import {
   type TenantRecord,
   type TenantStatus
 } from '../../platform/tenancy/registry.js';
+import type { RouteSpec } from './access.js';
 import {
   dataIntegrityError,
   domainRuleViolation,
   notFound,
   parameterError,
   parameterErrorWithValue,
-  unAuthenticated,
   validationErrors
 } from './errors.js';
-import { route } from './route.js';
 import { commandProcessingResult, enumOption, fineractDate, type EnumOption } from './serializers.js';
 
-export const PLATFORM_ADMIN_PERMISSION = 'PLATFORM_ADMIN';
 const RESOURCE = 'tenant';
-
-// ---------------------------------------------------------------------------------------------
-// Interim platform-admin check
-
-function digest(value: string): Buffer {
-  return createHash('sha256').update(value).digest();
-}
-
-/**
- * Lets through a PLATFORM_ADMIN principal (S7 on) or, until then, `Authorization: Bearer <token>` equal to
- * `token`. Everything else is 401.
- */
-export function platformAdminOnly(token: string | undefined = config.platformAdminToken): RequestHandler {
-  const expected = token ? digest(token) : undefined;
-  return (req: Request, _res: Response, next: NextFunction): void => {
-    const principal = req.principal;
-    if (principal?.actorType === 'PLATFORM' && principal.permissions.includes(PLATFORM_ADMIN_PERMISSION)) return next();
-    const match = /^Bearer (\S+)$/.exec(req.get('authorization') ?? '');
-    if (expected && match && timingSafeEqual(digest(match[1]), expected)) return next();
-    next(unAuthenticated());
-  };
-}
 
 // ---------------------------------------------------------------------------------------------
 // Representation
@@ -142,30 +115,25 @@ function provisionResponse(key: string, result: ProvisionResult) {
 const COMMANDS: Record<string, TenantStatus> = { activate: 'ACTIVE', suspend: 'SUSPENDED', close: 'CLOSED' };
 
 // ---------------------------------------------------------------------------------------------
-// Router
+// Routes
 
-export interface TenantsRouterOptions {
-  /** Interim admin token; defaults to PLATFORM_ADMIN_TOKEN. */
-  adminToken?: string;
-}
+/** Platform errors as Fineract errors; anything else goes to the shared handler unchanged. */
+const handle =
+  (fn: (req: Request, res: Response) => Promise<void>) =>
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      await fn(req, res);
+    } catch (err) {
+      throw toApiError(err);
+    }
+  };
 
-export function createTenantsRouter(options: TenantsRouterOptions = {}): Router {
-  const router = express.Router();
-  router.use(platformAdminOnly('adminToken' in options ? options.adminToken : config.platformAdminToken));
-
-  const handle =
-    (fn: (req: Request, res: Response) => Promise<void>) =>
-    route(async (req, res) => {
-      try {
-        await fn(req, res);
-      } catch (err) {
-        throw toApiError(err);
-      }
-    });
-
-  router.post(
-    '/',
-    handle(async (req, res) => {
+export const TENANT_ROUTES: readonly RouteSpec[] = [
+  {
+    method: 'post',
+    path: '/',
+    access: 'platformAdmin',
+    handler: handle(async (req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const problems = tenantInputProblems(body);
       if (problems.length) throw new TenantInputError(problems);
@@ -180,27 +148,30 @@ export function createTenantsRouter(options: TenantsRouterOptions = {}): Router 
       });
       res.json(provisionResponse(result.tenant.key, result));
     })
-  );
-
-  router.get(
-    '/',
-    handle(async (_req, res) => {
+  },
+  {
+    method: 'get',
+    path: '/',
+    access: 'platformAdmin',
+    handler: handle(async (_req, res) => {
       res.json((await listTenants()).map(tenantData));
     })
-  );
-
-  router.get(
-    '/:key',
-    handle(async (req, res) => {
+  },
+  {
+    method: 'get',
+    path: '/:key',
+    access: 'platformAdmin',
+    handler: handle(async (req, res) => {
       const tenant = await findTenant(req.params.key);
       if (!tenant) throw new TenantStateError(req.params.key, undefined, 'ACTIVE');
       res.json(tenantData(tenant));
     })
-  );
-
-  router.post(
-    '/:key',
-    handle(async (req, res) => {
+  },
+  {
+    method: 'post',
+    path: '/:key',
+    access: 'platformAdmin',
+    handler: handle(async (req, res) => {
       const command = req.query.command;
       const to = typeof command === 'string' ? COMMANDS[command] : undefined;
       if (!to) {
@@ -225,7 +196,5 @@ export function createTenantsRouter(options: TenantsRouterOptions = {}): Router 
         })
       );
     })
-  );
-
-  return router;
-}
+  }
+];

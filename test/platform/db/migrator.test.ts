@@ -33,6 +33,15 @@ async function rejection(promise: Promise<unknown>): Promise<Error> {
 }
 
 /** A private copy of db/migrations that a test can add to or tamper with. */
+/** The repository's tenant migrations, in order. */
+function tenantMigrations(): string[] {
+  return fs
+    .readdirSync(path.join(repoMigrations, 'tenant'))
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .map((f) => f.replace(/\.sql$/, ''));
+}
+
 function scratchMigrations(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-migrations-'));
   fs.cpSync(repoMigrations, dir, { recursive: true });
@@ -146,19 +155,20 @@ describe('platform/db migrator', function () {
     await migratePlatform();
     const results = await Promise.all(Array.from({ length: 5 }, () => migrateTenant('delta')));
     const appliedCounts = results.map((r) => r.applied.length).sort();
-    expect(appliedCounts).to.deep.equal([0, 0, 0, 0, 1]);
+    expect(appliedCounts).to.deep.equal([0, 0, 0, 0, tenantMigrations().length]);
   });
 
   it('rolls back the last migration in development and reapplies it', async function () {
     await migrateAll({ tenants: ['alpha'] });
-    const reverted = await rollback('t_alpha', 'tenant');
-    expect(reverted).to.deep.equal(['0001_tenant_baseline']);
+    const all = tenantMigrations();
+    const reverted = await rollback('t_alpha', 'tenant', { step: all.length });
+    expect(reverted).to.deep.equal([...all].reverse());
     expect(await tableExists(pool(), 't_alpha.tenant_config')).to.equal(false);
     const { rowCount } = await pool().query("SELECT 1 FROM platform.schema_migration_status WHERE schema_name = 't_alpha'");
     expect(rowCount).to.equal(0);
 
     const again = await migrateTenant('alpha');
-    expect(again.applied).to.deep.equal(['0001_tenant_baseline']);
+    expect(again.applied).to.deep.equal(all);
   });
 
   it('reports nothing to roll back on a schema that was never migrated', async function () {

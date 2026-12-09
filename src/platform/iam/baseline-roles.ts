@@ -1,0 +1,59 @@
+/**
+ * Baseline roles seeded into every new tenant (FR-PLT-01 "default roles"; security-tenancy §2). Only the
+ * roles whose permissions exist so far; each module slice adds its roles (OPS_OFFICER, FINANCE, TELLER,
+ * ...) with its permissions. A tenant admin may change them afterwards: the seed never overwrites.
+ */
+
+import type { TxHandle } from '../tx/index.js';
+
+const crud = (...entities: string[]) => entities.flatMap((e) => ['CREATE', 'UPDATE', 'DELETE'].map((a) => `${a}_${e}`));
+
+export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; permissions: readonly string[] }> = [
+  {
+    name: 'TENANT_ADMIN',
+    description: 'Users, roles, products, charges and configuration; reads everything',
+    permissions: [
+      'ALL_FUNCTIONS_READ',
+      ...crud('USER', 'ROLE', 'LOANPRODUCT', 'CHARGE', 'OFFICE', 'STAFF', 'PAYMENTTYPE', 'WEBHOOK'),
+      'UPDATE_CONFIGURATION',
+      'UPDATE_MAKERCHECKER'
+    ]
+  },
+  { name: 'AUDITOR', description: 'Reads everything, including the audit log; changes nothing', permissions: ['ALL_FUNCTIONS_READ'] },
+  {
+    name: 'SERVICE_LENDING',
+    description: 'Lending service client (veend-tenant): clients and the loan lifecycle',
+    permissions: [
+      'ALL_FUNCTIONS_READ',
+      'CREATE_CLIENT',
+      'UPDATE_CLIENT',
+      'DELETE_CLIENT',
+      'CREATE_LOAN',
+      'APPROVE_LOAN',
+      'UNDOAPPROVAL_LOAN',
+      'REJECT_LOAN',
+      'DISBURSE_LOAN',
+      'REPAYMENT_LOAN',
+      'ADJUST_LOAN'
+    ]
+  }
+];
+
+/** Tenant seeder: create missing baseline roles with their permissions; existing roles are left alone. */
+export async function seedBaselineRoles(tx: TxHandle): Promise<void> {
+  for (const role of BASELINE_ROLES) {
+    const [created] = await tx.query<{ id: string }>(
+      'INSERT INTO role (name, description) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING RETURNING id',
+      [role.name, role.description]
+    );
+    if (!created) continue;
+    const granted = await tx.execute(
+      `INSERT INTO role_permission (role_id, permission_code)
+       SELECT $1, code FROM permission WHERE code = ANY($2::text[])`,
+      [created.id, role.permissions]
+    );
+    if (granted !== role.permissions.length) {
+      throw new Error(`Baseline role ${role.name} names permissions the catalogue does not have`);
+    }
+  }
+}

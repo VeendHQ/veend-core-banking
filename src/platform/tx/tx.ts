@@ -101,7 +101,7 @@ class Tx implements TxHandle {
     this.closed = true;
   }
 
-  private async raw(sql: string, bind: readonly BindValue[]): Promise<[unknown[], { rowCount?: number | null }]> {
+  private async raw(sql: string, bind: readonly BindValue[]): Promise<[unknown[], number | { rowCount?: number | null } | undefined]> {
     if (this.closed) throw new TxUsageError('This transaction has already finished; do not keep TxHandle references');
     if (changesRole(sql)) throw new TxUsageError('SQL inside a transaction must not change the role (ADR-003)');
     const result = await getSequelize().query(sql, {
@@ -110,7 +110,7 @@ class Tx implements TxHandle {
       type: QueryTypes.RAW,
       raw: true
     });
-    return result as unknown as [unknown[], { rowCount?: number | null }];
+    return result as unknown as [unknown[], number | { rowCount?: number | null } | undefined];
   }
 
   async query<R>(sql: string, bind: readonly BindValue[] = []): Promise<R[]> {
@@ -120,7 +120,8 @@ class Tx implements TxHandle {
 
   async execute(sql: string, bind: readonly BindValue[] = []): Promise<number> {
     const [, meta] = await this.raw(sql, bind);
-    return meta?.rowCount ?? 0;
+    // Sequelize reports INSERT as the affected-row count itself, other statements as the pg result.
+    return typeof meta === 'number' ? meta : (meta?.rowCount ?? 0);
   }
 
   async lockForUpdate<R>(

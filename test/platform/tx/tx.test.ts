@@ -255,6 +255,15 @@ describe('platform/tx withTenantTx', function () {
     });
   });
 
+  it('counts affected rows for INSERT, UPDATE and DELETE alike', async function () {
+    const counts = await withTenantTx('alpha', async (tx) => [
+      await tx.execute("INSERT INTO account (id, balance) SELECT g, '1' FROM generate_series(10, 12) g"),
+      await tx.execute("UPDATE account SET balance = '2' WHERE id >= 10"),
+      await tx.execute('DELETE FROM account WHERE id = 10')
+    ]);
+    expect(counts).to.deep.equal([3, 3, 1]);
+  });
+
   it('opens platform transactions on the platform schema', async function () {
     const path = await withPlatformTx(async (tx) => {
       const [row] = await tx.query<{ p: string }>("SELECT current_setting('search_path') AS p");

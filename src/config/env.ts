@@ -68,10 +68,13 @@ export const EnvSchema = z.object({
    */
   MCP_AUTH_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /**
-   * Bearer token for the platform-admin extension routes (`POST /tenants`). Interim until IAM (P0 S7)
-   * replaces it with a PLATFORM_ADMIN principal. Unset: those routes always answer 401.
+   * HMAC key that signs OAuth2 access tokens (HS256; BR-PLT-07). Required in production: the server
+   * refuses to start without it. Elsewhere an ephemeral key is generated at start-up, so tokens die with
+   * the process.
    */
-  PLATFORM_ADMIN_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
+  AUTH_TOKEN_SIGNING_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
+  /** The key before the last rotation: tokens it signed stay valid until they expire (10 minutes). */
+  AUTH_TOKEN_PREVIOUS_SIGNING_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** MCP server name (identifier in Cursor, /mcp/config, /mcp/info). */
   MCP_SERVER_NAME: z.string().default('express-api-framework-mcp'),
 

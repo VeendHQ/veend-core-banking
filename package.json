@@ -22,6 +22,7 @@
     "type-check:test": "npx tsc -p tsconfig.test.json --noEmit",
     "migrate": "npx tsx src/platform/db/cli.ts",
     "tenant": "npx tsx src/platform/tenancy/cli.ts",
+    "client": "npx tsx src/platform/iam/cli.ts",
     "lint:platform": "npx eslint 'src/platform/**/*.ts'",
     "clock": "node dist/services/queue/clock.js",
     "workers": "node dist/services/queue/workers.js",
@@ -124,6 +125,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.3",
     "aes-js": "^3.1.2",
+    "argon2": "^0.44.0",
     "axios": "^1.13.0",
     "body-parser": "^1.20.3",
     "bull": "^4.15.0",
@@ -141,6 +143,7 @@
     "helmet": "^8.0.0",
     "hpp": "^0.2.3",
     "ioredis": "^5.4.1",
+    "jose": "^6.3.1",
     "lodash": "^4.17.23",
     "mongoose": "^8.8.4",
     "mysql2": "^3.11.5",

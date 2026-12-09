@@ -12,6 +12,13 @@
 
 Token validation is a single Express middleware. It sets `req.principal = {tenantKey, actorType, actorId, permissions[]}`. This replaces the framework's unset `req.accountId/appId/developer` (G6).
 
+[V] S7 (2026-12-09) built the service-client rows:
+- **Code:** `src/api/fineract/authenticate.ts` and `src/platform/iam/*`.
+- **Token endpoint:** `POST /fineract-provider/oauth2/token`. The JWT is HS256, `typ at+jwt`, with `kid` and claims `client_id`, `tenant` and `scope` (platform clients only).
+- **Signing key:** `AUTH_TOKEN_SIGNING_KEY` is required in production; key rotation uses `AUTH_TOKEN_PREVIOUS_SIGNING_KEY`.
+- **Platform clients** (no tenant) hold scopes, such as PLATFORM_ADMIN for `/tenants`, and never tenant data.
+- **Human users** (OIDC, MFA, the BR-PLT-08 lockout) wait for the IdP choice (platform-core §14).
+
 ## 2. Authorization: RBAC with Fineract-style permission codes
 
 - **Permission code** = `ACTION_ENTITY`, matching Fineract (`CREATE_LOAN`, `APPROVE_LOAN`, `DISBURSE_LOAN`, `REPAYMENT_LOAN`, `ADJUST_LOAN` (reversal), `WRITEOFF_LOAN`, `CREATE_JOURNALENTRY`, …). This allows migrated `m_role` and `m_permission` data to map directly.

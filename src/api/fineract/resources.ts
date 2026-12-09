@@ -6,22 +6,32 @@
  */
 
 import type { Router } from 'express';
-import { createTenantsRouter } from './tenants.js';
+import type { RouteSpec } from './access.js';
+import { AUTHENTICATION_ROUTES, USERDETAILS_ROUTES } from './authentication.js';
+import { TENANT_ROUTES } from './tenants.js';
 
 export interface FineractResource {
   /** Path under /api/v1, starting with a slash, for example `/businessdate`. */
   path: string;
-  router: Router;
+  /**
+   * The resource's routes, each with its access rule (access.ts). Production resources must use this:
+   * the route-table test checks every one for 401 and 403.
+   */
+  routes?: readonly RouteSpec[];
+  /** A ready-made router, for test fixtures only. */
+  router?: Router;
   /** True for a Fineract-Mod extension (marked `x-fineract-mod-extension` in the OpenAPI document). */
   extension?: boolean;
   /**
-   * `tenant` (default): the caller's tenant is resolved and checked before the router runs
-   * (tenant-resolver.ts), and `req.tenant` is set. `platform`: platform-level resources that check their
-   * own credentials and never touch tenant data.
+   * `tenant` (default): the caller's tenant is resolved and checked before the routes run
+   * (tenant-resolver.ts), and `req.tenant` is set. `platform`: resources that do not belong to one
+   * tenant (sign-in, tenant administration); their access rules do all the checking.
    */
   scope?: 'tenant' | 'platform';
 }
 
 export const FINERACT_RESOURCES: readonly FineractResource[] = [
-  { path: '/tenants', router: createTenantsRouter(), extension: true, scope: 'platform' }
+  { path: '/authentication', routes: AUTHENTICATION_ROUTES, scope: 'platform' },
+  { path: '/userdetails', routes: USERDETAILS_ROUTES },
+  { path: '/tenants', routes: TENANT_ROUTES, extension: true, scope: 'platform' }
 ];

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.2.0-s6",
+    "version": "0.3.0-s7",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -127,7 +127,9 @@
         "x-fineract-mod-extension": true,
         "security": [
           {
-            "PlatformAdminToken": []
+            "oauth2": [
+              "PLATFORM_ADMIN"
+            ]
           }
         ],
         "summary": "Provision a tenant (idempotent)",
@@ -170,7 +172,9 @@
         "x-fineract-mod-extension": true,
         "security": [
           {
-            "PlatformAdminToken": []
+            "oauth2": [
+              "PLATFORM_ADMIN"
+            ]
           }
         ],
         "summary": "List tenants",
@@ -190,6 +194,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -207,7 +214,9 @@
         "x-fineract-mod-extension": true,
         "security": [
           {
-            "PlatformAdminToken": []
+            "oauth2": [
+              "PLATFORM_ADMIN"
+            ]
           }
         ],
         "summary": "One tenant",
@@ -227,6 +236,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -237,7 +249,9 @@
         "x-fineract-mod-extension": true,
         "security": [
           {
-            "PlatformAdminToken": []
+            "oauth2": [
+              "PLATFORM_ADMIN"
+            ]
           }
         ],
         "summary": "Lifecycle: suspend, activate or close",
@@ -278,6 +292,154 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/authentication": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Fineract Basic sign-in (allow-listed service clients)",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthenticationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/userdetails": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "The authenticated caller",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserData"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/oauth2/token": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "OAuth2 client-credentials token",
+        "x-fineract-mod-extension": true,
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "grant_type"
+                ],
+                "properties": {
+                  "grant_type": {
+                    "type": "string",
+                    "enum": [
+                      "client_credentials"
+                    ]
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Token (Cache-Control: no-store)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuth2Token"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request, unsupported_grant_type, invalid_scope or unauthorized_client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuth2Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "invalid_client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuth2Error"
+                }
+              }
+            }
           }
         }
       }
@@ -621,17 +783,149 @@
             9
           ]
         }
+      },
+      "AuthenticationRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        }
+      },
+      "UserData": {
+        "type": "object",
+        "required": [
+          "username",
+          "authenticated",
+          "roles",
+          "permissions",
+          "shouldRenewPassword",
+          "isTwoFactorAuthenticationRequired"
+        ],
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "authenticated": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Fineract permission codes (ACTION_ENTITY)"
+          },
+          "shouldRenewPassword": {
+            "type": "boolean"
+          },
+          "isTwoFactorAuthenticationRequired": {
+            "type": "boolean"
+          }
+        },
+        "description": "[A] Fineract also sends userId, officeId and officeName for human users; service clients have none."
+      },
+      "AuthenticationData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/UserData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "base64EncodedAuthenticationKey"
+            ],
+            "properties": {
+              "base64EncodedAuthenticationKey": {
+                "type": "string",
+                "description": "Send as `Authorization: Basic <key>`"
+              }
+            }
+          }
+        ]
+      },
+      "OAuth2Token": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "expires_in": {
+            "type": "integer",
+            "example": 600
+          },
+          "scope": {
+            "type": "string"
+          }
+        }
+      },
+      "OAuth2Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_request",
+              "invalid_client",
+              "unauthorized_client",
+              "unsupported_grant_type",
+              "invalid_scope"
+            ]
+          },
+          "error_description": {
+            "type": "string"
+          }
+        }
       }
     },
     "parameters": {
       "TenantId": {
         "name": "Fineract-Platform-TenantId",
         "in": "header",
-        "required": true,
+        "required": false,
         "schema": {
           "type": "string"
         },
-        "description": "Must match the caller's tenant (enforced from S6)."
+        "description": "Optional; when sent it must name the caller's tenant, otherwise 403 (FR-PLT-03)."
       },
       "IdempotencyKey": {
         "name": "Idempotency-Key",
@@ -867,11 +1161,31 @@
       }
     },
     "securitySchemes": {
-      "PlatformAdminToken": {
+      "oauth2": {
+        "type": "oauth2",
+        "description": "Service clients: OAuth2 client credentials, 10-minute JWT (BR-PLT-07).",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "/fineract-provider/oauth2/token",
+            "scopes": {
+              "PLATFORM_ADMIN": "Tenant administration (platform clients only)"
+            }
+          }
+        }
+      },
+      "basicAuth": {
         "type": "http",
-        "scheme": "bearer",
-        "description": "Interim platform-admin credential (PLATFORM_ADMIN_TOKEN) until IAM (S7) issues PLATFORM_ADMIN principals."
+        "scheme": "basic",
+        "description": "Fineract compat: allow-listed service clients from allow-listed IPs only."
       }
     }
-  }
+  },
+  "security": [
+    {
+      "oauth2": []
+    },
+    {
+      "basicAuth": []
+    }
+  ]
 }

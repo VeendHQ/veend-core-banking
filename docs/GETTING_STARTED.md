@@ -32,7 +32,17 @@ npm run migrate                                           # platform schema
 npm run tenant -- provision --key demo --name "Demo"      # a tenant: schema t_demo, role fm_t_demo, ACTIVE
 ```
 
-The HTTP equivalent is `POST /fineract-provider/api/v1/tenants` [Extension]. It needs `Authorization: Bearer $PLATFORM_ADMIN_TOKEN` (at least 32 characters) until IAM replaces that token.
+API callers are service clients. Create them with `npm run client`, which prints the secret once:
+
+```bash
+npm run client -- create --id ops-admin --name "Platform operations" --scopes PLATFORM_ADMIN
+npm run client -- create --id demo-lending --name "Lending service" --tenant demo --roles SERVICE_LENDING
+# Fineract-style Basic auth as well (needs an IP allow-list):
+npm run client -- create --id demo-basic --name "Legacy caller" --tenant demo --roles SERVICE_LENDING \
+  --basic-username demolender --ip 127.0.0.1/32,::1/128
+```
+
+To get a 10-minute token, run `curl -u <client_id>:<secret> -d grant_type=client_credentials http://localhost:8080/fineract-provider/oauth2/token`. Then send `Authorization: Bearer <access_token>`. Platform clients can use `/tenants`; tenant clients can use the Fineract resources their roles allow. In production the server refuses to start without `AUTH_TOKEN_SIGNING_KEY` (at least 32 characters). Elsewhere it makes a throwaway key at start-up, so tokens stop working when it restarts.
 
 ```bash
 # Start development server with hot reload

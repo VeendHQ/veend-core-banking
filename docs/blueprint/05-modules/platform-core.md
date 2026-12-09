@@ -70,6 +70,8 @@ CREATE TABLE platform.tenant (key TEXT PRIMARY KEY, schema TEXT UNIQUE NOT NULL,
   timezone TEXT NOT NULL DEFAULT 'Africa/Lagos', base_currency CHAR(3) NOT NULL DEFAULT 'NGN',
   sandbox_of TEXT REFERENCES platform.tenant(key), config JSONB NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+-- [V] db/migrations/platform/0003_oauth_client.sql (S7): plus name, timestamps, 1–2 secret hashes, and checks that
+-- Basic usernames belong to tenant clients with a non-empty ip_allowlist and platform clients hold scopes
 CREATE TABLE platform.oauth_client (client_id TEXT PRIMARY KEY, tenant_key TEXT REFERENCES platform.tenant(key),
   secret_hashes TEXT[] NOT NULL, scopes TEXT[] NOT NULL, legacy_basic_username TEXT UNIQUE, ip_allowlist CIDR[], active BOOLEAN DEFAULT true);
 -- keyed by schema name ('platform' or 't_<key>'), so the platform schema's own history fits; mirrors each <schema>.schema_migrations [V] db/migrations
@@ -79,6 +81,8 @@ CREATE TABLE platform.schema_migration_status (schema_name TEXT, version TEXT, c
 CREATE TABLE app_user (id BIGSERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, email TEXT, office_id BIGINT,
   idp_subject TEXT UNIQUE, password_hash TEXT, mfa_secret_enc BYTEA, status TEXT NOT NULL, failed_logins INT DEFAULT 0);
 CREATE TABLE role (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE NOT NULL, description TEXT, disabled BOOLEAN DEFAULT false);
+-- [V] db/migrations/tenant/0002_iam.sql (S7): permission, role, role_permission, principal_role (principal_type USER | SERVICE),
+-- with the permission catalogue for the §10 entities; the tenant role may read the catalogue but not change it
 CREATE TABLE permission (code TEXT PRIMARY KEY, grouping TEXT, entity TEXT, action TEXT, can_maker_checker BOOLEAN NOT NULL);
 CREATE TABLE role_permission (role_id BIGINT REFERENCES role(id), permission_code TEXT REFERENCES permission(code), PRIMARY KEY (role_id, permission_code));
 CREATE TABLE principal_role (principal_type TEXT, principal_id TEXT, role_id BIGINT REFERENCES role(id), PRIMARY KEY (principal_type, principal_id, role_id));
@@ -104,9 +108,9 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 
 | Endpoint | Source | Notes |
 |---|---|---|
-| `POST /authentication` (Basic → `base64EncodedAuthenticationKey`, `permissions[]`) | Fineract [V] | Allow-listed service clients only; argon2 hashes; rate-limited |
-| OAuth2 bearer tokens (client credentials / OIDC via the IdP); `GET /tenants/{tenantId}/oidc-config` | Fineract [V] resource; IdP is ours | Recommended for new clients |
-| `GET /userdetails` | Fineract [V] | Principal, tenant, permissions |
+| `POST /authentication` (Basic → `base64EncodedAuthenticationKey`, `permissions[]`) | Fineract [V] | Allow-listed service clients only; argon2 hashes; rate-limited. [V] S7 `src/api/fineract/authentication.ts` (JSON body only) |
+| OAuth2 bearer tokens (client credentials / OIDC via the IdP); `GET /tenants/{tenantId}/oidc-config` | Fineract [V] resource; IdP is ours | Recommended for new clients. [V] S7: client credentials at `POST /fineract-provider/oauth2/token` [Extension]; OIDC and `oidc-config` wait for the IdP choice |
+| `GET /userdetails` | Fineract [V] | Principal, tenant, permissions. [V] S7 |
 | `GET/POST/PUT/DELETE /users`, `/users/{id}`, `/users/template`, `POST /users/{id}?command=...` [A version] | Fineract [V] | Password changes go to the IdP where OIDC is used |
 | `GET/POST/PUT /roles`, `/roles/{id}/permissions`, `POST /roles/{id}?command=enable|disable` | Fineract [V] |  |
 | `GET /permissions?makerCheckerable=true`, `PUT /permissions` (maker-checker config) | Fineract [V] | Replaces a bespoke `/maker-checker/config` |
@@ -116,7 +120,7 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 | `GET/PUT /configurations`, `/configurations/{id}`, `/configurations/name/{name}` | Fineract [V] |  |
 | `GET /jobs`, `GET /jobs/{jobId}`, `POST /jobs/{jobId}?command=executeJob`, `GET /jobs/{jobId}/runhistory`, `PUT /jobs/{jobId}` | Fineract [V] | COB and periodic jobs appear here |
 | `POST /caches` | Fineract [V] | No-op acknowledgement |
-| `POST /tenants` (`{key, name, type, timezone, baseCurrency, coaTemplate, sandbox}`), `GET /tenants`, `GET /tenants/{key}`, `POST /tenants/{key}?command=suspend\|activate\|close` | [Extension] | Platform admin only; Fineract provisions tenants at DB level. [V] S6 `src/api/fineract/tenants.ts`; interim credential `PLATFORM_ADMIN_TOKEN` until S7 |
+| `POST /tenants` (`{key, name, type, timezone, baseCurrency, coaTemplate, sandbox}`), `GET /tenants`, `GET /tenants/{key}`, `POST /tenants/{key}?command=suspend\|activate\|close` | [Extension] | Platform admin only; Fineract provisions tenants at DB level. [V] S6 `src/api/fineract/tenants.ts`; since S7 a platform client holding the `PLATFORM_ADMIN` scope |
 | `GET /actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | Fineract (Spring actuator) [V] | Same path so existing probes work |
 
 ## 7. Service-layer responsibilities
@@ -169,5 +173,13 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
 - Status: **partially implemented** (P0).
   - S1–S3: migrations, `Money`, transactions.
   - S6 (2026-12-09): tenancy, covering registry, provisioner, tenant roles, resolution and `/tenants`.
-  - Still to come: IAM (S7), command bus (S8), outbox (S9), business date (S10) and the provisioning seeds (CoA template, default roles, admin user), each with its slice.
+  - S7 (2026-12-09): IAM for service clients.
+    - Clients, argon2id secrets with two-secret rotation, 10-minute OAuth2 tokens and compat Basic with IP allow-lists.
+    - The permission catalogue and baseline roles (TENANT_ADMIN, AUDITOR, SERVICE_LENDING).
+    - `/authentication`, `/userdetails`, and per-route access rules checked by the route-table test.
+  - Still to come:
+    - command bus (S8), outbox (S9), business date (S10);
+    - human users (`app_user`, OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
+    - `/users`, `/roles`, `/permissions` (P1);
+    - the CoA template and tenant admin user seeds.
 - Open: [A] the IdP choice, the tenant count, and whether any lender requires a dedicated DB (handled by ADR-003's escape hatch).

@@ -12,6 +12,7 @@ import { createFineractRouter, FINERACT_MAX_BODY_BYTES } from '../../../src/api/
 import { COMMAND_RESULT_FIELDS, enumOption } from '../../../src/api/fineract/serializers.js';
 import { FINERACT_RESOURCES } from '../../../src/api/fineract/resources.js';
 import { tenantData } from '../../../src/api/fineract/tenants.js';
+import { userData } from '../../../src/api/fineract/authentication.js';
 import {
   conflict,
   domainRuleViolation,
@@ -65,6 +66,11 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     expect(doc.components.schemas.ApiParameterError.required!.slice().sort()).to.deep.equal(keys(body.errors![0]));
     expect(props('ApiErrorMessageArg')).to.deep.equal(['value']);
     expect(props('EnumOption')).to.deep.equal(keys(enumOption(1, 'c', 'v')));
+  });
+
+  it('UserData lists exactly the fields /userdetails returns', () => {
+    const data = userData({ tenantKey: 'alpha', actorType: 'SERVICE', actorId: 'c', permissions: [], roles: [] });
+    expect(props('UserData')).to.deep.equal(keys(data));
   });
 
   it('TenantData lists exactly the fields GET /tenants/{key} returns', () => {

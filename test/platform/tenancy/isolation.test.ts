@@ -155,7 +155,7 @@ DO $$ BEGIN EXECUTE format('REVOKE UPDATE, DELETE ON ledger_line FROM %I', curre
 
 // ---------------------------------------------------------------------------------------------
 
-/** Test-only stand-in for IAM (S7): the principal comes from a test header. */
+/** Test-only authenticator: the principal comes from a test header (the real one is covered in test/platform/iam). */
 function fakeAuth(req: Request, _res: Response, next: NextFunction): void {
   const tenant = req.get('x-test-principal-tenant');
   if (tenant !== undefined) {
@@ -205,8 +205,7 @@ describe('platform/tenancy cross-tenant isolation (HTTP)', function () {
 
     app = express();
     app.use(express.json());
-    app.use(fakeAuth);
-    app.use('/fineract-provider', createFineractRouter({ resources: [{ path: '/accounts', router: accountsResource() }] }));
+    app.use('/fineract-provider', createFineractRouter({ resources: [{ path: '/accounts', router: accountsResource() }], authenticator: fakeAuth }));
   });
 
   afterEach(function () {

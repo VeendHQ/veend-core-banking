@@ -71,6 +71,7 @@ Extensions are resources Fineract does not have. They are the only place where w
 | Error message text | Fineract's | May differ; codes and structure identical | veend-tenant only logs them [V] |
 | Additional response fields | — | Optional extras (for example `commandLogId`, `requestId`) | Never removed or renamed |
 | Health | `/actuator/health` | Same, plus liveness/readiness | — |
+| OAuth2 token endpoint | External authorization server | `POST /fineract-provider/oauth2/token` (client credentials, 10-minute JWT); errors in OAuth2's shape | BR-PLT-07 |
 | Rate limiting, request ids | — | Added: 429 `error.msg.rate.limit.exceeded` and 413 `error.msg.request.body.too.large` (10 MiB) in Fineract's error shape; `X-Request-Id` echoed | Operations |
 | Statement timeout | Depends on the database and driver [A] | 503 `error.msg.platform.service.unavailable` (retryable), like Fineract's `serviceUnavailable` | processing §1 R5 |
 

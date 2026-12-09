@@ -4,6 +4,7 @@
  */
 
 import { config as dotenvConfig } from 'dotenv';
+import http from 'node:http';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
 
@@ -24,6 +25,11 @@ dotenvConfig({ path: resolve(rootDir, '.env.test') });
 process.env.NODE_ENV = 'test';
 process.env.SECURE_MODE = 'true';
 process.env.NO_CACHE = 'no';
+
+// Node 22's default agent keeps connections alive. supertest starts a short-lived server per request on
+// a random port; a pooled socket to an earlier server on a recycled port number could then answer for
+// another app (seen as a stray 404). Fresh connections per request keep tests independent.
+http.globalAgent = new http.Agent({ keepAlive: false });
 
 // Global test timeout
 process.env.MOCHA_TIMEOUT = '20000';

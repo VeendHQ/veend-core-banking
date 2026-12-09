@@ -12,11 +12,13 @@
  * Provisioning a key that exists with the same attributes returns it unchanged (`created: false`);
  * with different attributes it is refused (TenantConflictError).
  *
- * Seeds owned by later slices (chart-of-accounts template, default roles, the tenant admin user)
- * register themselves with `registerTenantSeeder`; every seeder must be idempotent.
+ * Built in: the baseline roles (S7, ../iam/baseline-roles.ts). Seeds owned by later slices
+ * (chart-of-accounts template, the tenant admin user) register with `registerTenantSeeder`; every seeder
+ * must be idempotent.
  */
 
 import { migrateTenant, type MigrateOptions } from '../db/migrator.js';
+import { seedBaselineRoles } from '../iam/baseline-roles.js';
 import { knownCurrencyCodes } from '../money/index.js';
 import { withTenantTx, type TxHandle } from '../tx/index.js';
 import {
@@ -85,7 +87,8 @@ export class TenantConflictError extends Error {
 
 export type TenantSeeder = (tx: TxHandle, tenant: TenantRecord) => Promise<void>;
 
-const seeders: Array<{ name: string; seed: TenantSeeder }> = [];
+/** Seeds every tenant gets, in order. Others register with registerTenantSeeder. */
+const seeders: Array<{ name: string; seed: TenantSeeder }> = [{ name: 'iam-baseline-roles', seed: (tx) => seedBaselineRoles(tx) }];
 
 /**
  * Add an idempotent seed step, run in a tenant transaction for every tenant provisioned (or resumed) from

@@ -2,18 +2,22 @@
  * The Fineract API (ADR-012): everything under /fineract-provider.
  *
  *   /fineract-provider/actuator/health[/liveness|/readiness]   Spring actuator probes
+ *   /fineract-provider/oauth2/token                            OAuth2 client credentials [Extension]
  *   /fineract-provider/api/v1/<resource>                       Fineract resources, added slice by slice
  *   anything else under /fineract-provider                     404 in Fineract's error shape
  *
- * Every error leaves as `ApiGlobalErrorResponse` with Fineract's status codes (errors.ts). Tenant-scoped
- * resources run behind the tenant resolver (S6, tenant-resolver.ts); authentication (S7) and the command
- * bus (S8) plug in here as those slices land.
+ * Every /api/v1 request goes: authenticate (S7) → tenant resolver (S6, tenant-scoped resources) → the
+ * route's access rule (access.ts) → handler. Every error leaves as `ApiGlobalErrorResponse` with
+ * Fineract's status codes (errors.ts). The command bus (S8) plugs in behind the handlers.
  */
 
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
+import { routerFor } from './access.js';
 import { createActuatorRouter, type ActuatorOptions } from './actuator.js';
+import { authenticate } from './authenticate.js';
 import { fineractErrorHandler, fineractNotFound } from './error-handler.js';
 import { payloadTooLarge } from './errors.js';
+import { createOAuth2Router } from './oauth2.js';
 import { FINERACT_RESOURCES, type FineractResource } from './resources.js';
 import { resolveTenant } from './tenant-resolver.js';
 
@@ -26,6 +30,8 @@ export interface FineractRouterOptions {
   actuator?: ActuatorOptions;
   /** Runs before every tenant-scoped resource (default: resolveTenant()). */
   tenantResolver?: RequestHandler;
+  /** Sets req.principal for /api/v1 (default: authenticate()); tests substitute a fake. */
+  authenticator?: RequestHandler;
 }
 
 export { route } from './route.js';
@@ -40,12 +46,16 @@ export function createFineractRouter(options: FineractRouterOptions = {}): Route
   const base = express.Router();
   base.use(limitBodySize);
   base.use('/actuator', createActuatorRouter(options.actuator));
+  base.use('/oauth2', createOAuth2Router());
 
   const api = express.Router();
+  api.use(options.authenticator ?? authenticate());
   const tenantResolver = options.tenantResolver ?? resolveTenant();
   for (const resource of options.resources ?? FINERACT_RESOURCES) {
-    if ((resource.scope ?? 'tenant') === 'tenant') api.use(resource.path, tenantResolver, resource.router);
-    else api.use(resource.path, resource.router);
+    const router = resource.routes ? routerFor(resource.routes) : resource.router;
+    if (!router) throw new Error(`Fineract resource ${resource.path} has neither routes nor a router`);
+    if ((resource.scope ?? 'tenant') === 'tenant') api.use(resource.path, tenantResolver, router);
+    else api.use(resource.path, router);
   }
   base.use('/api/v1', api);
 

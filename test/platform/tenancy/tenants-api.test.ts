@@ -1,27 +1,25 @@
 /**
- * S6: `/tenants` [Extension] over HTTP: platform-admin only, idempotent provisioning, Fineract-shaped
- * results and errors, lifecycle commands.
+ * S6: `/tenants` [Extension] over HTTP: platform-admin only (a platform client's token since S7),
+ * idempotent provisioning, Fineract-shaped results and errors, lifecycle commands.
  */
 
 import { expect } from 'chai';
 import express from 'express';
 import request from 'supertest';
 import { createFineractRouter } from '../../../src/api/fineract/router.js';
-import { createTenantsRouter } from '../../../src/api/fineract/tenants.js';
+import { createClient, invalidateClientCaches } from '../../../src/platform/iam/clients.js';
+import { issueAccessToken } from '../../../src/platform/iam/tokens.js';
 import { closePools, getPool } from '../../../src/platform/db/pg.js';
 import { migratePlatform } from '../../../src/platform/db/migrator.js';
 import { closeSequelize } from '../../../src/platform/db/sequelize.js';
 import { dropAppSchemas, ensureTestDatabase, schemaExists } from '../helpers/db.js';
 
-const TOKEN = 'test-platform-admin-token-0123456789abcdef';
+let TOKEN = '';
 
-function app(adminToken: string | undefined = TOKEN) {
+function app() {
   const a = express();
   a.use(express.json());
-  a.use(
-    '/fineract-provider',
-    createFineractRouter({ resources: [{ path: '/tenants', router: createTenantsRouter({ adminToken }), extension: true, scope: 'platform' }] })
-  );
+  a.use('/fineract-provider', createFineractRouter());
   return a;
 }
 
@@ -35,6 +33,9 @@ describe('api/fineract /tenants [Extension]', function () {
     await ensureTestDatabase();
     await dropAppSchemas(getPool());
     await migratePlatform();
+    invalidateClientCaches();
+    await createClient({ clientId: 'ops-admin', name: 'Operations', scopes: ['PLATFORM_ADMIN'] });
+    TOKEN = (await issueAccessToken({ clientId: 'ops-admin', tenantKey: null, scopes: ['PLATFORM_ADMIN'] })).token;
   });
 
   after(async function () {
@@ -54,9 +55,10 @@ describe('api/fineract /tenants [Extension]', function () {
       expect(await schemaExists(getPool(), 't_omega')).to.equal(false);
     });
 
-    it('is closed when no admin token is configured', async function () {
-      const res = await request(app(undefined)).get('/fineract-provider/api/v1/tenants').set('Authorization', 'Bearer ');
-      expect(res.status).to.equal(401);
+    it('answers 403 to a platform client without the PLATFORM_ADMIN scope in its token', async function () {
+      const narrow = (await issueAccessToken({ clientId: 'ops-admin', tenantKey: null, scopes: [] })).token;
+      const res = await request(api).get('/fineract-provider/api/v1/tenants').set('Authorization', `Bearer ${narrow}`);
+      expect(res.status).to.equal(403);
     });
   });
 

@@ -14,6 +14,7 @@ import { MCPServerConfig } from './types/mcp.js';
 import { initializeDatabases } from './services/database/init.js';
 import { setupShutdownHandlers } from './services/shutdown.js';
 import { Server } from 'http';
+import { assertTokenKeysConfigured } from './platform/iam/tokens.js';
 
 let app: Express;
 let server: Server | null = null;
@@ -23,6 +24,7 @@ let server: Server | null = null;
  */
 async function startServer(): Promise<void> {
   try {
+    assertTokenKeysConfigured();
     // Initialize database connections before starting server
     log.info('Initializing database connections...');
     await initializeDatabases();

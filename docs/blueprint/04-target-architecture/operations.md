@@ -61,7 +61,7 @@ flowchart TB
 
 | Concern | Decision |
 |---|---|
-| Images | One image (the framework's multi-stage `node:24-alpine`), with the process type selected by command (`api`/`worker`/`clock`, plus `channel-api`/`report-worker` in the `bank` deployment profile, ADR-011). This replaces the separate clock and worker Dockerfiles |
+| Images | One image (the framework's multi-stage `node:24-alpine`), with the process type selected by command (`api`/`worker`/`clock`, plus `channel-api`/`report-worker` in the `bank` deployment profile, ADR-011). This replaces the separate clock and worker Dockerfiles. [V] S12: `Dockerfile` (non-root, `PROCESS_TYPE` and `DEPLOYMENT_PROFILE`, per-process health check `dist/healthcheck.js`); `docker-compose.yml` runs it on PostgreSQL 16 with a `migrate` job first. The framework's `clock/Dockerfile` and `workers/Dockerfile` are kept as boilerplate but no longer used |
 | Environments | `dev` → `staging` (per-tenant sandboxes, anonymised data) → `prod`. Plus an ephemeral PR environment for contract tests |
 | Config | 12-factor env plus a secret manager. Boot validation with zod (fail fast) |
 | DB migrations | Run as a pre-deploy job: platform first, then all tenant schemas (parallel, bounded). The deploy is blocked if any tenant fails. Migrations must be backward compatible with the previous app version (expand → migrate → contract) |

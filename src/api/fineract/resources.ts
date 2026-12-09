@@ -6,6 +6,8 @@
  */
 
 import type { Router } from 'express';
+import type { Capability } from '../../platform/tenancy/capabilities.js';
+import type { DeploymentProfile } from '../../config/profiles.js';
 import type { RouteSpec } from './access.js';
 import { AUTHENTICATION_ROUTES, USERDETAILS_ROUTES } from './authentication.js';
 import { TENANT_ROUTES } from './tenants.js';
@@ -29,6 +31,12 @@ export interface FineractResource {
    * tenant (sign-in, tenant administration); their access rules do all the checking.
    */
   scope?: 'tenant' | 'platform';
+  /**
+   * The capability that owns the resource (ADR-011), e.g. `lending` for `/loans`. Mounted only when the
+   * deployment profile enables it (S12, src/config/profiles.ts); a disabled capability's paths get 404,
+   * as resources Fineract-Mod does not serve. Platform resources leave it out and are always mounted.
+   */
+  capability?: Capability;
 }
 
 export const FINERACT_RESOURCES: readonly FineractResource[] = [
@@ -37,3 +45,8 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/businessdate', routes: BUSINESS_DATE_ROUTES },
   { path: '/tenants', routes: TENANT_ROUTES, extension: true, scope: 'platform' }
 ];
+
+/** The resources a profile serves: platform resources, plus those of the capabilities it enables. */
+export function resourcesFor(profile: DeploymentProfile, resources: readonly FineractResource[] = FINERACT_RESOURCES): FineractResource[] {
+  return resources.filter((r) => r.capability === undefined || profile.capabilities.includes(r.capability));
+}

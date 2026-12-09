@@ -50,6 +50,16 @@ Each tenant has a business date (`GET /fineract-provider/api/v1/businessdate`). 
 
 Each tenant also has one schema and DB role per capability (`t_<key>__lending`, `t_<key>__kernel`, ...), created by `npm run migrate`. A command declared with `capability: 'lending'` runs its handler under the lending role, so it can only use lending and kernel tables. Code under `src/capabilities/` and `src/kernel/` imports other capabilities and kernel areas only through their `contract.ts`; `npm run lint` enforces it (db/migrations/README.md, ADR-011).
 
+A deployment runs one profile, set with `DEPLOYMENT_PROFILE`: `lender` (the default), `treasury` or `bank`. The profile decides which capabilities' API resources are served and which processes may start (`src/config/profiles.ts`). Every process starts through `node dist/main.js <process>`: `api`, `worker`, `clock`, and, under `bank` only, `channel-api` (port `CHANNEL_API_PORT`, 8081) and `report-worker` (reads `DATABASE_REPLICA_URL`). Logs are one JSON object per line on stdout (`LOG_FORMAT=json`, the default outside development and test), with secrets and personal data redacted.
+
+To run the whole stack in Docker on PostgreSQL 16 and Redis:
+
+```bash
+export AUTH_TOKEN_SIGNING_KEY=$(openssl rand -hex 32)
+docker compose up --build                                  # lender: migrate, then api, worker, clock
+DEPLOYMENT_PROFILE=bank docker compose --profile bank up   # adds channel-api and report-worker
+```
+
 ```bash
 # Start development server with hot reload
 npm run dev

@@ -358,10 +358,11 @@ describe('platform/capabilities boundaries (S11)', function () {
       const again = await migrateTenant('alpha', { migrationsDir: dir });
       for (const r of again.capabilities ?? []) expect(r.applied, r.schema).to.deep.equal([]);
       const { rows } = await pool().query(
-        "SELECT schema_name, version FROM platform.schema_migration_status WHERE schema_name LIKE 't\\_alpha\\_\\_%' ORDER BY 1"
+        "SELECT schema_name, version FROM platform.schema_migration_status WHERE schema_name LIKE 't\\_alpha\\_\\_%' ORDER BY 1, 2"
       );
       expect(rows).to.deep.equal([
         { schema_name: 't_alpha__kernel', version: '0001_journal' },
+        { schema_name: 't_alpha__kernel', version: '0001_pending_credit' },
         { schema_name: 't_alpha__lending', version: '0001_product' }
       ]);
 

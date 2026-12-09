@@ -74,6 +74,19 @@ export default [
     }
   },
   {
+    // The framework's own folders (boilerplate that predates Fineract-Mod) type loosely. Those style rules
+    // are warnings there so CI can gate on errors; the banking, money and boundary rules stay errors.
+    // New Fineract-Mod code (platform, kernel, capabilities, api, jobs, config) gets no such allowance.
+    files: ['src/services/**/*.ts', 'src/mcp/**/*.ts', 'src/controllers/**/*.ts', 'src/models/**/*.ts', 'src/routes/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'warn',
+      '@typescript-eslint/no-this-alias': 'warn',
+      '@typescript-eslint/no-unsafe-function-type': 'warn',
+      '@typescript-eslint/ban-ts-comment': 'warn',
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }]
+    }
+  },
+  {
     files: ['test/**/*.ts'],
     languageOptions: {
       parser: tsParser,
@@ -94,5 +107,10 @@ export default [
       '@typescript-eslint/no-unused-expressions': 'off',
       '@typescript-eslint/ban-ts-comment': ['error', { 'ts-nocheck': 'allow-with-description' }]
     }
+  },
+  {
+    // test/globals.d.ts pulls in the chai augmentation the only way a global .d.ts can.
+    files: ['test/**/*.d.ts'],
+    rules: { '@typescript-eslint/triple-slash-reference': 'off' }
   }
 ];

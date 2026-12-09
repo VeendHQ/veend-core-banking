@@ -199,6 +199,10 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
     - One schema `t_<key>__<capability>` and one role per capability for each tenant, kernel included, created by the migrator, with optional `db/migrations/capability/<id>/` streams.
     - Command handlers run under their capability's role (`defineCommand({ capability })`, `withCapability`), so reading another capability's table fails with "permission denied".
     - The `boundaries/*` lint rules allow imports across kernel areas and capabilities only through `contract.ts`, and only downwards between layers.
+  - S12 (2026-12-09): profiles, observability and CI.
+    - `DEPLOYMENT_PROFILE` (`lender`, `treasury`, `bank`) selects the capabilities whose Fineract resources are mounted and the process types that may start (`src/config/profiles.ts`, `src/main.ts`).
+    - `channel-api` and `report-worker` skeletons for the bank profile; the kernel's `pending_credit` table.
+    - JSON log lines with process and profile; the log-capture test; GitHub Actions CI; one Docker image; compose on PostgreSQL 16.
   - Still to come:
     - human users (`app_user`, OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
     - `/users`, `/roles`, `/permissions` (P1);

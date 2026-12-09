@@ -70,7 +70,10 @@ const config: Config = {
     rolePrefix: env.DB_ROLE_PREFIX,
     migrationsDir: env.MIGRATIONS_DIR
   },
-  mongoEnabled: env.MONGO_ENABLED
+  mongoEnabled: env.MONGO_ENABLED,
+  profile: env.DEPLOYMENT_PROFILE,
+  channelApiPort: env.CHANNEL_API_PORT,
+  log: { format: env.LOG_FORMAT ?? (['development', 'test'].includes(env.NODE_ENV) ? 'pretty' : 'json'), level: env.LOG_LEVEL }
 };
 
 export default config;

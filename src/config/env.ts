@@ -108,6 +108,20 @@ export const EnvSchema = z.object({
   DB_ROLE_PREFIX: z.string().regex(/^[a-z][a-z0-9_]{0,15}$/).default('fm_'),
   /** Directory holding db/migrations/{platform,tenant}. Defaults to <repo>/db/migrations. */
   MIGRATIONS_DIR: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+  /**
+   * Deployment profile (ADR-011, S12; src/config/profiles.ts): which capabilities this deployment serves
+   * and which process types it may run. `lender` (Veend lending tenants), `treasury` (Giro), `bank` (MFB).
+   */
+  DEPLOYMENT_PROFILE: z.enum(['lender', 'treasury', 'bank']).default('lender'),
+  /** Port of the channel-api process (bank profile only). */
+  CHANNEL_API_PORT: z.coerce.number().int().positive().default(8081),
+  /**
+   * Log output: `json` (one JSON object per line on stdout, for log shippers) or `pretty` (readable, local
+   * development). Defaults to json everywhere except development and test.
+   */
+  LOG_FORMAT: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['json', 'pretty']).optional()),
+  /** Log level (error, warn, info, debug). */
+  LOG_LEVEL: z.enum(['error', 'warn', 'info', 'http', 'verbose', 'debug', 'silly']).default('info'),
   /** Mongo is optional for Fineract-Mod (G13). Only the legacy framework features (Trash, request logs, clock rows) use it. */
   MONGO_ENABLED: z
     .string()

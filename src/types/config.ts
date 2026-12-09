@@ -54,6 +54,12 @@ export interface Config {
   database: DatabaseConfig;
   /** Mongo is optional (G13); legacy framework features only. */
   mongoEnabled: boolean;
+  /** Deployment profile name (S12, src/config/profiles.ts). */
+  profile: 'lender' | 'treasury' | 'bank';
+  /** Port of the channel-api process (bank profile). */
+  channelApiPort: number;
+  /** Log output format and level (S12). */
+  log: { format: 'json' | 'pretty'; level: string };
 }
 
 export interface DatabaseConfig {

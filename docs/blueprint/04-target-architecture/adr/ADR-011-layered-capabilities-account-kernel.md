@@ -52,3 +52,17 @@ After ADR-010 the blueprint has 29 module specs added in three waves. The review
   - `boundaries/downward-only`: platform ← kernel ← capabilities ← api, adapters, jobs.
   - Another capability's `contract.ts` may be imported (for event and query types), as the roadmap row and the hand-off's N8 say. Integration should still be event-first (decision 1 above).
 - **Not covered.** The role switch catches mistakes, not hostile SQL (the same limit as ADR-003's tenant role). Read-only routes switch with `withCapability` themselves; P1 adds a query helper when the first capability query lands.
+
+## Implementation notes (S12, 2026-12-09): deployment profiles (decision 6)
+
+| Profile | Capabilities | Processes |
+|---|---|---|
+| `lender` (default) | kernel, lending, risk, insight | api, worker, clock |
+| `treasury` | kernel, deposits, insight | api, worker, clock |
+| `bank` | all eight | api, worker, clock, channel-api, report-worker |
+
+- `DEPLOYMENT_PROFILE` picks the profile (`src/config/profiles.ts`). [A] The capability sets follow ADR-010's money-movement boundary: no `payments` for lender and treasury (channels move the money), and `cash` and `finops` (teller, posting desk) are bank-only.
+- A Fineract resource declares its `capability`; the router mounts it only when the profile enables it, so a disabled capability's paths answer 404 like any resource Fineract-Mod does not serve. Platform resources are always mounted.
+- `node dist/main.js <process>` (or `PROCESS_TYPE`) is the image's one entry point. A process type the profile does not run exits with status 1 before it connects to anything.
+- Profiles change what is served, not the database: every tenant has every capability schema and role (S11).
+- `channel-api` and `report-worker` are skeletons. channel-api serves health on its own port and needs only PostgreSQL; P6-C mounts the rails under `/internal/<rail>` and writes the kernel's `pending_credit` queue (`db/migrations/capability/kernel/0001_pending_credit.sql`). report-worker binds to `DATABASE_REPLICA_URL` (required in production) with read-only sessions; reports arrive in P5 and P7-G.

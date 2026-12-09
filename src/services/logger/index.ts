@@ -22,45 +22,59 @@ export const redactFormat = winston.format((info) => {
   return info;
 });
 
+/**
+ * Fields stamped on every entry: which process type and deployment profile wrote it (S12). src/main.ts
+ * sets the process type before the process's own modules load.
+ */
+const logContext: { process?: string; profile?: string } = { profile: config.profile };
+
+export function setLogContext(fields: { process?: string; profile?: string }): void {
+  Object.assign(logContext, fields);
+}
+
+const contextFormat = winston.format((info) => {
+  for (const [key, value] of Object.entries(logContext)) {
+    if (value !== undefined && (info as Record<string, unknown>)[key] === undefined) (info as Record<string, unknown>)[key] = value;
+  }
+  return info;
+});
+
+/**
+ * S12 (operations.md "Logs"): one JSON object per line on stdout, which the platform's log shipper
+ * collects; `pretty` for local development. Redaction runs before any format or transport.
+ * Containers keep no log files: the framework's file transports are gone.
+ */
+export const logFormat = winston.format.combine(
+  winston.format.errors({ stack: true }),
+  redactFormat(),
+  contextFormat(),
+  winston.format.timestamp(),
+  winston.format.json()
+);
+
 const log = winston.createLogger({
-  level: 'info',
-  format: winston.format.combine(winston.format.errors({ stack: true }), redactFormat(), winston.format.json()),
-  defaultMeta: { service: 'api-template' },
+  level: config.log.level,
+  format: logFormat,
+  defaultMeta: { service: 'fineract-mod' },
   transports: [
-    new winston.transports.Console({
-      format: winston.format.simple()
-    })
+    new winston.transports.Console(
+      config.log.format === 'pretty' ? { format: winston.format.combine(winston.format.colorize(), winston.format.simple()) } : {}
+    )
   ]
 });
 
-if (config.env === 'production') {
-  if (!config.bugsnagKey && !config.logglyToken) {
-    log.add(new winston.transports.File({
-      filename: `app-${new Date().toDateString().split(' ').join('_')}.log`,
-      level: 'warn'
-    }));
-    log.remove(winston.transports.Console);
-  } else {
-    // Note: Bugsnag support removed - the old 'bugsnag' package is deprecated
-    // To re-enable, install @bugsnag/js and @bugsnag/node, then update this code
-    if (config.bugsnagKey) {
-      log.warn('Bugsnag key provided but Bugsnag package not installed. Install @bugsnag/js to enable error tracking.');
-    }
-    if (config.logglyToken) {
-      log.add(new winstonLoggly({
-        token: config.logglyToken,
-        subdomain: config.logglySubdomain || '',
-        tags: [config.logglyTag || ''],
-        json: true,
-        level: 'warn'
-      }) as any);
-    }
-    log.add(new winston.transports.File({
-      filename: `app-${new Date().toDateString().split(' ').join('_')}.log`,
-      level: 'warn'
-    }));
-    log.remove(winston.transports.Console);
-  }
+if (config.bugsnagKey) {
+  // Note: Bugsnag support removed - the old 'bugsnag' package is deprecated.
+  log.warn('Bugsnag key provided but Bugsnag package not installed. Install @bugsnag/js to enable error tracking.');
+}
+if (config.logglyToken) {
+  log.add(new winstonLoggly({
+    token: config.logglyToken,
+    subdomain: config.logglySubdomain || '',
+    tags: [config.logglyTag || ''],
+    json: true,
+    level: 'warn'
+  }) as unknown as winston.transport);
 }
 
 export default log;

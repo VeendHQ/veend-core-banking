@@ -1,135 +1,128 @@
-version: '3'
+# Fineract-Mod on PostgreSQL 16 and Redis, one image for every process (S12; operations.md).
+#
+#   export AUTH_TOKEN_SIGNING_KEY=$(openssl rand -hex 32)
+#   docker compose up --build                                   # lender profile: api, worker, clock
+#   DEPLOYMENT_PROFILE=bank docker compose --profile bank up    # bank profile: + channel-api, report-worker
+#
+# `migrate` runs the platform and tenant migrations first, as the pre-deploy job does in real
+# deployments; the other processes start after it succeeds. The Postgres password below is for this
+# local stack only (R-SEC-02: deployed environments take every secret from the secret manager).
+# Postgres and Redis are not published on the host (add `ports:` locally if you need them).
+# Mongo is optional (G13): `docker compose --profile mongo up` adds it for the framework's legacy features.
+
+x-app: &app
+  build:
+    context: ./
+    dockerfile: ./Dockerfile
+  image: fineract-mod:local
+  restart: unless-stopped
+  environment: &app-env
+    NODE_ENV: production
+    DEPLOYMENT_PROFILE: ${DEPLOYMENT_PROFILE:-lender}
+    DATABASE_URL: postgres://fineract:${POSTGRES_PASSWORD:-fineract-local}@postgres:5432/fineract_mod
+    REDIS_URL: redis://redis:6379/1
+    REDIS_QUEUE_URL: redis://redis:6379/2
+    AUTH_TOKEN_SIGNING_KEY: ${AUTH_TOKEN_SIGNING_KEY:?set AUTH_TOKEN_SIGNING_KEY (32+ characters), e.g. openssl rand -hex 32}
+    LOG_FORMAT: json
+    MONGO_ENABLED: ${MONGO_ENABLED:-false}
+    MONGOLAB_URL: mongodb://mongo:27017/fineract_mod
+    LOG_MONGOLAB_URL: mongodb://mongo:27017/fineract_mod_logs
+  depends_on: &app-deps
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fineract
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fineract-local}
+      POSTGRES_DB: fineract_mod
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fineract -d fineract_mod"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
-    # MySQL
-    mysqldb:
-        image: mysql:8.0
-        restart: always
-        environment:
-            - MYSQL_ROOT_PASSWORD=command
-            - MYSQL_DATABASE=giro
-        volumes:
-            - mysql:/var/lib/mysql
-        ports:
-            - "3306:3306"
-        healthcheck:
-            test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-pcommand"]
-            interval: 5s
-            timeout: 5s
-            retries: 10
-            start_period: 10s
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
-    # The Application
-    api:
-        build:
-            context: ./
-            dockerfile: ./Dockerfile
-        ports:
-            - 8080:8080
-        depends_on:
-            redis: { condition: service_healthy }
-            mongo: { condition: service_healthy }
-            mysqldb: { condition: service_healthy }
-        environment:
-            - MONGOLAB_URL=mongodb://mongo:27017/giro
-            - LOG_MONGOLAB_URL=mongodb://mongo:27017/giroLogs
-            - REDIS_URL=redis://redis:6379/1
-            - REDIS_QUEUE_URL=redis://redis:6379/2
-            - SQL_USERNAME=root
-            - SQL_PASSWORD=command
-            - SQL_DATABASE=giro
-            - SQL_HOST=mysqldb
-        restart: always
+  # Pre-deploy job: platform first, then every tenant schema (db/migrations/README.md).
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["node", "dist/platform/db/cli.js"]
+    environment:
+      <<: *app-env
+      PROCESS_TYPE: migrate
+    depends_on:
+      postgres: { condition: service_healthy }
 
-    # The Web Server
-    clock:
-        build:
-            context: ./
-            dockerfile: ./clock/Dockerfile
-        depends_on:
-            redis: { condition: service_healthy }
-            mongo: { condition: service_healthy }
-            mysqldb: { condition: service_healthy }
-        environment:
-            - MONGOLAB_URL=mongodb://mongo:27017/giro
-            - LOG_MONGOLAB_URL=mongodb://mongo:27017/giroLogs
-            - REDIS_URL=redis://redis:6379/1
-            - REDIS_QUEUE_URL=redis://redis:6379/2
-            - SQL_USERNAME=root
-            - SQL_PASSWORD=command
-            - SQL_DATABASE=giro
-            - SQL_HOST=mysqldb
-        restart: always
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      PROCESS_TYPE: api
+    ports:
+      - "8080:8080"
 
-    # The Worker
-    worker:
-        build:
-            context: ./
-            dockerfile: ./workers/Dockerfile
-        depends_on:
-            redis: { condition: service_healthy }
-            mongo: { condition: service_healthy }
-            mysqldb: { condition: service_healthy }
-        environment:
-            - MONGOLAB_URL=mongodb://mongo:27017/giro
-            - LOG_MONGOLAB_URL=mongodb://mongo:27017/giroLogs
-            - REDIS_URL=redis://redis:6379/1
-            - REDIS_QUEUE_URL=redis://redis:6379/2
-            - SQL_USERNAME=root
-            - SQL_PASSWORD=command
-            - SQL_DATABASE=giro
-            - SQL_HOST=mysqldb
-        restart: always
-    
-    # Php MyAdmin (platform required: official image is amd64 only; runs via emulation on arm64)
-    mysqladmin:
-        image: phpmyadmin/phpmyadmin
-        platform: linux/amd64
-        environment:
-            - PMA_HOST=mysqldb
-        restart: always
-        depends_on:
-            mysqldb: { condition: service_healthy }
-        ports:
-            - "8000:80"
+  worker:
+    <<: *app
+    environment:
+      <<: *app-env
+      PROCESS_TYPE: worker
 
-    # MongoDB Admin
-    mongoadmin:
-        image: mongo-express
-        environment:
-            - ME_CONFIG_MONGODB_SERVER=mongo
-        restart: always
-        depends_on:
-            mongo: { condition: service_healthy }
-        ports:
-            - "80:8081"
+  clock:
+    <<: *app
+    environment:
+      <<: *app-env
+      PROCESS_TYPE: clock
 
-    # Redis
-    redis:
-        image: redis:latest
-        restart: always
-        ports:
-            - "6379:6379"
-        healthcheck:
-            test: ["CMD", "redis-cli", "ping"]
-            interval: 5s
-            timeout: 3s
-            retries: 5
-            start_period: 5s
+  # Bank profile only (src/config/profiles.ts refuses to start these under lender or treasury).
+  channel-api:
+    <<: *app
+    profiles: ["bank"]
+    environment:
+      <<: *app-env
+      PROCESS_TYPE: channel-api
+      DB_POOL_MAX: "10"
+    ports:
+      - "8081:8081"
 
-    # Mongo
-    mongo:
-        image: mongo:latest
-        restart: always
-        ports:
-            - "27017:27017"
-        healthcheck:
-            test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-            interval: 5s
-            timeout: 5s
-            retries: 10
-            start_period: 10s
-        
+  report-worker:
+    <<: *app
+    profiles: ["bank"]
+    environment:
+      <<: *app-env
+      PROCESS_TYPE: report-worker
+      # Locally there is no replica; production requires DATABASE_REPLICA_URL.
+      NODE_ENV: development
+
+  mongo:
+    image: mongo:7
+    profiles: ["mongo"]
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
-    mysql:
-        driver: local
+  postgres:
+  redis:

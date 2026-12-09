@@ -30,7 +30,8 @@ function createCronJob(params: {
 
 log.info('Starting Queue Clock...');
 
-Model.find({ enabled: true })
+// The framework's cron rows live in Mongo, which is optional (G13): without it there are none to load.
+(config.mongoEnabled ? Model.find({ enabled: true }) : Promise.resolve([]))
   .then((jobs) => {
     jobs.forEach((job) => {
       const cronTime =

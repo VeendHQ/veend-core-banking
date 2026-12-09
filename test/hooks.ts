@@ -26,7 +26,11 @@ export const mochaHooks = {
         settle(`queue ${name}`, () => q.close())
       ),
       settle('redis', async () => {
-        if (redis.isOpen) await redis.quit();
+        if (!redis.isOpen) return;
+        // QUIT waits for the server's reply, which a stalled connection never sends; then drop it.
+        const quit = redis.quit().then(() => true, () => false);
+        const quitInTime = await Promise.race([quit, new Promise<boolean>((r) => setTimeout(() => r(false), 2000).unref())]);
+        if (!quitInTime && redis.isOpen) await redis.disconnect().catch(() => undefined);
       }),
       settle('mongo', () => mongo.close()),
       settle('log mongo', () => logMongo.close()),

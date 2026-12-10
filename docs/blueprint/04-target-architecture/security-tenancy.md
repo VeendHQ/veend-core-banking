@@ -17,7 +17,7 @@ Token validation is a single Express middleware. It sets `req.principal = {tenan
 - **Token endpoint:** `POST /fineract-provider/oauth2/token`. The JWT is HS256, `typ at+jwt`, with `kid` and claims `client_id`, `tenant` and `scope` (platform clients only).
 - **Signing key:** `AUTH_TOKEN_SIGNING_KEY` is required in production; key rotation uses `AUTH_TOKEN_PREVIOUS_SIGNING_KEY`.
 - **Platform clients** (no tenant) hold scopes, such as PLATFORM_ADMIN for `/tenants`, and never tenant data.
-- **Human users** (OIDC, MFA, the BR-PLT-08 lockout) wait for the IdP choice (platform-core §14).
+- **Human users** (OIDC, MFA, the BR-PLT-08 lockout) wait for the IdP choice (platform-core §14). [V] P1 (2026-12-10) built the user store behind `/users` (`app_user`, argon2id passwords hashed before the command bus, never in the command log), so users and their roles can be set up and migrated; nothing signs in with them yet. Decided 2026-12-10: passwords are 12–100 characters with upper, lower, digit and symbol, and are never emailed (new users get a set-password link instead).
 
 ## 2. Authorization: RBAC with Fineract-style permission codes
 
@@ -25,6 +25,7 @@ Token validation is a single Express middleware. It sets `req.principal = {tenan
 - **Checker permission** = `<code>_CHECKER` (Fineract convention).
 - **Roles** are tenant-scoped bundles of permissions. Users and service clients hold roles.
 - **Data scope:** users may be restricted to an office subtree, and queries are filtered by `office.hierarchy LIKE '<path>%'`.
+- **No self-escalation** [V] P1, decided 2026-12-10, `src/platform/iam/{roles,users}.ts`: a caller cannot change the permissions of a role it holds; ALL_FUNCTIONS, ALL_FUNCTIONS_READ and CHECKER_SUPER_USER can be granted only by a caller holding them; a user cannot change its own roles or delete itself. A role somebody holds cannot be disabled or deleted (Fineract).
 - **Enforcement:** each command and query declares its permission. The command bus checks it before the handler runs, so there is no way to bypass it through an alternate route (MCP included; see ADR-008). [V] S8: `CommandBus.execute` checks it again behind the route rule, and `commandRoute` takes the route's rule from the command's permission.
 
 ### Baseline roles

@@ -14,6 +14,9 @@ import { FINERACT_RESOURCES } from '../../../src/api/fineract/resources.js';
 import { tenantData } from '../../../src/api/fineract/tenants.js';
 import { userData } from '../../../src/api/fineract/authentication.js';
 import { auditData } from '../../../src/api/fineract/makercheckers.js';
+import { auditData as auditEntryData } from '../../../src/api/fineract/audits.js';
+import { appUserData } from '../../../src/api/fineract/users.js';
+import { roleData } from '../../../src/api/fineract/roles.js';
 import {
   currencyData,
   holidayData,
@@ -100,6 +103,56 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       entityName: 'CLIENT'
     });
     expect(props('AuditData')).to.deep.equal(keys(entry));
+  });
+
+  describe('Users, roles and audits schemas list exactly the fields the serializers emit (every optional field set)', () => {
+    const role = { id: 2, name: 'AUDITOR', description: 'Reads everything', disabled: false };
+    const user = appUserData(
+      {
+        id: 1,
+        username: 'ada',
+        firstname: 'Ada',
+        lastname: 'Okafor',
+        email: 'ada@example.com',
+        officeId: 1,
+        staffId: 1,
+        passwordNeverExpires: false,
+        hasPassword: true,
+        roleIds: [2]
+      },
+      {
+        offices: new Map(),
+        staff: new Map([
+          [1, { id: 1, firstname: 'Chi', lastname: 'Eze', displayName: 'Eze, Chi', officeId: 1, officeName: 'Head Office', isLoanOfficer: false, isActive: true }]
+        ]),
+        roles: new Map([[2, role]])
+      }
+    );
+    const entry = auditEntryData({
+      id: 1,
+      type: 'CREATE_CLIENT',
+      actionName: 'CREATE',
+      entityName: 'CLIENT',
+      entity: 'client',
+      resourceId: 1,
+      status: 'SUCCEEDED',
+      maker: 'ada',
+      madeOn: new Date(),
+      checker: 'bo',
+      checkedOn: new Date(),
+      payload: {},
+      heldCommandId: 1,
+      businessDate: '2027-01-04'
+    });
+    const cases: Record<string, object> = {
+      RoleData: roleData(role),
+      AppUserData: { ...user, availableRoles: [] },
+      AppUserStaffData: user.staff!,
+      AuditEntryData: entry
+    };
+    for (const [name, data] of Object.entries(cases)) {
+      it(name, () => expect(props(name)).to.deep.equal(keys(data)));
+    }
   });
 
   it('TenantData lists exactly the fields GET /tenants/{key} returns', () => {

@@ -14,6 +14,9 @@ import { TENANT_ROUTES } from './tenants.js';
 import { BUSINESS_DATE_ROUTES } from './businessdate.js';
 import { PERMISSION_ROUTES } from './permissions.js';
 import { MAKERCHECKER_ROUTES } from './makercheckers.js';
+import { ROLE_ROUTES } from './roles.js';
+import { USER_ROUTES } from './users.js';
+import { AUDIT_ROUTES } from './audits.js';
 import {
   CURRENCY_ROUTES,
   HOLIDAY_ROUTES,
@@ -57,6 +60,10 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/businessdate', routes: BUSINESS_DATE_ROUTES },
   { path: '/permissions', routes: PERMISSION_ROUTES },
   { path: '/makercheckers', routes: MAKERCHECKER_ROUTES },
+  // Users, roles and the audit trail (P1).
+  { path: '/users', routes: USER_ROUTES },
+  { path: '/roles', routes: ROLE_ROUTES },
+  { path: '/audits', routes: AUDIT_ROUTES },
   // Organisation (P1): financial kernel reference data, served by every profile.
   { path: '/offices', routes: OFFICE_ROUTES, capability: 'kernel' },
   { path: '/staff', routes: STAFF_ROUTES, capability: 'kernel' },

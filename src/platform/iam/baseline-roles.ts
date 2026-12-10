@@ -23,6 +23,10 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       ...crud('DATATABLE'),
       'REGISTER_DATATABLE',
       'DEREGISTER_DATATABLE',
+      // Users and roles (P1): Fineract's role commands besides CRUD.
+      'PERMISSIONS_ROLE',
+      'ENABLE_ROLE',
+      'DISABLE_ROLE',
       'UPDATE_CONFIGURATION',
       'UPDATE_MAKERCHECKER',
       // Fineract's PUT /permissions: which commands need a checker (maker-checker, P1).

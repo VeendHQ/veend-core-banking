@@ -14,8 +14,11 @@
  * routes need only a signed-in tenant caller. `makerDateTimeFrom`/`To` are `yyyy-MM-dd[ HH:mm:ss]` in
  * the tenant's timezone, or ISO-8601 with an offset.
  *
+ * `commandAsJson` has secrets (password hashes) redacted. `appUsers` in the template lists the tenant's
+ * users (id and username).
+ *
  * Not yet: Fineract's office, group, client, loan and savings filters and `resourceId` (they arrive with
- * those modules; until then they are ignored), and `appUsers` in the template (with /users).
+ * those modules; until then they are ignored).
  * [A version] Fineract's date-time format for `madeOnDate` and its codes for an unknown command are
  * not verified against the pinned version (D12).
  */
@@ -27,10 +30,12 @@ import { MakerCheckerEntryNotFoundError } from '../../platform/commands/errors.j
 import { instantIn } from '../../platform/business-date/dates.js';
 import { deleteRequest, listCheckable, rejectRequest, type InboxEntry, type InboxFilter } from '../../platform/maker-checker/store.js';
 import type { Principal } from '../../platform/iam/principal.js';
+import { redactSecrets } from '../../platform/iam/passwords.js';
 import { withTenantTx } from '../../platform/tx/index.js';
 import type { RouteSpec } from './access.js';
 import { sendCommandOutcome } from './commands.js';
 import { parameterErrorWithValue, unAuthenticated, validationErrors, type ApiParameterError } from './errors.js';
+import { userLookups } from './users.js';
 
 export interface AuditData {
   id: number;
@@ -52,7 +57,7 @@ export function auditData(entry: InboxEntry): AuditData {
     maker: entry.makerId,
     madeOnDate: entry.submittedAt.toISOString(),
     processingResult: 'Awaiting Approval',
-    commandAsJson: canonicalJson(entry.input),
+    commandAsJson: canonicalJson(redactSecrets(entry.input)),
     expiresOnDate: entry.expiresAt.toISOString()
   };
 }
@@ -142,6 +147,7 @@ export function makerCheckerRoutes(options: MakerCheckerRouteOptions = {}): Rout
       access: 'authenticated',
       handler: async (req, res) => {
         const principal = caller(req);
+        const appUsers = await userLookups(principal.tenantKey);
         const rows = await withTenantTx(principal.tenantKey, (tx) =>
           tx.query<{ kind: 'action' | 'entity'; name: string }>(
             `SELECT DISTINCT 'action' AS kind, action AS name FROM permission WHERE can_maker_checker AND action IS NOT NULL
@@ -151,7 +157,7 @@ export function makerCheckerRoutes(options: MakerCheckerRouteOptions = {}): Rout
           )
         );
         res.json({
-          appUsers: [],
+          appUsers,
           actionNames: rows.filter((r) => r.kind === 'action').map((r) => r.name),
           entityNames: rows.filter((r) => r.kind === 'entity').map((r) => r.name)
         });

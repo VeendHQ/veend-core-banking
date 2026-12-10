@@ -121,11 +121,11 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 | `POST /authentication` (Basic → `base64EncodedAuthenticationKey`, `permissions[]`) | Fineract [V] | Allow-listed service clients only; argon2 hashes; rate-limited. [V] S7 `src/api/fineract/authentication.ts` (JSON body only) |
 | OAuth2 bearer tokens (client credentials / OIDC via the IdP); `GET /tenants/{tenantId}/oidc-config` | Fineract [V] resource; IdP is ours | Recommended for new clients. [V] S7: client credentials at `POST /fineract-provider/oauth2/token` [Extension]; OIDC and `oidc-config` wait for the IdP choice |
 | `GET /userdetails` | Fineract [V] | Principal, tenant, permissions. [V] S7 |
-| `GET/POST/PUT/DELETE /users`, `/users/{id}`, `/users/template`, `POST /users/{id}?command=...` [A version] | Fineract [V] | Password changes go to the IdP where OIDC is used |
-| `GET/POST/PUT /roles`, `/roles/{id}/permissions`, `POST /roles/{id}?command=enable|disable` | Fineract [V] |  |
+| `GET/POST/PUT/DELETE /users`, `/users/{id}`, `/users/template`, `POST /users/{id}?command=...` [A version] | Fineract [V] | Password changes go to the IdP where OIDC is used. [V] P1 `src/api/fineract/users.ts`: `password`/`repeatPassword` are hashed in the API layer; `POST /users/{id}?command=` and `/users/{id}/pwd` are not served (PUT changes a password) |
+| `GET/POST/PUT /roles`, `/roles/{id}/permissions`, `POST /roles/{id}?command=enable|disable` | Fineract [V] | [V] P1 `src/api/fineract/roles.ts`, plus `DELETE /roles/{id}` |
 | `GET /permissions?makerCheckerable=true`, `PUT /permissions` (maker-checker config) | Fineract [V] | Replaces a bespoke `/maker-checker/config`. [V] P1 `src/api/fineract/permissions.ts`: PUT is the UPDATE_PERMISSION command; `makerCheckerThresholds` in the body and `makerCheckerThreshold` on each entry are [Extension] fields |
 | `GET /makercheckers?...`, `GET /makercheckers/searchtemplate`, `POST /makercheckers/{auditId}?command=approve|reject`, `DELETE /makercheckers/{auditId}` | Fineract [V] | Checker inbox. [V] P1 `src/api/fineract/makercheckers.ts`: also `DELETE ?command=reject` (Fineract's reject); a plain DELETE withdraws (the maker, or a checker). Filters: actionName, entityName, makerId, makerDateTimeFrom/To; the office, client and loan filters come with those modules |
-| `GET /audits`, `GET /audits/{auditId}`, `GET /audits/searchtemplate` | Fineract [V] | Backed by `command_log`; before/after diff on the detail |
+| `GET /audits`, `GET /audits/{auditId}`, `GET /audits/searchtemplate` | Fineract [V] | Backed by `command_log`; before/after diff on the detail. [V] P1 `src/api/fineract/audits.ts`: at most `limit` entries (default 200, max 1000) paged or not; secrets redacted in `commandAsJson` |
 | `GET /businessdate`, `POST /businessdate` (`{type: BUSINESS_DATE|COB_DATE, date}`) | Fineract [V] | Ops permission `UPDATE_BUSINESS_DATE`. [V] S10 `src/api/fineract/businessdate.ts`, also `GET /businessdate/{type}`. POST is the UPDATE_BUSINESS_DATE command. Setting BUSINESS_DATE sets COB_DATE to the day before. Neither date moves backwards, and the business date moves at most one day past today (403 domain rules; stricter than Fineract) |
 | `GET/PUT /configurations`, `/configurations/{id}`, `/configurations/name/{name}` | Fineract [V] |  |
 | `GET /jobs`, `GET /jobs/{jobId}`, `POST /jobs/{jobId}?command=executeJob`, `GET /jobs/{jobId}/runhistory`, `PUT /jobs/{jobId}` | Fineract [V] | COB and periodic jobs appear here |
@@ -212,8 +212,14 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
     - Thresholds per permission and currency. A command over a transaction limit is held instead of refused when its permission has maker-checker (FR-PLT-11).
     - Approve, reject, withdraw and expiry each write a decision row pointing at the held one, so the hash chain covers them, and emit a `makerchecker.*` outbox event for the maker.
     - Platform principals and explicit `CHECKER_SUPER_USER` holders are not held (security-tenancy §3).
+  - P1 (2026-12-10): users, roles and the audit trail.
+    - `app_user` (db/migrations/tenant/0010_users.sql) is the built-in user store; users hold roles through `principal_role`. Delete is soft and frees the username. Office and staff are checked through the kernel (`src/platform/iam/organisation-directory.ts`, registered by the Organisation area), because the platform may not import the kernel.
+    - Passwords: argon2id, hashed in the API layer before the bus, so `command_log` and the maker-checker inbox only hold `passwordHash`, which `/audits` and `/makercheckers` redact. The salt comes from the Idempotency-Key when one is sent, so retries match. Policy: 12–100 characters with upper, lower, digit and symbol, not containing the username (decided 2026-12-10: stricter than Fineract's 1–50 default). `sendPasswordToEmail` creates the user without a password and the `user.created` event asks for a set-password link; passwords are never emailed (decided 2026-12-10).
+    - Roles: CREATE/UPDATE/DELETE/ENABLE/DISABLE/PERMISSIONS_ROLE. A role somebody holds cannot be disabled or deleted (Fineract).
+    - Guards [Extension] (decided 2026-12-10): nobody changes the permissions of a role they hold; ALL_FUNCTIONS, ALL_FUNCTIONS_READ and CHECKER_SUPER_USER are granted (to a role or through a role given to a user) only by a holder, so each tenant needs one ALL_FUNCTIONS holder to hand them out; a user cannot change its own roles or delete itself.
+    - `/audits` over `command_log` with Fineract's filters, paging and `processingResult` ids, and `entity_audit` diffs on the detail.
   - Still to come:
-    - human users (`app_user`, OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
-    - `/users`, `/roles` (P1);
+    - user sign-in (OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
+    - office-scoped data access for users (with sign-in);
     - the CoA template and tenant admin user seeds.
 - Open: [A] whether COB_DATE should follow the business date (Fineract's adjustment, what S10 does) or advance only when a COB run completes (cob-jobs §6); settle with COB in P2. [A] The IdP choice, the tenant count, and whether any lender requires a dedicated DB (handled by ADR-003's escape hatch).

@@ -85,7 +85,7 @@ export function officeData(o: Office): OfficeData {
   };
 }
 
-const officeLookup = (o: Office): OfficeLookup => ({ id: o.id, name: o.name, nameDecorated: decoratedName(o) });
+export const officeLookup = (o: Office): OfficeLookup => ({ id: o.id, name: o.name, nameDecorated: decoratedName(o) });
 
 const officeNotFound = (id: string | number) => notFound('error.msg.office.id.invalid', `Office with identifier ${id} does not exist`, id);
 const officeId = (req: Request) => idParam(req, 'officeId', officeNotFound);

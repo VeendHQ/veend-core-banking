@@ -2,7 +2,7 @@
 #
 #   checks  type-check (app and tests), lint (banking, money and boundary rules are errors)
 #   test    the full suite (unit, property, integration) on PostgreSQL 16, Redis and Mongo
-#   image   build the one image, SBOM (SPDX), vulnerability scan (fails on fixable HIGH/CRITICAL)
+#   image   build the one image, SBOM (CycloneDX), vulnerability scan (fails on fixable HIGH/CRITICAL)
 #
 # Not yet: golden-fixture replay (P2, ADR-009), contract tests on recorded traffic and the schema suite
 # against the pinned Fineract OpenAPI (D12), deploy to dev (no environment yet).
@@ -100,12 +100,12 @@ jobs:
           set +e
           docker run --rm -e DEPLOYMENT_PROFILE=lender -e PROCESS_TYPE=channel-api fineract-mod:${{ github.sha }}
           test $? -eq 1
-      - name: SBOM (SPDX)
+      - name: SBOM (CycloneDX, security-tenancy §5)
         uses: anchore/sbom-action@v0
         with:
           image: fineract-mod:${{ github.sha }}
-          format: spdx-json
-          output-file: sbom.spdx.json
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
       - name: Vulnerability scan
         uses: aquasecurity/trivy-action@0.28.0
         with:

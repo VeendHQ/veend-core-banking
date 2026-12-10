@@ -15,6 +15,8 @@ import { initializeDatabases } from './services/database/init.js';
 import { setupShutdownHandlers } from './services/shutdown.js';
 import { Server } from 'http';
 import { assertTokenKeysConfigured } from './platform/iam/tokens.js';
+import { parseTrustProxy } from './config/trust-proxy.js';
+import { authThrottle, RedisFailureStore } from './platform/iam/throttle.js';
 
 let app: Express;
 let server: Server | null = null;
@@ -30,11 +32,16 @@ async function startServer(): Promise<void> {
     await initializeDatabases();
     log.info('Database connections established');
 
+    // Failed-login counts shared by every API pod (G0 review; src/platform/iam/throttle.ts).
+    const { default: redis } = await import('./services/database/redis.js');
+    authThrottle.useStore(new RedisFailureStore(redis));
+
     app = express();
     
-    if (config.trustProxy === 'yes') {
-      app.enable('trust proxy');
-    }
+    // Bounded trust only (G0 review): `true` would let callers pick req.ip, and with it pass the client
+    // IP allow-lists and the per-IP rate limit.
+    const trustProxy = parseTrustProxy(config.trustProxy);
+    if (trustProxy !== false) app.set('trust proxy', trustProxy);
 
     if (config.enforceSSL === 'yes') {
       app.use(expressEnforcesSSL() as express.RequestHandler);

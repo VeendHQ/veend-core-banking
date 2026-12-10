@@ -92,6 +92,28 @@ export class DomainRuleError extends CommandError {
   }
 }
 
+/** An entity the command or query names does not exist (Fineract 404, with this code). */
+export class EntityNotFoundError extends CommandError {
+  readonly name: string = 'EntityNotFoundError';
+  readonly args: readonly unknown[];
+  constructor(
+    readonly code: string,
+    message: string,
+    ...args: unknown[]
+  ) {
+    super(message);
+    this.args = args;
+  }
+}
+
+/** No maker-checker entry has this id in the caller's tenant (Fineract 404 `error.msg.command.id.invalid`). */
+export class MakerCheckerEntryNotFoundError extends EntityNotFoundError {
+  readonly name = 'MakerCheckerEntryNotFoundError';
+  constructor(readonly auditId: number | string) {
+    super('error.msg.command.id.invalid', `Audit with identifier ${auditId} does not exist`, auditId);
+  }
+}
+
 export type LimitKind = 'PER_TRANSACTION' | 'PER_DAY';
 
 /** The amount is over a transaction limit of the principal's roles (FR-PLT-11; Fineract 403 domain rule). */

@@ -14,6 +14,10 @@ const stringOrFalse = z.preprocess(
 export const EnvSchema = z.object({
   NODE_ENV: z.string().default('development'),
   PORT: z.coerce.number().default(8080),
+  /**
+   * Proxies allowed to set the client address: no (default), yes (one hop), a hop count, or proxy
+   * IPs/CIDRs (src/config/trust-proxy.ts). Never "trust everything": that lets callers spoof req.ip.
+   */
   TRUST_PROXY: z.string().default('no'),
   BUGSNAG_KEY: stringOrFalse,
   SECURE_MODE: z.preprocess(
@@ -35,7 +39,7 @@ export const EnvSchema = z.object({
   LETSENCRYPT_VERIFICATION_BODY: z.string().default('xvArhQBSilF4V30dGUagNAZ96ASipB0b0ex0kXn0za8._v6aFbaRYWeOmSebtlD-X4Ixf5tPsyULMsXM8HjsK-Q'),
   MAX_CONTENT_LENGTH: z.string().default('9999'),
   ENFORCE_SSL: z.string().default('no'),
-  GIT_OAUTH_TOKEN: z.string().default('86d6eb7abe03e8ae6a970cb67622e667c9c0f86a'),
+  GIT_OAUTH_TOKEN: z.string().default(''),
   QUEUE_UI_USERNAME: z.string().default('admin'),
   QUEUE_UI_PASSWORD: z.string().default('password123/'),
   QUEUE_UI_PORT: z.coerce.number().default(3000),
@@ -73,6 +77,11 @@ export const EnvSchema = z.object({
   AUTH_TOKEN_SIGNING_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** The key before the last rotation: tokens it signed stay valid until they expire (10 minutes). */
   AUTH_TOKEN_PREVIOUS_SIGNING_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
+  /** Failed client-secret checks allowed per IP per window before 429 (src/platform/iam/throttle.ts). */
+  AUTH_FAILURE_LIMIT: z.coerce.number().int().positive().default(20),
+  AUTH_FAILURE_WINDOW_MS: z.coerce.number().int().positive().default(300_000),
+  /** argon2id checks running at once per process; more are refused with 429. */
+  AUTH_MAX_CONCURRENT_VERIFICATIONS: z.coerce.number().int().positive().default(16),
   /** MCP server name (identifier in Cursor, /mcp/config, /mcp/info). */
   MCP_SERVER_NAME: z.string().default('express-api-framework-mcp'),
 

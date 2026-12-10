@@ -48,9 +48,17 @@ Commands write their events to each tenant's `outbox_event` table. The workers p
 
 Each tenant has a business date (`GET /fineract-provider/api/v1/businessdate`). It starts as today in the tenant's timezone, and the clock process (`npm run clock`) rolls it at local midnight. Operations can move it forward with `POST /businessdate`, never back, and at most to tomorrow. A platform administrator can go further with `POST /tenants/{key}/businessdate`.
 
+Maker-checker (four-eyes) is off until a tenant admin turns it on per permission with `PUT /fineract-provider/api/v1/permissions` (`{"permissions": {"REPAYMENT_LOAN": true}}`, optionally `"makerCheckerThresholds"`). A held command answers 200 with `commandId`; a checker holding `<PERMISSION>_CHECKER` finds it in `GET /makercheckers` and approves it with `POST /makercheckers/{commandId}?command=approve`. Held commands expire after 72 hours (tenant config `makerCheckerTtlHours`), swept by the clock process.
+
 Each tenant also has one schema and DB role per capability (`t_<key>__lending`, `t_<key>__kernel`, ...), created by `npm run migrate`. A command declared with `capability: 'lending'` runs its handler under the lending role, so it can only use lending and kernel tables. Code under `src/capabilities/` and `src/kernel/` imports other capabilities and kernel areas only through their `contract.ts`; `npm run lint` enforces it (db/migrations/README.md, ADR-011).
 
 A deployment runs one profile, set with `DEPLOYMENT_PROFILE`: `lender` (the default), `treasury` or `bank`. The profile decides which capabilities' API resources are served and which processes may start (`src/config/profiles.ts`). Every process starts through `node dist/main.js <process>`: `api`, `worker`, `clock`, and, under `bank` only, `channel-api` (port `CHANNEL_API_PORT`, 8081) and `report-worker` (reads `DATABASE_REPLICA_URL`). Logs are one JSON object per line on stdout (`LOG_FORMAT=json`, the default outside development and test), with secrets and personal data redacted.
+
+Deployment settings that protect sign-in (G0 security review, `security-tenancy.md` §6):
+
+- `NODE_ENV` must be set for compiled code (`node dist/...`); the process refuses to start without it. The image and compose set `production`.
+- `TRUST_PROXY`: `no` (default), `yes` (one proxy hop), a hop count, or a comma-separated list of proxy CIDRs. It never trusts every hop, so callers cannot choose their own IP address.
+- `AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_MS` (default 20 failed sign-ins per address per 5 minutes) and `AUTH_MAX_CONCURRENT_VERIFICATIONS` (default 16 per process). Over either limit, or when Redis is unavailable, sign-in answers 429 with `Retry-After`.
 
 To run the whole stack in Docker on PostgreSQL 16 and Redis:
 

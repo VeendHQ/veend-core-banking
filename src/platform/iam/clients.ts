@@ -15,6 +15,7 @@ import { BlockList, isIP } from 'node:net';
 import { withPlatformTx, withTenantTx } from '../tx/index.js';
 import { findTenant } from '../tenancy/registry.js';
 import { generateSecret, hashSecret, verifySecret } from './secrets.js';
+import { authThrottle } from './throttle.js';
 
 export const CLIENT_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{2,63}$/;
 export const BASIC_USERNAME_PATTERN = /^[A-Za-z0-9._@-]{3,100}$/;
@@ -154,8 +155,10 @@ export interface ClientCredentials {
 }
 
 /**
- * The client these credentials prove, or undefined. Unknown clients cost the same argon2 work as known
- * ones, so response time does not reveal which client ids exist.
+ * The client these credentials prove, or undefined. Unknown clients, inactive ones and calls from outside
+ * a client's IP allow-list cost the same argon2 work as a wrong secret, so response time does not reveal
+ * which client ids exist or where they may call from. Every check that hashes goes through the throttle
+ * (./throttle.ts), which throws AuthThrottledError (429) for an address over its failure budget.
  */
 export async function authenticateClient(credentials: ClientCredentials): Promise<OAuthClient | undefined> {
   let client: StoredClient | undefined;
@@ -165,17 +168,21 @@ export async function authenticateClient(credentials: ClientCredentials): Promis
     client = await load('client_id', credentials.clientId);
   }
 
-  if (!client || !client.active) {
+  if (!client || !client.active || !ipAllowed(credentials.ip, client.ipAllowlist)) {
     dummyHash ??= hashSecret(generateSecret());
-    await verifySecret(credentials.secret, [await dummyHash]);
+    const dummy = await dummyHash;
+    await authThrottle.verify(credentials.ip, async () => {
+      await verifySecret(credentials.secret, [dummy]);
+      return false;
+    });
     return undefined;
   }
-  if (!ipAllowed(credentials.ip, client.ipAllowlist)) return undefined;
 
   const key = verifiedKey(client.clientId, credentials.secret);
   const until = verified.get(key);
   if (until && until > Date.now()) return publicView(client);
-  if (!(await verifySecret(credentials.secret, client.secretHashes))) return undefined;
+  const secretHashes = client.secretHashes;
+  if (!(await authThrottle.verify(credentials.ip, () => verifySecret(credentials.secret, secretHashes)))) return undefined;
   if (verified.size > 10_000) verified.clear();
   verified.set(key, Date.now() + VERIFIED_TTL_MS);
   return publicView(client);

@@ -100,10 +100,39 @@ describe('lint: capability boundaries (S11)', function () {
     expect(lint('test/platform/x.test.ts', "import { x } from '../../src/capabilities/deposits/repository.js';")).to.deep.equal([]);
   });
 
+  it('keeps withCapability to platform and kernel code (G0 review)', function () {
+    const tx = '../../../platform/tx/index.js';
+    expect(lint(HANDLER, `import { withCapability } from '${tx}';`)).to.deep.equal(['boundaries/capability-switch']);
+    expect(lint(HANDLER, `import { withCapability as as_ } from '${tx}';`)).to.deep.equal(['boundaries/capability-switch']);
+    expect(lint(HANDLER, `import * as t from '${tx}'; await t.withCapability('deposits', f);`)).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    expect(lint(HANDLER, `import * as t from '${tx}'; await t['withCapability']('deposits', f);`)).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    expect(lint(HANDLER, `const { withCapability } = await import('${tx}');`)).to.deep.equal(['boundaries/capability-switch']);
+    expect(lint('src/api/fineract/loans.ts', "export { withCapability } from '../../platform/tx/index.js';")).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    expect(lint('src/services/x.ts', "import { withCapability } from '../platform/tx/index.js';")).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    // The bus and kernel code may switch; tests are not checked.
+    expect(lint('src/platform/commands/bus.ts', "import { withCapability } from '../tx/index.js';")).to.deep.equal([]);
+    expect(lint('src/kernel/ledger/posting.ts', `import { withCapability } from '../../platform/tx/index.js';`)).to.deep.equal([]);
+    expect(lint('test/platform/x.test.ts', "import { withCapability } from '../../src/platform/tx/index.js';")).to.deep.equal([]);
+    // Other uses of the platform tx module stay fine.
+    expect(lint(HANDLER, `import { withTenantTx, currentCapability } from '${tx}';`)).to.deep.equal([]);
+  });
+
   it('is on for src/** in eslint.config.js', function () {
     const src = (config as Array<{ files?: string[]; rules?: Record<string, unknown> }>).find((c) =>
       c.files?.includes('src/**/*.ts')
     );
-    expect(src?.rules).to.include({ 'boundaries/contracts-only': 'error', 'boundaries/downward-only': 'error' });
+    expect(src?.rules).to.include({
+      'boundaries/contracts-only': 'error',
+      'boundaries/downward-only': 'error',
+      'boundaries/capability-switch': 'error'
+    });
   });
 });

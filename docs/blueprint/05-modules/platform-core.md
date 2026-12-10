@@ -25,7 +25,7 @@ It owns the platform schema and the `command_log`, `entity_audit`, `idempotency_
 | FR-PLT-03 | Resolve the tenant only from the principal. Reject a mismatching `Fineract-Platform-TenantId` header |
 | FR-PLT-04 | Authorise every command and query against permission codes in the `ACTION_ENTITY` form |
 | FR-PLT-05 | Enforce idempotency on every money-moving or creating command (`Idempotency-Key` or derived) |
-| FR-PLT-06 | Hold commands for approval when maker-checker is enabled for the permission (optionally above an amount threshold). Approve or reject by a different user. Expire after the TTL |
+| FR-PLT-06 | Hold commands for approval when maker-checker is enabled for the permission (optionally above an amount threshold). Approve or reject by a different user. Expire after the TTL. [V] P1 `src/platform/maker-checker`, `CommandBus.approve` |
 | FR-PLT-07 | Record every command (success, failure, pending, rejected) in a hash-chained `command_log`, plus entity before/after diffs |
 | FR-PLT-08 | Maintain a per-tenant business date and COB date. Allow manual advance for operations (with permission) and an automatic daily roll in the tenant timezone. [V] S10 |
 | FR-PLT-09 | Expose a typed tenant configuration (timezone, currency, rounding default, max backdate days, COB schedule, reversal window) |
@@ -51,8 +51,8 @@ It owns the platform schema and the `command_log`, `entity_audit`, `idempotency_
 |---|---|
 | BR-PLT-01 | The tenant key matches `^[a-z][a-z0-9_]{2,30}$` and does not contain `__` (S11: the separator of capability schemas `t_<key>__<capability>`). The schema is `t_<key>` and is immutable after creation |
 | BR-PLT-02 | An idempotency record is `(tenant, client_id, key)`. A replay with the same `request_hash` returns the stored status and body. A different hash returns 409. A record is written **only on commit** |
-| BR-PLT-03 | The maker cannot be the checker. A checker needs `<PERMISSION>_CHECKER`. The approval re-validates against current state |
-| BR-PLT-04 | A pending command expires after `maker_checker_ttl_hours` (default 72) and becomes EXPIRED |
+| BR-PLT-03 | The maker cannot be the checker. A checker needs `<PERMISSION>_CHECKER` (or `CHECKER_SUPER_USER`). The approval re-validates against current state. [V] P1: approval validates the stored request against the schema again and runs it as the maker, with the maker's current permissions; a failure closes the entry as FAILED, except a transient one (lock or statement timeout), which leaves it pending |
+| BR-PLT-04 | A pending command expires after `maker_checker_ttl_hours` (default 72) and becomes EXPIRED. [V] P1: tenant config `makerCheckerTtlHours`; the clock leader sweeps every minute, and deciding an overdue entry expires it first |
 | BR-PLT-05 | The business date never goes backwards. Advancing more than 1 day queues COB for each skipped date in order. [V] S10: never backwards is enforced in the command and by a trigger. Because a forward move cannot be undone, a manual move may go at most one day past today in the tenant timezone (`error.msg.businessdate.too.far.ahead`). Beyond that it needs a platform administrator, via `POST /tenants/{key}/businessdate` (decided 2026-12-09). A jump lists the skipped COB dates in the `business_date.changed` event, which COB (P2) will consume |
 | BR-PLT-06 | `command_log.hash = sha256(prev_hash ‖ id ‖ type ‖ payload_hash ‖ status ‖ finished_at)`. The genesis row has `prev_hash = sha256(tenant_key)` |
 | BR-PLT-07 | Service-client tokens last 10 minutes. Client secrets are stored as argon2id hashes and rotated with 2 active secrets |
@@ -86,6 +86,10 @@ CREATE TABLE role (id BIGSERIAL PRIMARY KEY, name TEXT UNIQUE NOT NULL, descript
 CREATE TABLE permission (code TEXT PRIMARY KEY, grouping TEXT, entity TEXT, action TEXT, can_maker_checker BOOLEAN NOT NULL);
 CREATE TABLE role_permission (role_id BIGINT REFERENCES role(id), permission_code TEXT REFERENCES permission(code), PRIMARY KEY (role_id, permission_code));
 CREATE TABLE principal_role (principal_type TEXT, principal_id TEXT, role_id BIGINT REFERENCES role(id), PRIMARY KEY (principal_type, principal_id, role_id));
+-- [V] db/migrations/tenant/0006_maker_checker.sql (P1): plus threshold_currency (a threshold applies to amounts in its
+-- currency; others are held), a trigger allowing only can_maker_checker codes, the maker_checker_request inbox (one
+-- mutable row per held command, decided once) and command_log.held_command_id linking each decision row to its
+-- PENDING_APPROVAL row. Adds READ_PERMISSION and UPDATE_PERMISSION (+ _CHECKER) to the catalogue.
 CREATE TABLE maker_checker_config (permission_code TEXT PRIMARY KEY REFERENCES permission(code), enabled BOOLEAN NOT NULL, threshold_amount NUMERIC(19,6));
 -- [V] db/migrations/tenant/0003_commands.sql (S8): command_log, entity_audit, idempotency_key and transaction_limit, plus
 -- chain_seq, amount and currency on command_log and a command_chain head row (BR-PLT-06). Rows are written once, at
@@ -119,8 +123,8 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 | `GET /userdetails` | Fineract [V] | Principal, tenant, permissions. [V] S7 |
 | `GET/POST/PUT/DELETE /users`, `/users/{id}`, `/users/template`, `POST /users/{id}?command=...` [A version] | Fineract [V] | Password changes go to the IdP where OIDC is used |
 | `GET/POST/PUT /roles`, `/roles/{id}/permissions`, `POST /roles/{id}?command=enable|disable` | Fineract [V] |  |
-| `GET /permissions?makerCheckerable=true`, `PUT /permissions` (maker-checker config) | Fineract [V] | Replaces a bespoke `/maker-checker/config` |
-| `GET /makercheckers?...`, `GET /makercheckers/searchtemplate`, `POST /makercheckers/{auditId}?command=approve|reject`, `DELETE /makercheckers/{auditId}` | Fineract [V] | Checker inbox |
+| `GET /permissions?makerCheckerable=true`, `PUT /permissions` (maker-checker config) | Fineract [V] | Replaces a bespoke `/maker-checker/config`. [V] P1 `src/api/fineract/permissions.ts`: PUT is the UPDATE_PERMISSION command; `makerCheckerThresholds` in the body and `makerCheckerThreshold` on each entry are [Extension] fields |
+| `GET /makercheckers?...`, `GET /makercheckers/searchtemplate`, `POST /makercheckers/{auditId}?command=approve|reject`, `DELETE /makercheckers/{auditId}` | Fineract [V] | Checker inbox. [V] P1 `src/api/fineract/makercheckers.ts`: also `DELETE ?command=reject` (Fineract's reject); a plain DELETE withdraws (the maker, or a checker). Filters: actionName, entityName, makerId, makerDateTimeFrom/To; the office, client and loan filters come with those modules |
 | `GET /audits`, `GET /audits/{auditId}`, `GET /audits/searchtemplate` | Fineract [V] | Backed by `command_log`; before/after diff on the detail |
 | `GET /businessdate`, `POST /businessdate` (`{type: BUSINESS_DATE|COB_DATE, date}`) | Fineract [V] | Ops permission `UPDATE_BUSINESS_DATE`. [V] S10 `src/api/fineract/businessdate.ts`, also `GET /businessdate/{type}`. POST is the UPDATE_BUSINESS_DATE command. Setting BUSINESS_DATE sets COB_DATE to the day before. Neither date moves backwards, and the business date moves at most one day past today (403 domain rules; stricter than Fineract) |
 | `GET/PUT /configurations`, `/configurations/{id}`, `/configurations/name/{name}` | Fineract [V] |  |
@@ -133,7 +137,7 @@ CREATE TABLE tenant_config (key TEXT PRIMARY KEY, value JSONB NOT NULL, version 
 
 - `TenantProvisioner`: creates the schema and role, runs migrations, seeds data.
 - `TenantContext`: AsyncLocalStorage holding `{tenantKey, principal, businessDate, cobDate, txn}`.
-- `CommandBus.execute`, `CommandRegistry`: each entry is `{type, schema, permission, makerChecker, amountOf?, idempotency:'required'|'optional', deriveKey?, handler}`. [V] S8 `src/platform/commands` (`defineCommand`; `makerChecker` arrives with maker-checker in P1). `required` means OAuth2 callers must send `Idempotency-Key` and compat Basic callers get a key derived from `deriveKey(payload)` (D6 §4); `optional` honours a key when sent.
+- `CommandBus.execute`, `CommandRegistry`: each entry is `{type, schema, permission, makerChecker, amountOf?, idempotency:'required'|'optional', deriveKey?, handler}`. [V] S8 `src/platform/commands` (`defineCommand`). Maker-checker is configured per permission in the database (`PUT /permissions`), not on the definition, so no `makerChecker` field is needed (P1). `required` means OAuth2 callers must send `Idempotency-Key` and compat Basic callers get a key derived from `deriveKey(payload)` (D6 §4); `optional` honours a key when sent.
 - `IdempotencyStore`, `MakerCheckerService`, `AuditWriter` (hash chain), `BusinessDateService`, `ConfigService`.
 - `AuthMiddleware`: JWT verification, compat Basic auth mapping, tenant-header check.
 
@@ -188,7 +192,7 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
     - Idempotency: replays with `x-served-from-cache`, 409 on key reuse, 425 in flight, and derived keys for compat Basic callers.
     - The hash-chained `command_log`: refusals and failures are recorded in their own transaction. Also `entity_audit` and transaction limits.
     - `commandRoute` for Fineract write routes.
-    - Maker-checker holding (FR-PLT-06) and the outbox hook come with P1 and S9.
+    - Maker-checker holding (FR-PLT-06) came with P1, and the outbox hook with S9.
   - S9 (2026-12-09): the outbox. `ctx.emit` writes `outbox_event` in the command transaction, and a dispatcher with SKIP LOCKED and NOTIFY hands events to the `outboxEvent` queue (ADR-006).
   - S10 (2026-12-09): the business date.
     - `business_date`, seeded per tenant timezone, never backwards.
@@ -203,8 +207,13 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
     - `DEPLOYMENT_PROFILE` (`lender`, `treasury`, `bank`) selects the capabilities whose Fineract resources are mounted and the process types that may start (`src/config/profiles.ts`, `src/main.ts`).
     - `channel-api` and `report-worker` skeletons for the bank profile; the kernel's `pending_credit` table.
     - JSON log lines with process and profile; the log-capture test; GitHub Actions CI; one Docker image; compose on PostgreSQL 16.
+  - P1 (2026-12-09): maker-checker (FR-PLT-06, BR-PLT-03, BR-PLT-04).
+    - A held command is validated, recorded as a PENDING_APPROVAL `command_log` row plus a `maker_checker_request`, and answered 200 with its `commandId` (the audit id); an idempotent retry replays that answer.
+    - Thresholds per permission and currency. A command over a transaction limit is held instead of refused when its permission has maker-checker (FR-PLT-11).
+    - Approve, reject, withdraw and expiry each write a decision row pointing at the held one, so the hash chain covers them, and emit a `makerchecker.*` outbox event for the maker.
+    - Platform principals and explicit `CHECKER_SUPER_USER` holders are not held (security-tenancy §3).
   - Still to come:
     - human users (`app_user`, OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
-    - `/users`, `/roles`, `/permissions` (P1);
+    - `/users`, `/roles` (P1);
     - the CoA template and tenant admin user seeds.
 - Open: [A] whether COB_DATE should follow the business date (Fineract's adjustment, what S10 does) or advance only when a COB run completes (cob-jobs §6); settle with COB in P2. [A] The IdP choice, the tenant count, and whether any lender requires a dedicated DB (handled by ADR-003's escape hatch).

@@ -56,6 +56,12 @@ Token validation is a single Express middleware. It sets `req.principal = {tenan
 - **The checker must differ from the maker** (enforced). Approval re-validates against the **current** state, because state may have changed since submission, and then executes.
 - Pending commands expire after a configurable TTL (default 72 h).
 - Service clients can be given `checker superuser` only for specific automated commands. This mirrors Fineract's `isCheckerSuperUser` ([V] `PortfolioCommandSourceWritePlatformServiceImpl.java:80`).
+- [V] P1 (2026-12-09), `src/platform/maker-checker`, `CommandBus.approve`, `/permissions`, `/makercheckers`:
+  - `maker_checker_config` gained `threshold_currency`. Amounts up to the threshold in that currency run at once; larger amounts, other currencies and commands without an amount are held.
+  - The held row is immutable, like every `command_log` row. Its decision (SUCCEEDED or FAILED on approval, REJECTED on rejection or withdrawal, EXPIRED) is a new row with `held_command_id`, `maker_id` and `checker_id`. `maker_checker_request` holds the inbox state, can be decided only once, and cannot be deleted by the tenant role.
+  - Approval runs as the maker with the maker's **current** permissions and skips transaction limits (the checker approved the amount). A command over a limit is held rather than refused when its permission has maker-checker.
+  - Exempt from holding: platform principals (the clock, a platform administrator's override) and principals granted `CHECKER_SUPER_USER` explicitly. `ALL_FUNCTIONS` alone does not exempt, so an administrator cannot skip four-eyes by accident [A: Fineract may treat ALL_FUNCTIONS as checker super user here].
+  - The inbox shows only entries the caller may check. Office-hierarchy filtering arrives with offices.
 
 ## 4. Multi-tenancy
 
@@ -84,5 +90,30 @@ Token validation is a single Express middleware. It sets `req.principal = {tenan
 | PII | BVN and NIN encrypted (AES-256-GCM, KMS-wrapped data key) plus HMAC hash for lookup. Phone and email in clear (needed for search) but excluded from logs |
 | Webhooks | HMAC-SHA256 signature (`X-FM-Signature: t=<ts>,v1=<hex>`), 5 min timestamp tolerance, per-subscription secret rotation |
 | Admin surfaces | Bull Board and MCP are disabled in production, or exposed only behind VPN with `PLATFORM_ADMIN` (ADR-008) |
-| Dependency hygiene | `npm audit` in CI, Renovate, SBOM (CycloneDX) per build |
+| Dependency hygiene | `npm audit` in CI, Renovate, SBOM (CycloneDX) per build. [V] S12: CycloneDX SBOM and a Trivy scan of the image (fixable HIGH/CRITICAL fail the build) in `.github/workflows/ci.yml`; Trivy covers the npm dependencies in the image. Renovate not set up yet |
 | Pen-test | Before the first production tenant cut-over (gate G-SEC in the roadmap) |
+
+## 6. G0 security review (2026-12-09)
+
+Scope: everything on `feat/p0-foundations` that authenticates, authorises or isolates. That is OAuth2 client credentials, compat Basic with IP allow-lists, token signing and rotation, `/authentication`, `/userdetails`, route access rules, tenant resolution, tenant and capability DB roles, the `TxHandle` role guard, command-bus idempotency and the audit chain, log redaction, MCP, and the S12 entry points (channel-api, report-worker, Dockerfile, compose, CI).
+
+**Holds up.**
+- Tokens: HS256 only, verified by `kid`, with issuer, audience, `typ` and expiry checked. A deactivated or re-tenanted client's tokens stop within 30 s.
+- Secrets: argon2id. Unknown clients cost the same as known ones (dummy hash).
+- Tenancy: the tenant comes from the credential only, and a mismatched tenant header gets 403. Suspended tenants are read-only. Every tenant transaction runs under the tenant's DB role, and capability handlers under their capability's role.
+- Routes: every route has an access rule, checked for 401 and 403 by the route-table test.
+- SQL: values always go in as bind parameters. The only interpolated identifiers are constants or `quoteIdent` of validated names.
+- Logs: redacted before any transport (log-capture test).
+- MCP: platform-admin token only, and no financial tables exposed.
+
+| # | Finding | Severity | Status |
+|---|---|---|---|
+| 1 | `TRUST_PROXY=yes` made Express trust every `X-Forwarded-For` hop, so a caller chose `req.ip`. With a leaked compat Basic credential (R-SEC-01) anyone could claim an allow-listed address and pass the IP allow-list, and evade the per-IP rate limit | High (behind a load balancer) | **Fixed.** `src/config/trust-proxy.ts`: `yes` is one hop; hop counts or proxy CIDRs otherwise; never "all". Test: `test/platform/config/trust-proxy.test.ts` |
+| 2 | `NODE_ENV` defaults to `development`. A deployment that forgets it fails open: MCP on with anonymous access, an ephemeral token key | Medium (misconfiguration) | **Fixed.** `src/config/boot.ts`: compiled code (`dist/`) refuses to start without an explicit `NODE_ENV`; `npm run dev` from a checkout keeps the default. Test: `test/platform/config/boot.test.ts` |
+| 3 | Unauthenticated callers can make the server run argon2id (19 MiB) per attempt, and the general rate limiter fails open when Redis is slow | Medium (availability) | **Fixed.** `src/platform/iam/throttle.ts` guards every secret check (`/oauth2/token`, compat Basic, `POST /authentication`): a per-IP failure budget kept in Redis (`AUTH_FAILURE_LIMIT` per `AUTH_FAILURE_WINDOW_MS`, default 20 per 5 min), checked before hashing; at most `AUTH_MAX_CONCURRENT_VERIFICATIONS` hashes at once per process (default 16); 429 with `Retry-After` when over either, and also when Redis errors or takes over 1 s (fail closed). Callers whose secret was verified in the last minute and bearer tokens skip it. Test: `test/platform/iam/throttle.test.ts` |
+| 4 | Capability code can call `withCapability` itself and switch to another capability's role | Low (the boundary targets mistakes) | **Fixed.** Lint rule `boundaries/capability-switch` (`eslint-rules/boundaries.js`) rejects any import, re-export or member access of `withCapability` outside `src/platform` and `src/kernel`. Test: `test/platform/lint/boundaries.test.ts` |
+| 5 | A verified client secret is cached for 60 s per process, so a secret removed by rotation still works for up to 60 s | Low | Accepted: rotation keeps both secrets valid by design; deactivation is checked on every request |
+| 6 | The role guard on `TxHandle` is a pattern match, not a parser | Low | Accepted, documented (ADR-003 amendment): it stops mistakes; all SQL uses bind parameters |
+
+Not reviewed here: human users, OIDC and MFA (not built), webhooks (P5), PII encryption (P1 clients) and maker-checker (P1). The pen test stays at gate G-SEC.
+

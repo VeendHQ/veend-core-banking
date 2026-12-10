@@ -16,7 +16,9 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       'ALL_FUNCTIONS_READ',
       ...crud('USER', 'ROLE', 'LOANPRODUCT', 'CHARGE', 'OFFICE', 'STAFF', 'PAYMENTTYPE', 'WEBHOOK'),
       'UPDATE_CONFIGURATION',
-      'UPDATE_MAKERCHECKER'
+      'UPDATE_MAKERCHECKER',
+      // Fineract's PUT /permissions: which commands need a checker (maker-checker, P1).
+      'UPDATE_PERMISSION'
     ]
   },
   { name: 'AUDITOR', description: 'Reads everything, including the audit log; changes nothing', permissions: ['ALL_FUNCTIONS_READ'] },

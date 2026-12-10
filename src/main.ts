@@ -6,10 +6,12 @@
  * The process type comes from the first argument, else PROCESS_TYPE, else `api`. It must be one the
  * deployment profile runs (DEPLOYMENT_PROFILE, src/config/profiles.ts): `channel-api` and
  * `report-worker` start only under `bank`. Anything else exits with status 1 before connecting to
- * anything. Every log entry carries the process type and the profile.
+ * anything. So does compiled code started without NODE_ENV (./config/boot.ts). Every log entry carries
+ * the process type and the profile.
  */
 
 import { activeProfile, assertProcessAllowed, type ProcessType } from './config/profiles.js';
+import { assertNodeEnvExplicit } from './config/boot.js';
 import log, { setLogContext } from './services/logger/index.js';
 
 const ENTRIES: Record<ProcessType, () => Promise<unknown>> = {
@@ -25,6 +27,7 @@ async function main(): Promise<void> {
   const profile = activeProfile();
   let type: ProcessType;
   try {
+    assertNodeEnvExplicit();
     type = assertProcessAllowed(requested, profile);
   } catch (err) {
     log.error((err as Error).message, { process: requested, profile: profile.name });

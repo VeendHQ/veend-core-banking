@@ -13,6 +13,7 @@ import { COMMAND_RESULT_FIELDS, enumOption } from '../../../src/api/fineract/ser
 import { FINERACT_RESOURCES } from '../../../src/api/fineract/resources.js';
 import { tenantData } from '../../../src/api/fineract/tenants.js';
 import { userData } from '../../../src/api/fineract/authentication.js';
+import { auditData } from '../../../src/api/fineract/makercheckers.js';
 import {
   conflict,
   domainRuleViolation,
@@ -71,6 +72,23 @@ describe('Provisional OpenAPI document (docs/api)', () => {
   it('UserData lists exactly the fields /userdetails returns', () => {
     const data = userData({ tenantKey: 'alpha', actorType: 'SERVICE', actorId: 'c', permissions: [], roles: [] });
     expect(props('UserData')).to.deep.equal(keys(data));
+  });
+
+  it('AuditData lists exactly the fields the maker-checker inbox returns', () => {
+    const entry = auditData({
+      commandId: 1,
+      type: 'CREATE_CLIENT',
+      permission: 'CREATE_CLIENT',
+      input: {},
+      makerType: 'SERVICE',
+      makerId: 'svc',
+      status: 'PENDING',
+      submittedAt: new Date(),
+      expiresAt: new Date(),
+      actionName: 'CREATE',
+      entityName: 'CLIENT'
+    });
+    expect(props('AuditData')).to.deep.equal(keys(entry));
   });
 
   it('TenantData lists exactly the fields GET /tenants/{key} returns', () => {

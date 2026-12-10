@@ -8,11 +8,13 @@ import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import log from '../../services/logger/index.js';
 import { TxConflictError, TxTimeoutError } from '../../platform/tx/errors.js';
+import { AuthThrottledError } from '../../platform/iam/throttle.js';
 import {
   CommandInProgressError,
   CommandNotPermittedError,
   CommandValidationError,
   DomainRuleError,
+  EntityNotFoundError,
   IdempotencyKeyInvalidError,
   IdempotencyKeyRequiredError,
   IdempotencyKeyReusedError,
@@ -25,11 +27,13 @@ import {
   idempotentCommandInProgress,
   FineractApiError,
   invalidJson,
+  notFound,
   payloadTooLarge,
   resourceNotServed,
   serverSideError,
   parameterError,
   serviceUnavailable,
+  tooManyRequests,
   unAuthorized,
   validationErrors
 } from './errors.js';
@@ -57,6 +61,7 @@ function commandError(err: unknown): FineractApiError | undefined {
   if (err instanceof IdempotencyKeyReusedError) return idempotencyKeyReused();
   if (err instanceof CommandInProgressError) return idempotentCommandInProgress();
   if (err instanceof DomainRuleError) return domainRuleViolation(err.code, err.message, ...err.args);
+  if (err instanceof EntityNotFoundError) return notFound(err.code, err.message, ...err.args);
   if (err instanceof TransactionLimitExceededError) {
     return domainRuleViolation(err.code, err.message, err.limit.amount.toFixed(), err.limit.currency.code);
   }
@@ -70,6 +75,7 @@ export function toFineractError(err: unknown, resource = 'request'): FineractApi
   const command = commandError(err);
   if (command) return command;
   if (err instanceof TxConflictError) return conflict('unknown', err.reason);
+  if (err instanceof AuthThrottledError) return tooManyRequests();
   if (err instanceof TxTimeoutError) {
     return serviceUnavailable('error.msg.platform.statement.timeout', 'The request took too long and was cancelled. Please try again.');
   }
@@ -86,6 +92,7 @@ export function fineractErrorHandler(err: unknown, req: Request, res: Response, 
     return;
   }
   const error = toFineractError(err, (res.locals[RESOURCE_LOCAL] as string | undefined) ?? 'request');
+  if (err instanceof AuthThrottledError) res.set('Retry-After', String(err.retryAfterSeconds));
   const requestId = (req as Request & { requestId?: string }).requestId;
   if (error.status >= 500) {
     log.error('Fineract API error', { requestId, status: error.status, code: error.body.userMessageGlobalisationCode, err });

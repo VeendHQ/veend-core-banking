@@ -14,7 +14,14 @@
  *   or channel code; a capability imports no channel code. Code outside these folders (config, services,
  *   the framework) is not layered by this rule.
  *
- * Both rules resolve relative specifiers and the `@/` alias (tsconfig paths); package imports are not
+ * boundaries/capability-switch
+ *   Only platform and kernel code may name `withCapability` (src/platform/tx/tx.ts), which switches the
+ *   transaction to another capability's database role. A capability runs under its own role because the
+ *   command bus puts it there; code that switched by itself would step around the S11 boundary on purpose.
+ *   Imports, re-exports and member access (`tx.withCapability`) are all reported, so an alias or a
+ *   namespace import does not hide it (G0 security review, 2026-12-09).
+ *
+ * The import rules resolve relative specifiers and the `@/` alias (tsconfig paths); package imports are not
  * checked. The database enforces the same boundary at run time with one role per capability
  * (src/platform/tenancy/capabilities.ts).
  */
@@ -130,15 +137,60 @@ const downwardOnly = {
   }
 };
 
+const SWITCH = 'withCapability';
+const SWITCH_ALLOWED = new Set(['platform', 'kernel']);
+
+function nameOf(node) {
+  if (!node) return null;
+  if (node.type === 'Identifier') return node.name;
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  return null;
+}
+
+const capabilitySwitch = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Only platform and kernel code may switch capability roles with withCapability (S11, G0 review)' },
+    schema: [],
+    messages: {
+      switch:
+        'withCapability is reserved for src/platform and src/kernel: capability code runs under the role the command bus gives it (S11, ADR-011).'
+    }
+  },
+  create(context) {
+    const s = setup(context);
+    if (!s || SWITCH_ALLOWED.has(s.from.split('/')[0])) return {};
+    const report = (node) => context.report({ node, messageId: 'switch' });
+    return {
+      ImportSpecifier(node) {
+        if (nameOf(node.imported) === SWITCH) report(node);
+      },
+      ExportSpecifier(node) {
+        if (nameOf(node.local) === SWITCH || nameOf(node.exported) === SWITCH) report(node);
+      },
+      MemberExpression(node) {
+        const name = node.computed ? (node.property.type === 'Literal' ? nameOf(node.property) : null) : nameOf(node.property);
+        if (name === SWITCH) report(node.property);
+      },
+      Property(node) {
+        // const { withCapability } = await import('…/tx.js')
+        if (node.parent && node.parent.type === 'ObjectPattern' && nameOf(node.key) === SWITCH) report(node);
+      }
+    };
+  }
+};
+
 export const boundaryRules = {
   'boundaries/contracts-only': 'error',
-  'boundaries/downward-only': 'error'
+  'boundaries/downward-only': 'error',
+  'boundaries/capability-switch': 'error'
 };
 
 export default {
   meta: { name: 'fineract-mod-boundaries' },
   rules: {
     'contracts-only': contractsOnly,
-    'downward-only': downwardOnly
+    'downward-only': downwardOnly,
+    'capability-switch': capabilitySwitch
   }
 };

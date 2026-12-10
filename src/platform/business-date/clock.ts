@@ -12,6 +12,8 @@
  * - **Forward only.** It rolls only when today is after the current business date; a date that operations
  *   moved ahead manually stays until the calendar catches up. After an outage it jumps straight to today
  *   and the event lists the skipped COB dates (BR-PLT-05).
+ * - **Held commands expire.** On the same tick the leader expires maker-checker requests past their TTL
+ *   (BR-PLT-04, src/platform/maker-checker/store.ts).
  */
 
 import pg from 'pg';
@@ -21,6 +23,7 @@ import { CommandBus, commandBus } from '../commands/bus.js';
 import type { Principal } from '../iam/principal.js';
 import { listTenants, type TenantRecord } from '../tenancy/registry.js';
 import { withTenantTx } from '../tx/index.js';
+import { expireRequests } from '../maker-checker/store.js';
 import { todayIn } from './dates.js';
 import { readBusinessDate } from './store.js';
 import './register.js';
@@ -100,6 +103,21 @@ export class BusinessDateClock {
     return rolled;
   }
 
+  /** Expire held maker-checker commands past their TTL in every tenant. Returns how many expired. */
+  async expireHeldCommands(): Promise<number> {
+    let expired = 0;
+    for (const tenant of await this.tenants()) {
+      try {
+        const n = await expireRequests(tenant.key, this.now());
+        if (n > 0) log.info('Held commands expired', { tenant: tenant.key, count: n });
+        expired += n;
+      } catch (err) {
+        log.error('Expiring held commands failed; will retry', { tenant: tenant.key, err });
+      }
+    }
+    return expired;
+  }
+
   /** Try to become the leader. True when this clock holds (or already held) the lock. */
   async acquireLeadership(): Promise<boolean> {
     if (this.lockClient) return true;
@@ -139,7 +157,10 @@ export class BusinessDateClock {
     const tick = () => {
       if (this.stopped) return;
       this.ticking = (async () => {
-        if (await this.acquireLeadership()) await this.rollAll();
+        if (await this.acquireLeadership()) {
+          await this.rollAll();
+          await this.expireHeldCommands();
+        }
       })()
         .catch((err: unknown) => log.error('Business date clock tick failed', { err }))
         .finally(() => {

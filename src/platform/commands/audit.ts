@@ -14,7 +14,11 @@ import type { EntityChange } from './define.js';
 import type { ErrorSummary } from './errors.js';
 import { readBusinessDate } from '../business-date/store.js';
 
-export type FinalStatus = 'SUCCEEDED' | 'FAILED' | 'REJECTED';
+/**
+ * A row's status. Every row is final for what it records: PENDING_APPROVAL records that a command was
+ * held for a checker (maker-checker); its decision is a later row with `heldCommandId` pointing back.
+ */
+export type FinalStatus = 'SUCCEEDED' | 'FAILED' | 'REJECTED' | 'PENDING_APPROVAL' | 'EXPIRED';
 
 export interface CommandLogEntry {
   /** Reserved with `reserveCommandId`; reserved here when absent. */
@@ -35,6 +39,12 @@ export interface CommandLogEntry {
   submittedAt: Date;
   /** The business date the row is written on; read in the transaction when absent. */
   businessDate?: string;
+  /** Maker-checker: who made and who checked the held command this row decides. */
+  makerId?: string;
+  checkerId?: string;
+  approvedAt?: Date;
+  /** Maker-checker: the PENDING_APPROVAL row this row decides. */
+  heldCommandId?: number;
 }
 
 const SEP = '\u001f';
@@ -69,8 +79,10 @@ export async function appendCommandLog(tx: TxHandle, entry: CommandLogEntry): Pr
   await tx.execute(
     `INSERT INTO command_log (id, chain_seq, type, permission_code, entity, entity_id, actor_type, actor_id, status,
                               payload_canonical, payload_hash, idempotency_key, amount, currency, result, error,
-                              submitted_at, finished_at, prev_hash, hash, business_date)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17, $18, $19, $20, $21)`,
+                              submitted_at, finished_at, prev_hash, hash, business_date,
+                              maker_id, checker_id, approved_at, held_command_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17, $18, $19, $20, $21,
+             $22, $23, $24, $25)`,
     [
       id,
       seq.toString(),
@@ -92,7 +104,11 @@ export async function appendCommandLog(tx: TxHandle, entry: CommandLogEntry): Pr
       finishedAt,
       head.last_hash,
       hash,
-      businessDate
+      businessDate,
+      entry.makerId ?? null,
+      entry.checkerId ?? null,
+      entry.approvedAt ?? null,
+      entry.heldCommandId ?? null
     ]
   );
   await tx.execute('UPDATE command_chain SET last_seq = $1, last_hash = $2', [seq.toString(), hash]);

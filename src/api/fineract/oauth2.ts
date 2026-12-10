@@ -16,6 +16,7 @@
 import express, { type Request, type Response, type Router } from 'express';
 import { authenticateClient } from '../../platform/iam/clients.js';
 import { issueAccessToken } from '../../platform/iam/tokens.js';
+import { AuthThrottledError } from '../../platform/iam/throttle.js';
 import { tenantDirectory } from '../../platform/tenancy/registry.js';
 import { parseBasic } from './authenticate.js';
 
@@ -53,7 +54,14 @@ async function token(req: Request, res: Response): Promise<void> {
       : fail(res, 400, 'unsupported_grant_type', 'Only client_credentials is supported.');
   }
 
-  const client = await authenticateClient({ clientId, secret, ip: req.ip });
+  let client;
+  try {
+    client = await authenticateClient({ clientId, secret, ip: req.ip });
+  } catch (err) {
+    if (!(err instanceof AuthThrottledError)) throw err;
+    res.set('Retry-After', String(err.retryAfterSeconds));
+    return fail(res, 429, 'invalid_request', 'Too many authentication attempts. Try again later.');
+  }
   if (!client) return fail(res, 401, 'invalid_client', 'Client authentication failed.', Boolean(basic));
 
   const requested = typeof body.scope === 'string' ? body.scope.split(' ').filter(Boolean) : [];

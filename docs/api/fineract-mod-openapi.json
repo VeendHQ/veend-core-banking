@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.5.0-s11",
+    "version": "0.6.0-p1",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -648,6 +648,386 @@
           }
         }
       }
+    },
+    "/api/v1/permissions": {
+      "get": {
+        "tags": [
+          "Permissions"
+        ],
+        "summary": "The permission catalogue; with makerCheckerable=true, which permissions need a checker",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "makerCheckerable",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Only the maker-checkable permissions (not READ_*, *_CHECKER or special); `selected` is whether maker-checker is enabled"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PermissionData"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Permissions"
+        ],
+        "summary": "Enable or disable maker-checker per permission (UPDATE_PERMISSION)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PermissionsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated; `changes` lists what changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/makercheckers": {
+      "get": {
+        "tags": [
+          "Maker Checker (or 4-eye) functionality"
+        ],
+        "summary": "The checker inbox: held commands the caller may check, oldest first",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "actionName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "e.g. CREATE"
+          },
+          {
+            "name": "entityName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "e.g. CLIENT"
+          },
+          {
+            "name": "makerId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The maker's id"
+          },
+          {
+            "name": "makerDateTimeFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "yyyy-MM-dd[ HH:mm:ss] in the tenant timezone, or ISO-8601 with an offset"
+          },
+          {
+            "name": "makerDateTimeTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "As makerDateTimeFrom"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entries awaiting approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/makercheckers/searchtemplate": {
+      "get": {
+        "tags": [
+          "Maker Checker (or 4-eye) functionality"
+        ],
+        "summary": "Search options for the inbox",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Action and entity names that can be held",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MakerCheckerSearchTemplate"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/makercheckers/{auditId}": {
+      "post": {
+        "tags": [
+          "Maker Checker (or 4-eye) functionality"
+        ],
+        "summary": "Approve a held command (runs it as the maker); `command=reject` rejects it",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "auditId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The held command's audit id (`commandId` of the held response)"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "approve",
+                "reject"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "approve: the command's result, with commandId = auditId; reject: { auditId }",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandProcessingResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MakerCheckerAuditId"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Maker Checker (or 4-eye) functionality"
+        ],
+        "summary": "`command=reject` rejects a held command; without it, its maker (or a checker) withdraws it",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "auditId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The held command's audit id (`commandId` of the held response)"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reject"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MakerCheckerAuditId"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1175,6 +1555,164 @@
           }
         },
         "description": "BUSINESS_DATE also sets COB_DATE to the day before. Neither date moves backwards, and the business date moves at most one day past today in the tenant timezone without a platform administrator (403 domain rule; stricter than Fineract)."
+      },
+      "PermissionData": {
+        "type": "object",
+        "required": [
+          "grouping",
+          "code",
+          "selected"
+        ],
+        "properties": {
+          "grouping": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "entityName": {
+            "type": "string"
+          },
+          "actionName": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "makerCheckerThreshold": {
+            "type": "object",
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "properties": {
+              "amount": {
+                "type": "number"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "description": "[Extension] amounts up to this, in its currency, run without a checker",
+            "x-fineract-mod-extension": true
+          }
+        }
+      },
+      "PermissionsRequest": {
+        "type": "object",
+        "properties": {
+          "permissions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Permission code → maker-checker enabled"
+          },
+          "makerCheckerThresholds": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "amount",
+                "currency"
+              ],
+              "properties": {
+                "amount": {
+                  "type": "number"
+                },
+                "currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                }
+              },
+              "nullable": true
+            },
+            "description": "[Extension] permission code → threshold, or null to remove it",
+            "x-fineract-mod-extension": true
+          }
+        }
+      },
+      "AuditData": {
+        "type": "object",
+        "required": [
+          "id",
+          "actionName",
+          "entityName",
+          "maker",
+          "madeOnDate",
+          "processingResult",
+          "commandAsJson"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "actionName": {
+            "type": "string"
+          },
+          "entityName": {
+            "type": "string"
+          },
+          "maker": {
+            "type": "string"
+          },
+          "madeOnDate": {
+            "type": "string",
+            "format": "date-time",
+            "description": "[A version] Fineract's date-time format is not verified (D12)"
+          },
+          "processingResult": {
+            "type": "string",
+            "example": "Awaiting Approval"
+          },
+          "commandAsJson": {
+            "type": "string"
+          },
+          "expiresOnDate": {
+            "type": "string",
+            "format": "date-time",
+            "description": "[Extension] when it expires unchecked (BR-PLT-04)",
+            "x-fineract-mod-extension": true
+          }
+        }
+      },
+      "MakerCheckerSearchTemplate": {
+        "type": "object",
+        "properties": {
+          "appUsers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Empty until /users (P1)"
+          },
+          "actionNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entityNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "MakerCheckerAuditId": {
+        "type": "object",
+        "required": [
+          "auditId"
+        ],
+        "properties": {
+          "auditId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       }
     },
     "parameters": {

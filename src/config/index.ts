@@ -54,7 +54,10 @@ const config: Config = {
   enableMcp: resolveMcpEnabled({ requested: env.ENABLE_MCP === true, nodeEnv: env.NODE_ENV }),
   auth: {
     tokenSigningKey: env.AUTH_TOKEN_SIGNING_KEY,
-    previousTokenSigningKey: env.AUTH_TOKEN_PREVIOUS_SIGNING_KEY
+    previousTokenSigningKey: env.AUTH_TOKEN_PREVIOUS_SIGNING_KEY,
+    failureLimit: env.AUTH_FAILURE_LIMIT,
+    failureWindowMs: env.AUTH_FAILURE_WINDOW_MS,
+    maxConcurrentVerifications: env.AUTH_MAX_CONCURRENT_VERIFICATIONS
   },
   mcpServerName: env.MCP_SERVER_NAME,
   database: {

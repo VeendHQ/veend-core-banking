@@ -2,10 +2,15 @@
  * The command bus (ADR-005; processing §1). Every state change goes through `execute`:
  *
  *   authorise → validate → idempotency key → transaction {
- *     idempotency lock and lookup (replay, 409, or wait then 425) → transaction limits →
+ *     idempotency lock and lookup (replay, 409, or wait then 425) →
+ *     maker-checker and transaction limits (hold for a checker, or refuse) →
  *     handler (under its capability's DB role, S11) →
  *     command_log (SUCCEEDED, hash chain) → entity_audit → outbox events → stored response
  *   } → commit
+ *
+ * - Maker-checker (FR-PLT-06, src/platform/maker-checker/store.ts): a command whose permission needs a
+ *   checker is validated, recorded as PENDING_APPROVAL and answered with its `commandId`; the handler
+ *   does not run. `approve` runs it later, as the maker, against the state at that time.
  *
  * - One command is one transaction (R1). Any error rolls all of it back, the stored response included,
  *   so a retry with the same key runs again.
@@ -22,11 +27,24 @@
 import config from '../../config/index.js';
 import log from '../../services/logger/index.js';
 import type { Principal } from '../iam/principal.js';
-import { hasPermission } from '../iam/permissions.js';
+import { grantsOf, hasPermission } from '../iam/permissions.js';
 import type { Money } from '../money/index.js';
 import { readBusinessDate } from '../business-date/store.js';
 import { tenantDirectory } from '../tenancy/registry.js';
-import { currentTx, TxConflictError, TxUsageError, withCapability, withTenantTx, type TxHandle } from '../tx/index.js';
+import { currentTx, TxConflictError, TxTimeoutError, TxUsageError, withCapability, withTenantTx, type TxHandle } from '../tx/index.js';
+import type { TenantRecord } from '../tenancy/registry.js';
+import {
+  CHECKER_SUPER_USER,
+  decideRequest,
+  insertRequest,
+  loadCheckable,
+  lockPending,
+  makerCheckerEvent,
+  needsApproval,
+  readPolicy,
+  ttlHours,
+  type MakerCheckerRequest
+} from '../maker-checker/store.js';
 import { appendCommandLog, reserveCommandId, writeEntityAudit, type FinalStatus } from './audit.js';
 import { commandRegistry, type CommandDefinition, type CommandRegistry, type EntityChange } from './define.js';
 import {
@@ -67,6 +85,8 @@ export interface CommandOutcome {
   /** True when this is a stored response to an earlier identical request. */
   servedFromCache: boolean;
   commandId?: number;
+  /** True when the command is held for a checker (maker-checker) and has not run. */
+  pending?: boolean;
 }
 
 interface Flight {
@@ -82,6 +102,8 @@ interface Prepared {
   amount?: Money;
   claim?: IdempotencyClaim;
   submittedAt: Date;
+  /** Set when a checker approves a held command: it runs as the maker, without holding or limits. */
+  approval?: { request: MakerCheckerRequest; checker: Principal; approvedAt: Date };
 }
 
 function replay(status: number, json: string, commandId?: number): CommandOutcome {
@@ -167,9 +189,11 @@ export class CommandBus {
           const stored = await claimKey(tx, principal.actorId, claim, this.inFlightWaitMs, config.database.lockTimeoutMs);
           if (stored) return replay(stored.status, stored.json, stored.commandId);
         }
+        // A second checker deciding the same command waits here, then finds it decided.
+        if (prepared.approval) await lockPending(tx, prepared.approval.request.commandId);
         stage.running = true;
         const businessDate = await readBusinessDate(tx);
-        if (prepared.amount) await checkTransactionLimits(tx, tenantKey, principal, definition.permission, prepared.amount, businessDate);
+        if (!prepared.approval && (await this.mustHold(tx, prepared, businessDate))) return this.hold(tx, prepared, tenant, businessDate);
 
         const commandId = await reserveCommandId(tx);
         const changes: EntityChange[] = [];
@@ -195,7 +219,9 @@ export class CommandBus {
             events.push(event);
           }
         }));
-        const body = commandProcessingResult(output.result ?? {});
+        const { approval } = prepared;
+        // An approval answers with the audit id, as Fineract's approve does.
+        const body = commandProcessingResult({ ...(approval ? { commandId: approval.request.commandId } : {}), ...(output.result ?? {}) });
         const json = JSON.stringify(body);
         // Rows record the business date as it stands when they are written (a date change records the new one).
         const writtenOn = await readBusinessDate(tx);
@@ -208,22 +234,122 @@ export class CommandBus {
           result: body
         });
         await writeEntityAudit(tx, commandId, changes);
+        if (approval) {
+          await decideRequest(tx, approval.request.commandId, {
+            status: 'APPROVED',
+            checker: approval.checker,
+            decidedAt: approval.approvedAt,
+            outcomeCommandId: commandId
+          });
+          events.push(makerCheckerEvent('approved', approval.request, { checkerId: approval.checker.actorId, outcomeCommandId: commandId }));
+        }
         await addOutboxEvents(tx, events, { commandId, businessDate: writtenOn });
         if (claim) await storeResponse(tx, principal.actorId, claim, { status: 200, json, commandId });
         return { status: 200, body, json, servedFromCache: false, commandId };
       });
     } catch (err) {
       if (!stage.running) {
-        if (err instanceof TxConflictError && err.reason === 'LOCK_TIMEOUT') throw new CommandInProgressError();
+        if (claim && err instanceof TxConflictError && err.reason === 'LOCK_TIMEOUT') throw new CommandInProgressError();
         throw err;
       }
       return this.refuse(prepared, err instanceof TransactionLimitExceededError ? 'REJECTED' : 'FAILED', err);
     }
   }
 
+  /**
+   * Whether the command waits for a checker: its permission has maker-checker enabled and the amount is
+   * over the threshold, or it is over a transaction limit (FR-PLT-11, held instead of refused when the
+   * permission has maker-checker). Platform principals are never held, nor principals granted
+   * CHECKER_SUPER_USER itself (Fineract's `isCheckerSuperUser`, security-tenancy §3; ALL_FUNCTIONS alone
+   * does not count, so an administrator cannot skip four-eyes by accident).
+   */
+  private async mustHold(tx: TxHandle, prepared: Prepared, businessDate: string): Promise<boolean> {
+    const { definition, principal, amount } = prepared;
+    const exempt = principal.actorType === 'PLATFORM' || principal.permissions.includes(CHECKER_SUPER_USER);
+    const policy = exempt ? { enabled: false } : await readPolicy(tx, definition.permission);
+    if (needsApproval(policy, amount)) return true;
+    if (!amount) return false;
+    try {
+      await checkTransactionLimits(tx, principal.tenantKey, principal, definition.permission, amount, businessDate);
+      return false;
+    } catch (err) {
+      if (policy.enabled && err instanceof TransactionLimitExceededError) return true;
+      throw err;
+    }
+  }
+
+  /** Record a held command (PENDING_APPROVAL) and its inbox entry, and answer with its audit id. */
+  private async hold(tx: TxHandle, prepared: Prepared, tenant: TenantRecord, businessDate: string): Promise<CommandOutcome> {
+    const { definition, principal, claim } = prepared;
+    if (principal.actorType === 'PLATFORM') throw new TxUsageError('Platform principals are never held for a checker');
+    const commandId = await reserveCommandId(tx);
+    await appendCommandLog(tx, { ...this.logFields(prepared, 'PENDING_APPROVAL'), id: commandId, businessDate });
+    const request = {
+      commandId,
+      type: definition.type,
+      permission: definition.permission,
+      input: prepared.input ?? {},
+      makerType: principal.actorType,
+      makerId: principal.actorId,
+      submittedAt: prepared.submittedAt,
+      expiresAt: new Date(prepared.submittedAt.getTime() + ttlHours(tenant.config) * 3_600_000)
+    };
+    await insertRequest(tx, request);
+    await addOutboxEvents(tx, [makerCheckerEvent('held', request)], { commandId, businessDate });
+    const body = commandProcessingResult({ commandId });
+    const json = JSON.stringify(body);
+    if (claim) await storeResponse(tx, principal.actorId, claim, { status: 200, json, commandId });
+    return { status: 200, body, json, servedFromCache: false, commandId, pending: true };
+  }
+
+  /**
+   * Approve a held command (Fineract `POST /makercheckers/{auditId}?command=approve`; BR-PLT-03). The
+   * checker needs `<PERMISSION>_CHECKER` or CHECKER_SUPER_USER and is not the maker. The request is
+   * validated again and runs as the maker, with the maker's current permissions, against current state,
+   * without maker-checker or transaction limits (the checker has approved it). If it fails, the held
+   * command becomes FAILED with the reason and the error is thrown; a transient failure (lock or
+   * statement timeout) leaves it pending, so it can be approved again.
+   */
+  async approve(auditId: number, checker: Principal): Promise<CommandOutcome> {
+    if (currentTx()) throw new TxUsageError('A command opens its own transaction; do not approve one inside another');
+    if (checker.tenantKey === null) throw new CommandNotPermittedError('CHECKER_SUPER_USER');
+    const approvedAt = this.now();
+    const request = await loadCheckable(checker.tenantKey, auditId, checker, approvedAt);
+    const definition = this.registry.get(request.type);
+    const grants = await grantsOf(checker.tenantKey, request.makerType, request.makerId);
+    const maker: Principal & { tenantKey: string } = Object.freeze({
+      tenantKey: checker.tenantKey,
+      actorType: request.makerType,
+      actorId: request.makerId,
+      permissions: grants.permissions,
+      roles: grants.roles
+    });
+    const prepared: Prepared = { definition, principal: maker, input: request.input, submittedAt: request.submittedAt, approval: { request, checker, approvedAt } };
+    if (!hasPermission(maker.permissions, definition.permission)) {
+      return this.refuse(prepared, 'FAILED', new CommandNotPermittedError(definition.permission));
+    }
+    const parsed = definition.schema.safeParse(request.input);
+    if (!parsed.success) return this.refuse(prepared, 'FAILED', new CommandValidationError(definition.resource ?? 'request', parsed.error));
+    prepared.payload = parsed.data;
+    try {
+      prepared.amount = definition.amountOf?.(parsed.data);
+    } catch (err) {
+      return this.refuse(prepared, 'FAILED', err);
+    }
+    return this.run(prepared);
+  }
+
   private logFields(prepared: Prepared, status: FinalStatus) {
-    const { definition, principal } = prepared;
+    const { definition, principal, approval } = prepared;
     return {
+      ...(approval
+        ? {
+            makerId: principal.actorId,
+            checkerId: approval.checker.actorId,
+            approvedAt: approval.approvedAt,
+            heldCommandId: approval.request.commandId
+          }
+        : {}),
       type: definition.type,
       permission: definition.permission,
       actorType: principal.actorType,
@@ -241,8 +367,19 @@ export class CommandBus {
    * cannot be written the command still fails with its own error; the audit failure is logged.
    */
   private async refuse(prepared: Prepared, status: 'FAILED' | 'REJECTED', err: unknown): Promise<never> {
+    const { approval } = prepared;
     try {
-      await withTenantTx(prepared.principal.tenantKey, (tx) => appendCommandLog(tx, { ...this.logFields(prepared, status), error: summariseError(err) }));
+      await withTenantTx(prepared.principal.tenantKey, async (tx) => {
+        const { id } = await appendCommandLog(tx, { ...this.logFields(prepared, status), error: summariseError(err) });
+        // A failed approval closes the held command, unless the failure was transient.
+        if (approval && !isTransient(err)) {
+          const request = await lockPendingOrNone(tx, approval.request.commandId);
+          if (request) {
+            await decideRequest(tx, request.commandId, { status: 'FAILED', checker: approval.checker, decidedAt: approval.approvedAt, outcomeCommandId: id });
+            await addOutboxEvents(tx, [makerCheckerEvent('failed', request, { checkerId: approval.checker.actorId, outcomeCommandId: id })], { commandId: id });
+          }
+        }
+      });
     } catch (auditErr) {
       log.error('Could not record a failed command in command_log', {
         tenant: prepared.principal.tenantKey,
@@ -251,6 +388,18 @@ export class CommandBus {
       });
     }
     throw err;
+  }
+}
+
+function isTransient(err: unknown): boolean {
+  return err instanceof TxConflictError || err instanceof TxTimeoutError || err instanceof CommandInProgressError;
+}
+
+async function lockPendingOrNone(tx: TxHandle, auditId: number): Promise<MakerCheckerRequest | undefined> {
+  try {
+    return await lockPending(tx, auditId);
+  } catch {
+    return undefined;
   }
 }
 

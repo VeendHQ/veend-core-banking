@@ -47,7 +47,15 @@ export interface Config {
   /** Enable MCP server and /mcp/http transport (also enabled when env is development). Every /mcp route needs a platform-admin token (G8). */
   enableMcp: boolean;
   /** OAuth2 access-token signing keys (S7). */
-  auth: { tokenSigningKey?: string; previousTokenSigningKey?: string };
+  auth: {
+    tokenSigningKey?: string;
+    previousTokenSigningKey?: string;
+    /** Failed secret checks allowed per IP per window before 429 (G0 review; src/platform/iam/throttle.ts). */
+    failureLimit: number;
+    failureWindowMs: number;
+    /** Secret checks (argon2id) running at once per process. */
+    maxConcurrentVerifications: number;
+  };
   /** MCP server name (used in Cursor/config and /mcp/info). Set via MCP_SERVER_NAME. */
   mcpServerName: string;
   /** Fineract-Mod PostgreSQL settings (ADR-002, G14). */

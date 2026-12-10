@@ -125,6 +125,23 @@ export class DataIntegrityViolationError extends CommandError {
   }
 }
 
+/**
+ * The command would create something that already exists and the caller asked to be told rather than
+ * given the existing one (Clients `?strictCreate=true`, BR-CLI-02): 409 with this code.
+ */
+export class DuplicateEntityError extends CommandError {
+  readonly name: string = 'DuplicateEntityError';
+  readonly args: readonly unknown[];
+  constructor(
+    readonly code: string,
+    message: string,
+    ...args: unknown[]
+  ) {
+    super(message);
+    this.args = args;
+  }
+}
+
 /** No maker-checker entry has this id in the caller's tenant (Fineract 404 `error.msg.command.id.invalid`). */
 export class MakerCheckerEntryNotFoundError extends EntityNotFoundError {
   readonly name = 'MakerCheckerEntryNotFoundError';

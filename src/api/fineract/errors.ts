@@ -187,6 +187,11 @@ export function conflict(type?: string, identifier?: string): FineractApiError {
   return response(409, `error.msg.platform.service.${t}.conflict`, message, message);
 }
 
+/** 409: the request would create a duplicate (e.g. `error.msg.client.duplicate` with `?strictCreate=true`). */
+export function duplicateEntity(code: string, defaultUserMessage: string, ...args: unknown[]): FineractApiError {
+  return response(409, code, defaultUserMessage, defaultUserMessage, [generalError(code, defaultUserMessage, ...args)]);
+}
+
 /** 409: the loan is locked by close-of-business processing (COBApiFilter). */
 export function loanIsLocked(loanId: number | string): FineractApiError {
   const message = `Loan is locked by the COB job. Loan ID: ${loanId}`;

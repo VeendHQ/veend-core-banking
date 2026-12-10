@@ -4,7 +4,7 @@
  * CREATE_OFFICE and UPDATE_OFFICE run under the kernel role. The head office (id 1) is seeded by the
  * migration and is the only office without a parent. The hierarchy path is computed by a trigger
  * (db/migrations/capability/kernel/0002_organisation.sql); an office cannot move (change parent) once it
- * has child offices or staff. [A] Clients join that rule when the Clients module lands (P1).
+ * has child offices, staff or clients (the clients check is the trigger's, kernel migration 0003).
  */
 
 import { z } from 'zod';
@@ -131,7 +131,7 @@ function hierarchyFixed(): DomainRuleError {
   // [A] Our code: Fineract recomputes the subtree instead; BR-ORG-02 keeps paths stable once used.
   return new DomainRuleError(
     'error.msg.office.hierarchy.cannot.change',
-    'The office has child offices or staff, so its parent cannot change.'
+    'The office has child offices, staff or clients, so its parent cannot change.'
   );
 }
 

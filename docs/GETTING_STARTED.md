@@ -52,12 +52,15 @@ Maker-checker (four-eyes) is off until a tenant admin turns it on per permission
 
 Every tenant starts with its organisation reference data, in the kernel schema: a head office (id 1), NGN and the tenant's base currency enabled, the twelve payment-type rails (`MANUAL` is id 1) and working days set to every day. Tenant admins manage it through Fineract's `/offices`, `/staff`, `/currencies`, `/paymenttypes`, `/holidays` and `/workingdays` (`src/api/fineract/organisation.ts`). Holidays apply once activated (`POST /holidays/{id}?command=activate`). The schedule engine moves due dates with `adjustDueDate` from `src/kernel/organisation/contract.ts`.
 
+Clients are served at Fineract's `/clients` and `/search` (`src/api/fineract/clients.ts`), including veend-tenant's calls C1–C4. Creating a client with the mobile number or BVN of an active client returns that client with `"deduplicated": true` instead of making another; OAuth2 callers can send `?strictCreate=true` to get 409 instead. Mobile numbers are stored in E.164 (`+234…`). BVN and NIN are stored encrypted. Only callers with `READ_CLIENT_PII` (or `ALL_FUNCTIONS`) see them, and a change to them waits for a checker by default (`/makercheckers`).
+
 Each tenant also has one schema and DB role per capability (`t_<key>__lending`, `t_<key>__kernel`, ...), created by `npm run migrate`. A command declared with `capability: 'lending'` runs its handler under the lending role, so it can only use lending and kernel tables. Code under `src/capabilities/` and `src/kernel/` imports other capabilities and kernel areas only through their `contract.ts`; `npm run lint` enforces it (db/migrations/README.md, ADR-011).
 
 A deployment runs one profile, set with `DEPLOYMENT_PROFILE`: `lender` (the default), `treasury` or `bank`. The profile decides which capabilities' API resources are served and which processes may start (`src/config/profiles.ts`). Every process starts through `node dist/main.js <process>`: `api`, `worker`, `clock`, and, under `bank` only, `channel-api` (port `CHANNEL_API_PORT`, 8081) and `report-worker` (reads `DATABASE_REPLICA_URL`). Logs are one JSON object per line on stdout (`LOG_FORMAT=json`, the default outside development and test), with secrets and personal data redacted.
 
 Deployment settings that protect sign-in (G0 security review, `security-tenancy.md` §6):
 
+- `PII_MASTER_KEY` (at least 32 characters) encrypts BVN and NIN. Production refuses to start without it; elsewhere a fixed development key is used. To rotate, move the old key to `PII_PREVIOUS_MASTER_KEY` and set a new one. Keep it as safe as a database backup: without it the stored BVNs cannot be read.
 - `NODE_ENV` must be set for compiled code (`node dist/...`); the process refuses to start without it. The image and compose set `production`.
 - `TRUST_PROXY`: `no` (default), `yes` (one proxy hop), a hop count, or a comma-separated list of proxy CIDRs. It never trusts every hop, so callers cannot choose their own IP address.
 - `AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_MS` (default 20 failed sign-ins per address per 5 minutes) and `AUTH_MAX_CONCURRENT_VERIFICATIONS` (default 16 per process). Over either limit, or when Redis is unavailable, sign-in answers 429 with `Retry-After`.
@@ -66,6 +69,7 @@ To run the whole stack in Docker on PostgreSQL 16 and Redis:
 
 ```bash
 export AUTH_TOKEN_SIGNING_KEY=$(openssl rand -hex 32)
+export PII_MASTER_KEY=$(openssl rand -hex 32)
 docker compose up --build                                  # lender: migrate, then api, worker, clock
 DEPLOYMENT_PROFILE=bank docker compose --profile bank up   # adds channel-api and report-worker
 ```

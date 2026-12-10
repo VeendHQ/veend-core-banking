@@ -6,8 +6,9 @@
  * - `read*` functions are for code outside a command (API GET routes): each opens a tenant transaction
  *   under the kernel role (../read.ts).
  * - The functions that take a `TxHandle` run inside a command whose search path includes the kernel
- *   schema (any capability's command does), e.g. `loadCalendar` for the schedule engine and
- *   `paymentTypeByCode` for the transaction modules (organisation §7).
+ *   schema (any capability's command does), e.g. `loadCalendar` for the schedule engine,
+ *   `paymentTypeByCode` for the transaction modules (organisation §7), `findOffice` and `findStaff` for
+ *   clients.
  */
 
 import './register.js';
@@ -40,8 +41,8 @@ export {
   type WorkingDays
 } from './calendar.js';
 export { loadCalendar } from './calendar-store.js';
-export { decoratedName, OFFICE_ORDER_BY, type Office, type OfficeOrderBy, type OfficeQuery } from './offices.js';
-export { type Staff, type StaffQuery, type StaffStatus } from './staff.js';
+export { decoratedName, findOffice, OFFICE_ORDER_BY, officeNotFound, type Office, type OfficeOrderBy, type OfficeQuery } from './offices.js';
+export { findStaff, staffNotFound, type Staff, type StaffQuery, type StaffStatus } from './staff.js';
 export { type OrganisationCurrency } from './currencies.js';
 export { codeFromName, paymentTypeByCode, type PaymentType } from './payment-types.js';
 export { HOLIDAY_STATUSES, type Holiday, type HolidayQuery, type HolidayStatus } from './holidays.js';

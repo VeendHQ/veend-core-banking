@@ -62,7 +62,9 @@ const SENSITIVE_KEYS = new Set([
   'lastname',
   'fullname',
   'displayname',
-  'maidenname'
+  'maidenname',
+  // free-text search (`/search?query=` carries phone numbers and names; Clients C1)
+  'query'
 ]);
 
 /** Endings that make a key sensitive (`newPassword`, `clientSecret`, `refreshToken`, `clientBvn`). */

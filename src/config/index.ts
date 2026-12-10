@@ -59,6 +59,10 @@ const config: Config = {
     failureWindowMs: env.AUTH_FAILURE_WINDOW_MS,
     maxConcurrentVerifications: env.AUTH_MAX_CONCURRENT_VERIFICATIONS
   },
+  pii: {
+    masterKey: env.PII_MASTER_KEY,
+    previousMasterKey: env.PII_PREVIOUS_MASTER_KEY
+  },
   mcpServerName: env.MCP_SERVER_NAME,
   database: {
     url: env.DATABASE_URL,

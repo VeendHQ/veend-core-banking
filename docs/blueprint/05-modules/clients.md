@@ -1,6 +1,6 @@
 # Module: Clients
 
-> Phase: P1 · Priority: P0 (parity) · Status: Spec draft
+> Phase: P1 · Priority: P0 (parity) · Status: Built (P1, 2026-12-10): FR-CLI-01..07; FR-CLI-08..11 and the sub-resources later (§14)
 > Capability: **Financial kernel (L2): party** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `ClientsApiResource`, `m_client`, datatable `userdata`, `SearchApiResource`
 > veend-tenant touchpoints: `createBorrower` (search by phone then create), `getBorrower`, `updateBorrower` (+ `userdata.email`) ([V] D2.2 C1–C4). `Users.clientId` holds the id.
@@ -126,6 +126,20 @@ None. Clients do not post to the GL.
 
 ## 14. Status & gaps
 
-- Not implemented.
+- **Built (P1, 2026-12-10).**
+  - Table: [`db/migrations/capability/kernel/0003_clients.sql`](../../../db/migrations/capability/kernel/0003_clients.sql), in the kernel schema; the kernel role cannot delete clients. Permission codes: `db/migrations/tenant/0008_client_permissions.sql`.
+  - Commands: `src/kernel/clients/`. Routes: `src/api/fineract/clients.ts` (`/clients`, `/search`). Encryption: `src/platform/pii/`. Tests: `test/platform/kernel/clients/`, `test/platform/pii/`.
+- How the built version reads the spec:
+  - FR-CLI-01: no `gender` yet: Fineract takes it as a code value (`genderId`), and codes arrive with Extensibility. `legacy_fineract_id` is there for migration.
+  - FR-CLI-02 / §7 `PiiCipher`: BVN and NIN are sealed with AES-256-GCM under a per-tenant key derived (HKDF) from `PII_MASTER_KEY`; the lookup hash is an HMAC under another derived key. They are sealed in the API layer, before the command bus, so the command log, maker-checker inbox, idempotency store, audit and events never hold them in clear. The encryption is deterministic (the IV comes from the value), so an idempotent retry is byte-identical. `PII_PREVIOUS_MASTER_KEY` keeps old values readable and findable during a rotation. Production refuses to start without the key. [A] KMS envelope encryption replaces the env key when the KMS (security-tenancy §4) is chosen.
+  - FR-CLI-03 / BR-CLI-01: mobile numbers are stored in E.164. `0` + 10 digits and `234…` become `+234…`; `00…` becomes `+…`; anything else must already be E.164. Search matches a number in any of those forms exactly, and otherwise names (contains), account numbers and external ids. Only the `clients` resource is searched.
+  - FR-CLI-04: BVN and NIN change through `PUT /clients/{id}` with only those fields, as the separate command `UPDATE_CLIENTIDENTIFIER`. It is **held for a checker by default** (a tenant can turn that off with `PUT /permissions`). `GET /clients/{id}` shows them only to callers with `READ_CLIENT_PII` or `ALL_FUNCTIONS`, never `ALL_FUNCTIONS_READ`, and logs each disclosure without the values.
+  - FR-CLI-06 / BR-CLI-02 / §12 race: creates take advisory locks on the mobile number and BVN hash before looking for a duplicate, so ten concurrent creates make one client (tested). The partial unique indexes stay as the backstop. BVN wins over mobile number when both match different clients. A pending create is de-duplicated against active clients too. Activation and updates refuse a number or BVN an active client already has (403 `error.msg.client.duplicate.mobileNo` / `.bvn`).
+  - BR-CLI-03: activation must be on or after the office opening and submission dates and not after the business date; the other transitions check their own dates the same way. BR-CLI-04 joins the closure check in P2, when loans exist. BR-CLI-06: the account number is the id padded to 9 digits.
+  - `userdata`: `email` goes to the client's email; other keys are kept under `attributes._legacy.userdata` (BR-EXT-01). Other datatables are refused with 404 until Extensibility. `PUT /datatables/userdata/{id}` arrives with Extensibility.
+  - §9: events `client.created`, `client.updated` (with the changed field names) and `client.closed`, with ids only: no names or contact details.
+  - Reason ids (`closureReasonId` and the others) are accepted and stored but not checked until code values exist.
+- Not served yet: `/clients/{id}/identifiers`, `familymembers`, `documents`, `images`, `charges` (their modules), the summary of FR-CLI-08 (P2, with loans), FR-CLI-09..11 (risk, KYC tier and corporate clients: P5 and P6). `GET /clients/{id}/accounts` answers `{}` until loan and savings accounts exist.
+- [A version] Error codes we could not confirm against Fineract are marked [A] in the code (identity, duplicate and search codes). They are checked when D12 pins the release.
 - [A] Production rule for duplicate phones across inactive clients.
 - [A] Whether `userdata` holds more columns than `email` in production (inspect `x_registered_table`).

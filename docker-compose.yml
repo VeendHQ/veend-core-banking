@@ -1,6 +1,7 @@
 # Fineract-Mod on PostgreSQL 16 and Redis, one image for every process (S12; operations.md).
 #
 #   export AUTH_TOKEN_SIGNING_KEY=$(openssl rand -hex 32)
+#   export PII_MASTER_KEY=$(openssl rand -hex 32)
 #   docker compose up --build                                   # lender profile: api, worker, clock
 #   DEPLOYMENT_PROFILE=bank docker compose --profile bank up    # bank profile: + channel-api, report-worker
 #
@@ -23,6 +24,7 @@ x-app: &app
     REDIS_URL: redis://redis:6379/1
     REDIS_QUEUE_URL: redis://redis:6379/2
     AUTH_TOKEN_SIGNING_KEY: ${AUTH_TOKEN_SIGNING_KEY:?set AUTH_TOKEN_SIGNING_KEY (32+ characters), e.g. openssl rand -hex 32}
+    PII_MASTER_KEY: ${PII_MASTER_KEY:?set PII_MASTER_KEY (32+ characters), e.g. openssl rand -hex 32}
     LOG_FORMAT: json
     MONGO_ENABLED: ${MONGO_ENABLED:-false}
     MONGOLAB_URL: mongodb://mongo:27017/fineract_mod

@@ -56,6 +56,11 @@ export interface Config {
     /** Secret checks (argon2id) running at once per process. */
     maxConcurrentVerifications: number;
   };
+  /** Client PII encryption (Clients FR-CLI-02; src/platform/pii/cipher.ts). */
+  pii: {
+    masterKey?: string;
+    previousMasterKey?: string;
+  };
   /** MCP server name (used in Cursor/config and /mcp/info). Set via MCP_SERVER_NAME. */
   mcpServerName: string;
   /** Fineract-Mod PostgreSQL settings (ADR-002, G14). */

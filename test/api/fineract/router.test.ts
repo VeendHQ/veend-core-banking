@@ -210,7 +210,7 @@ describe('api/fineract: router (S5 acceptance)', function () {
     });
 
     it('answers unknown Fineract paths with a Fineract 404, never the framework shape', async function () {
-      const res = await request(server.app).get('/fineract-provider/api/v1/clients');
+      const res = await request(server.app).get('/fineract-provider/api/v1/loanproducts');
       expect(res.status).to.equal(404);
       expectFineractError(res.body, 404, 'error.msg.resource.not.found');
       expect(res.body).to.not.have.property('status');
@@ -227,9 +227,9 @@ describe('api/fineract: router (S5 acceptance)', function () {
 
     it('accepts bodies above the framework 9,999-byte limit', async function () {
       const res = await request(server.app)
-        .post('/fineract-provider/api/v1/clients')
+        .post('/fineract-provider/api/v1/loanproducts')
         .send({ note: 'x'.repeat(20000) });
-      expect(res.status).to.equal(404); // no /clients route yet: the body got through to routing
+      expect(res.status).to.equal(404); // no /loanproducts route until P2: the body got through to routing
     });
 
     it('sends Cache-Control no-store and echoes a client X-Request-Id', async function () {

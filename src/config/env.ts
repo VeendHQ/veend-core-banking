@@ -77,6 +77,15 @@ export const EnvSchema = z.object({
   AUTH_TOKEN_SIGNING_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** The key before the last rotation: tokens it signed stay valid until they expire (10 minutes). */
   AUTH_TOKEN_PREVIOUS_SIGNING_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
+  /**
+   * Master key for client PII (BVN, NIN): at least 32 characters, e.g. `openssl rand -hex 32`. Each tenant's
+   * encryption and lookup-hash keys are derived from it (src/platform/pii/cipher.ts). Required in production;
+   * elsewhere a fixed development key is used, so data written in development is not protected.
+   * [A] In a deployment the secret manager or KMS provides it at start-up (security-tenancy §4).
+   */
+  PII_MASTER_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
+  /** The master key before the last rotation, to read values encrypted under it until they are re-encrypted. */
+  PII_PREVIOUS_MASTER_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32).optional()),
   /** Failed client-secret checks allowed per IP per window before 429 (src/platform/iam/throttle.ts). */
   AUTH_FAILURE_LIMIT: z.coerce.number().int().positive().default(20),
   AUTH_FAILURE_WINDOW_MS: z.coerce.number().int().positive().default(300_000),

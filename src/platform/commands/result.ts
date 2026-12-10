@@ -29,6 +29,11 @@ export interface CommandProcessingResult {
   subResourceExternalId?: string;
   loanExternalId?: string;
   subResources?: Array<{ resourceId?: number; resourceExternalId?: string }>;
+  /**
+   * [Extension] true when a create found an existing active client with the same mobile number or BVN and
+   * returned it instead of creating another (Clients BR-CLI-02).
+   */
+  deduplicated?: boolean;
 }
 
 export const COMMAND_RESULT_FIELDS: ReadonlyArray<keyof CommandProcessingResult> = [
@@ -50,7 +55,8 @@ export const COMMAND_RESULT_FIELDS: ReadonlyArray<keyof CommandProcessingResult>
   'resourceExternalId',
   'subResourceExternalId',
   'loanExternalId',
-  'subResources'
+  'subResources',
+  'deduplicated'
 ];
 
 /**

@@ -22,6 +22,7 @@ import {
   STAFF_ROUTES,
   WORKING_DAYS_ROUTES
 } from './organisation.js';
+import { CLIENT_ROUTES, SEARCH_ROUTES } from './clients.js';
 
 export interface FineractResource {
   /** Path under /api/v1, starting with a slash, for example `/businessdate`. */
@@ -62,6 +63,9 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/paymenttypes', routes: PAYMENT_TYPE_ROUTES, capability: 'kernel' },
   { path: '/holidays', routes: HOLIDAY_ROUTES, capability: 'kernel' },
   { path: '/workingdays', routes: WORKING_DAYS_ROUTES, capability: 'kernel' },
+  // Clients (P1): the party record, and Fineract's search over it (C1-C4).
+  { path: '/clients', routes: CLIENT_ROUTES, capability: 'kernel' },
+  { path: '/search', routes: SEARCH_ROUTES, capability: 'kernel' },
   { path: '/tenants', routes: TENANT_ROUTES, extension: true, scope: 'platform' }
 ];
 

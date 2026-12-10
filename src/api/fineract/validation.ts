@@ -428,6 +428,12 @@ function fromIssue(resource: string, issue: ZodIssue): ApiParameterError {
         );
       }
       break;
+    case 'custom': {
+      // A rule that names its Fineract code: ctx.addIssue({ code: 'custom', message, params: { fineractCode } }).
+      const fineractCode = (issue.params as { fineractCode?: unknown } | undefined)?.fineractCode;
+      if (typeof fineractCode === 'string') return parameterError(fineractCode, issue.message, parameterName);
+      break;
+    }
     case 'invalid_enum_value':
       return parameterError(
         code('is.not.one.of.expected.enumerations'),

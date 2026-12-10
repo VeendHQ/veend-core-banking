@@ -15,6 +15,7 @@ import { initializeDatabases } from './services/database/init.js';
 import { setupShutdownHandlers } from './services/shutdown.js';
 import { Server } from 'http';
 import { assertTokenKeysConfigured } from './platform/iam/tokens.js';
+import { assertPiiKeyConfigured } from './platform/pii/index.js';
 import { parseTrustProxy } from './config/trust-proxy.js';
 import { authThrottle, RedisFailureStore } from './platform/iam/throttle.js';
 
@@ -27,6 +28,7 @@ let server: Server | null = null;
 async function startServer(): Promise<void> {
   try {
     assertTokenKeysConfigured();
+    assertPiiKeyConfigured();
     // Initialize database connections before starting server
     log.info('Initializing database connections...');
     await initializeDatabases();

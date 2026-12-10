@@ -22,6 +22,8 @@ import {
   staffData,
   workingDaysData
 } from '../../../src/api/fineract/organisation.js';
+import { clientData, searchData } from '../../../src/api/fineract/clients.js';
+import type { Client } from '../../../src/kernel/clients/contract.js';
 import {
   conflict,
   domainRuleViolation,
@@ -181,6 +183,44 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     for (const [name, data] of Object.entries(cases)) {
       it(name, () => expect(props(name)).to.deep.equal(keys(data)));
     }
+  });
+
+  describe('Clients schemas list exactly the fields the serializers emit (every optional field set)', () => {
+    const client: Client = {
+      id: 1,
+      accountNo: '000000001',
+      externalId: 'E1',
+      status: 300,
+      legalForm: 1,
+      officeId: 1,
+      officeName: 'Head Office',
+      staffId: 1,
+      staffName: 'Officer, Lola',
+      firstname: 'Ada',
+      middlename: 'N',
+      lastname: 'Okafor',
+      fullname: 'Ada N Okafor',
+      displayName: 'Ada N Okafor',
+      mobileNo: '+2348031234567',
+      emailAddress: 'a@example.com',
+      dateOfBirth: '1990-01-01',
+      submittedOn: '2027-01-04',
+      submittedBy: 'svc',
+      activationDate: '2027-01-04',
+      activatedBy: 'svc',
+      closedOn: '2027-02-01',
+      closedBy: 'svc',
+      hasBvn: true,
+      hasNin: true,
+      attributes: {},
+      version: 1
+    };
+    it('ClientData', () => expect(props('ClientData')).to.deep.equal(keys(clientData(client, { bvn: '22212345678', nin: '70011122233' }))));
+    it('ClientTimeline (active and closed together)', () => {
+      const timeline = { ...clientData(client).timeline, ...clientData({ ...client, status: 600 }).timeline };
+      expect(props('ClientTimeline')).to.deep.equal(keys(timeline));
+    });
+    it('SearchData', () => expect(props('SearchData')).to.deep.equal(keys(searchData(client))));
   });
 
   const factories: Record<string, FineractApiError> = {

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.7.0-p1",
+    "version": "0.8.0-p1",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -2595,6 +2595,637 @@
           }
         }
       }
+    },
+    "/api/v1/clients": {
+      "get": {
+        "tags": [
+          "Client"
+        ],
+        "summary": "List clients (READ_CLIENT), 200 per page by default, at most 1000",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "officeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Clients of this office and the offices below it"
+          },
+          {
+            "name": "externalId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact external id"
+          },
+          {
+            "name": "displayName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Name contains, case ignored"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "active",
+                "closed",
+                "rejected",
+                "withdrawn"
+              ]
+            },
+            "description": "Status"
+          },
+          {
+            "name": "mobileNo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "[Extension] Exact mobile number, in any accepted form"
+          },
+          {
+            "name": "bvn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "[Extension] Exact BVN (11 digits); matched against its hash"
+          },
+          {
+            "name": "orderBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "displayName",
+                "accountNo",
+                "externalId",
+                "officeId",
+                "submittedOnDate"
+              ]
+            },
+            "description": "Sort column"
+          },
+          {
+            "name": "sortOrder",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ASC",
+                "DESC"
+              ]
+            },
+            "description": "Sort direction"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Rows to skip"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "description": "Page size"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Client"
+        ],
+        "summary": "Create a client (CREATE_CLIENT, C2); an active client with the same mobile number or BVN is answered instead, with deduplicated: true",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "strictCreate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "[Extension] OAuth2 callers only: 409 error.msg.client.duplicate instead of the existing client"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created (or the existing client): officeId, clientId, resourceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{clientId}": {
+      "get": {
+        "tags": [
+          "Client"
+        ],
+        "summary": "One client (READ_CLIENT, C3)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Client id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Client"
+        ],
+        "summary": "Update a client (UPDATE_CLIENT, C4), or its BVN/NIN on their own (UPDATE_CLIENTIDENTIFIER)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Client id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated; `changes` lists what changed (bvn and nin as \"changed\" or \"removed\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Client"
+        ],
+        "summary": "Lifecycle and staff commands (ACTIVATE_, CLOSE_, REJECT_, WITHDRAW_, REACTIVATE_, UNDOREJECT_, UNDOWITHDRAWAL_, ASSIGNSTAFF_, UNASSIGNSTAFF_CLIENT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Client id"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "activate",
+                "close",
+                "reject",
+                "withdraw",
+                "reactivate",
+                "undoRejection",
+                "undoWithdrawal",
+                "assignStaff",
+                "unassignStaff"
+              ]
+            },
+            "description": "The command"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done: officeId, clientId, resourceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/clients/external-id/{externalId}": {
+      "get": {
+        "tags": [
+          "Client"
+        ],
+        "summary": "One client by external id (READ_CLIENT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "externalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "External id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{clientId}/accounts": {
+      "get": {
+        "tags": [
+          "Client"
+        ],
+        "summary": "The client's accounts (READ_CLIENT); empty until loan and savings accounts exist",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Client id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "loanAccounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "savingsAccounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "tags": [
+          "Search API"
+        ],
+        "summary": "Search clients by name, account number, external id or mobile number (READ_CLIENT, C1)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The text; a mobile number in any accepted form matches exactly"
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated; only `clients` is searched, other resources return nothing yet"
+          },
+          {
+            "name": "exactMatch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Whole-value match instead of contains"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SearchData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2760,6 +3391,11 @@
                 }
               }
             }
+          },
+          "deduplicated": {
+            "type": "boolean",
+            "description": "[Extension] true when POST /clients answered an existing active client with the same mobile number or BVN instead of creating one",
+            "x-fineract-mod-extension": true
           }
         }
       },
@@ -3833,6 +4469,471 @@
             "example": "en"
           }
         }
+      },
+      "ClientTimeline": {
+        "type": "object",
+        "properties": {
+          "submittedOnDate": {
+            "$ref": "#/components/schemas/FineractDate"
+          },
+          "submittedByUsername": {
+            "type": "string"
+          },
+          "activatedOnDate": {
+            "$ref": "#/components/schemas/FineractDate"
+          },
+          "activatedByUsername": {
+            "type": "string"
+          },
+          "closedOnDate": {
+            "$ref": "#/components/schemas/FineractDate"
+          },
+          "closedByUsername": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "submittedOnDate"
+        ]
+      },
+      "ClientData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accountNo": {
+            "type": "string",
+            "example": "000000001",
+            "description": "The id, zero-padded to 9 digits"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "100 clientStatusType.pending, 300 .active, 600 .closed, 700 .rejected, 800 .withdrawn"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "activationDate": {
+            "$ref": "#/components/schemas/FineractDate",
+            "description": "Only while active"
+          },
+          "firstname": {
+            "type": "string"
+          },
+          "middlename": {
+            "type": "string"
+          },
+          "lastname": {
+            "type": "string"
+          },
+          "fullname": {
+            "type": "string",
+            "description": "Entities (legal form 2)"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "mobileNo": {
+            "type": "string",
+            "example": "+2348031234567",
+            "description": "Stored and returned in E.164"
+          },
+          "emailAddress": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "$ref": "#/components/schemas/FineractDate"
+          },
+          "isStaff": {
+            "type": "boolean"
+          },
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "officeName": {
+            "type": "string"
+          },
+          "staffId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "staffName": {
+            "type": "string",
+            "example": "Officer, Lola"
+          },
+          "timeline": {
+            "$ref": "#/components/schemas/ClientTimeline"
+          },
+          "legalForm": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "1 legalFormType.person (PERSON), 2 legalFormType.entity (ENTITY)"
+          },
+          "bvn": {
+            "type": "string",
+            "pattern": "^\\d{11}$",
+            "description": "[Extension] Only for callers with READ_CLIENT_PII (or ALL_FUNCTIONS); each disclosure is logged",
+            "x-fineract-mod-extension": true
+          },
+          "nin": {
+            "type": "string",
+            "pattern": "^\\d{11}$",
+            "description": "[Extension] Only for callers with READ_CLIENT_PII (or ALL_FUNCTIONS); each disclosure is logged",
+            "x-fineract-mod-extension": true
+          }
+        },
+        "required": [
+          "id",
+          "accountNo",
+          "status",
+          "active",
+          "displayName",
+          "isStaff",
+          "officeId",
+          "officeName",
+          "timeline",
+          "legalForm"
+        ]
+      },
+      "ClientPage": {
+        "type": "object",
+        "properties": {
+          "totalFilteredRecords": {
+            "type": "integer"
+          },
+          "pageItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientData"
+            }
+          }
+        },
+        "required": [
+          "totalFilteredRecords",
+          "pageItems"
+        ]
+      },
+      "ClientDatatable": {
+        "type": "object",
+        "properties": {
+          "registeredTableName": {
+            "type": "string",
+            "enum": [
+              "userdata"
+            ],
+            "description": "Only `userdata` until the Extensibility module; others 404"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "`email` sets the client's email; other keys are kept under the client's attributes"
+          }
+        },
+        "required": [
+          "registeredTableName",
+          "data"
+        ]
+      },
+      "ClientRequest": {
+        "type": "object",
+        "properties": {
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "legalFormId": {
+            "type": "integer",
+            "enum": [
+              1,
+              2
+            ],
+            "default": 1
+          },
+          "firstname": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "middlename": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "lastname": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "fullname": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Instead of first and last name; required for legal form 2"
+          },
+          "mobileNo": {
+            "type": "string",
+            "example": "08031234567",
+            "description": "Nigerian local (0…), 234…, +234… or another E.164 number; stored in E.164"
+          },
+          "emailAddress": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 100
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "description": "In `dateFormat` and `locale`",
+            "example": "01 January 2027"
+          },
+          "staffId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "datatables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientDatatable"
+            }
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "activationDate": {
+            "type": "string",
+            "description": "Required when active is true",
+            "example": "01 January 2027"
+          },
+          "submittedOnDate": {
+            "type": "string",
+            "description": "Defaults to the activation date or the business date",
+            "example": "01 January 2027"
+          },
+          "bvn": {
+            "type": "string",
+            "pattern": "^\\d{11}$",
+            "description": "[Extension] Stored encrypted; also used to find duplicates",
+            "x-fineract-mod-extension": true
+          },
+          "nin": {
+            "type": "string",
+            "pattern": "^\\d{11}$",
+            "description": "[Extension] Stored encrypted",
+            "x-fineract-mod-extension": true
+          }
+        },
+        "required": [
+          "officeId"
+        ]
+      },
+      "ClientUpdateRequest": {
+        "description": "Either client fields (UPDATE_CLIENT) or only bvn and/or nin (UPDATE_CLIENTIDENTIFIER), never both",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "legalFormId": {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2
+                ],
+                "default": 1
+              },
+              "firstname": {
+                "type": "string",
+                "maxLength": 50
+              },
+              "middlename": {
+                "type": "string",
+                "maxLength": 50
+              },
+              "lastname": {
+                "type": "string",
+                "maxLength": 50
+              },
+              "fullname": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "Instead of first and last name; required for legal form 2"
+              },
+              "mobileNo": {
+                "type": "string",
+                "example": "08031234567",
+                "description": "Nigerian local (0…), 234…, +234… or another E.164 number; stored in E.164"
+              },
+              "emailAddress": {
+                "type": "string",
+                "format": "email",
+                "maxLength": 100
+              },
+              "externalId": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "dateOfBirth": {
+                "type": "string",
+                "description": "In `dateFormat` and `locale`",
+                "example": "01 January 2027"
+              },
+              "staffId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "datatables": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ClientDatatable"
+                }
+              },
+              "dateFormat": {
+                "type": "string",
+                "example": "dd MMMM yyyy"
+              },
+              "locale": {
+                "type": "string",
+                "example": "en"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "properties": {
+              "bvn": {
+                "type": "string",
+                "pattern": "^\\d{11}$",
+                "nullable": true,
+                "description": "[Extension] null removes it",
+                "x-fineract-mod-extension": true
+              },
+              "nin": {
+                "type": "string",
+                "pattern": "^\\d{11}$",
+                "nullable": true,
+                "description": "[Extension] null removes it",
+                "x-fineract-mod-extension": true
+              }
+            }
+          }
+        ]
+      },
+      "ClientCommandRequest": {
+        "type": "object",
+        "properties": {
+          "activationDate": {
+            "type": "string",
+            "description": "In `dateFormat` and `locale`",
+            "example": "01 January 2027"
+          },
+          "closureDate": {
+            "type": "string",
+            "description": "In `dateFormat` and `locale`",
+            "example": "01 January 2027"
+          },
+          "closureReasonId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rejectionDate": {
+            "type": "string",
+            "description": "In `dateFormat` and `locale`",
+            "example": "01 January 2027"
+          },
+          "rejectionReasonId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "withdrawalDate": {
+            "type": "string",
+            "description": "In `dateFormat` and `locale`",
+            "example": "01 January 2027"
+          },
+          "withdrawalReasonId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reactivationDate": {
+            "type": "string",
+            "description": "In `dateFormat` and `locale`",
+            "example": "01 January 2027"
+          },
+          "reopenedDate": {
+            "type": "string",
+            "description": "In `dateFormat` and `locale`",
+            "example": "01 January 2027"
+          },
+          "staffId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "description": "Each command takes its own date (and optional reason id): activate activationDate, close closureDate, reject rejectionDate, withdraw withdrawalDate, reactivate reactivationDate, undoRejection and undoWithdrawal reopenedDate; assignStaff and unassignStaff take staffId"
+      },
+      "SearchData": {
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "entityAccountNo": {
+            "type": "string"
+          },
+          "entityExternalId": {
+            "type": "string"
+          },
+          "entityName": {
+            "type": "string"
+          },
+          "entityType": {
+            "type": "string",
+            "enum": [
+              "CLIENT"
+            ]
+          },
+          "parentId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "parentName": {
+            "type": "string"
+          },
+          "entityMobileNo": {
+            "type": "string"
+          },
+          "entityStatus": {
+            "$ref": "#/components/schemas/EnumOption"
+          }
+        },
+        "required": [
+          "entityId",
+          "entityAccountNo",
+          "entityName",
+          "entityType",
+          "parentId",
+          "parentName",
+          "entityStatus"
+        ]
       }
     },
     "parameters": {

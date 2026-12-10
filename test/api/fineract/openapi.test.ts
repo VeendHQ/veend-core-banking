@@ -28,6 +28,10 @@ import {
 import { clientData, searchData } from '../../../src/api/fineract/clients.js';
 import { columnHeader, datatableData } from '../../../src/api/fineract/datatables.js';
 import type { Client } from '../../../src/kernel/clients/contract.js';
+import { chargeData, currencyLookup } from '../../../src/api/fineract/charges.js';
+import { loanProductData, type ProductLookups } from '../../../src/api/fineract/loanproducts.js';
+import { loanChargeTemplateData, productDefaults } from '../../../src/api/fineract/loans.js';
+import { toTerms, type Charge, type LoanProduct } from '../../../src/capabilities/lending/contract.js';
 import {
   conflict,
   domainRuleViolation,
@@ -153,6 +157,68 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     for (const [name, data] of Object.entries(cases)) {
       it(name, () => expect(props(name)).to.deep.equal(keys(data)));
     }
+  });
+
+  describe('Lending schemas list exactly the fields the serializers emit (every optional field set)', () => {
+    const NGN = { code: 'NGN', name: 'Nigerian Naira', decimalPlaces: 2, inMultiplesOf: 0, displaySymbol: '₦', enabled: true };
+    const fee: Charge = {
+      id: 1, name: 'Loan service fee', currencyCode: 'NGN', amount: '2', timeType: 8, calculationType: 2, paymentMode: 0,
+      penalty: false, active: true, minCap: '500', maxCap: '5000', feeInterval: 1, feeFrequency: 2
+    };
+    const penalty: Charge = { ...fee, id: 2, name: 'Late fee', timeType: 9, penalty: true };
+    const product: LoanProduct = {
+      id: 1, name: 'Salary advance', shortName: 'SAL', description: 'Payday', externalId: 'SA-1', isSystem: false,
+      startDate: '2027-01-01', closeDate: '2030-12-31', version: 1,
+      terms: toTerms({
+        currencyCode: 'NGN', digitsAfterDecimal: 2, inMultiplesOf: 0, installmentAmountInMultiplesOf: 100,
+        principal: '100000', minPrincipal: '10000', maxPrincipal: '500000',
+        numberOfRepayments: 3, minNumberOfRepayments: 1, maxNumberOfRepayments: 6, repaymentEvery: 1, repaymentFrequencyType: 2,
+        interestRatePerPeriod: '5', minInterestRatePerPeriod: '2.5', maxInterestRatePerPeriod: '10', interestRateFrequencyType: 2,
+        interestType: 1, amortizationType: 1, interestCalculationPeriodType: 1, allowPartialPeriodInterestCalcualtion: false,
+        daysInYearType: 1, daysInMonthType: 1, transactionProcessingStrategyCode: 'mifos-standard-strategy',
+        graceOnPrincipalPayment: 0, graceOnInterestPayment: 0, graceOnInterestCharged: 0, inArrearsTolerance: '0', graceOnArrearsAgeing: 0,
+        overdueDaysForNPA: 90, accountingRule: 4, canUseForTopup: false, charges: [1]
+      }),
+      glMappings: [
+        { role: 'FUND_SOURCE', glAccountId: 5 },
+        { role: 'FUND_SOURCE', glAccountId: 11, paymentTypeId: 1 },
+        { role: 'INCOME_FROM_FEES', glAccountId: 32, chargeId: 1 },
+        { role: 'INCOME_FROM_PENALTIES', glAccountId: 31, chargeId: 2 }
+      ]
+    };
+    const lookups: ProductLookups = {
+      currencies: [NGN],
+      charges: new Map([[1, fee], [2, penalty]]),
+      paymentTypes: new Map([[1, { id: 1, name: 'Manual', description: 'Manual', isCashPayment: false, position: 1, codeName: 'MANUAL', isSystemDefined: true, isActive: true }]]),
+      businessDate: '2027-01-04'
+    };
+    const data = loanProductData(product, lookups);
+    const template = {
+      clientId: 1, clientAccountNo: '000000001', clientName: 'Ada Okafor', clientOfficeId: 1,
+      ...productDefaults(product, lookups),
+      timeline: { expectedDisbursementDate: [2027, 1, 4] },
+      productOptions: [{ id: 1, name: 'Salary advance' }]
+    };
+    const cases: Record<string, object> = {
+      ChargeData: chargeData(fee, currencyLookup([NGN])),
+      LoanProductData: data,
+      PaymentChannelToFundSourceMappingData: data.paymentChannelToFundSourceMappings![0],
+      ChargeToIncomeAccountMappingData: data.feeToIncomeAccountMappings![0],
+      LoanProductAccountingMappings: Object.fromEntries(
+        ['fundSourceAccount', 'loanPortfolioAccount', 'transfersInSuspenseAccount', 'interestOnLoanAccount', 'incomeFromFeeAccount',
+         'incomeFromPenaltyAccount', 'incomeFromRecoveryAccount', 'writeOffAccount', 'overpaymentLiabilityAccount',
+         'receivableInterestAccount', 'receivableFeeAccount', 'receivablePenaltyAccount'].map((k) => [k, { id: 1 }])
+      ),
+      LoanChargeTemplateData: loanChargeTemplateData(fee, currencyLookup([NGN])),
+      LoanTemplateData: template
+    };
+    for (const [name, value] of Object.entries(cases)) {
+      it(name, () => expect(props(name)).to.deep.equal(keys(value)));
+    }
+    it('LoanProductAccountingMappings names a key per GL role', async () => {
+      const { GL_ROLES } = await import('../../../src/capabilities/lending/contract.js');
+      expect(props('LoanProductAccountingMappings')).to.deep.equal(GL_ROLES.map((r) => r.mappingKey).sort());
+    });
   });
 
   it('TenantData lists exactly the fields GET /tenants/{key} returns', () => {
@@ -330,8 +396,11 @@ describe('Provisional OpenAPI document (docs/api)', () => {
         expect(Object.keys(operation.responses), `${method.toUpperCase()} ${path}`).to.include(String(res.status));
       }
     }
+    // A resource is documented by its own path or, while only some of its routes exist, by paths under it
+    // (/loans has only /loans/template so far).
     for (const resource of FINERACT_RESOURCES) {
-      expect(paths, resource.path).to.include(`/api/v1${resource.path}`);
+      const base = `/api/v1${resource.path}`;
+      expect(paths.some((p) => p === base || p.startsWith(`${base}/`)), resource.path).to.equal(true);
     }
   });
 });

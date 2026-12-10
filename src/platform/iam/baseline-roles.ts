@@ -36,7 +36,7 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
   { name: 'AUDITOR', description: 'Reads everything, including the audit log; changes nothing', permissions: ['ALL_FUNCTIONS_READ'] },
   {
     name: 'SERVICE_LENDING',
-    description: 'Lending service client (veend-tenant): clients and the loan lifecycle',
+    description: 'Lending service client (veend-tenant): clients, loan products, charges and the loan lifecycle',
     permissions: [
       'ALL_FUNCTIONS_READ',
       'CREATE_CLIENT',
@@ -48,7 +48,13 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       'REJECT_LOAN',
       'DISBURSE_LOAN',
       'REPAYMENT_LOAN',
-      'ADJUST_LOAN'
+      'ADJUST_LOAN',
+      // P2: veend-tenant keeps its products and charges in step with Fineract (compat P2-P6).
+      'CREATE_LOANPRODUCT',
+      'UPDATE_LOANPRODUCT',
+      'CREATE_CHARGE',
+      'UPDATE_CHARGE',
+      'DELETE_CHARGE'
     ]
   }
 ];

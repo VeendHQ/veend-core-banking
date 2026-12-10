@@ -49,6 +49,15 @@ export async function listCurrencies(tx: TxHandle): Promise<OrganisationCurrency
   return rows.map(currency);
 }
 
+/** One currency by ISO code, enabled or not. */
+export async function findCurrency(tx: TxHandle, code: string): Promise<OrganisationCurrency | undefined> {
+  const [row] = await tx.query<CurrencyRow>(
+    'SELECT code, name, digits_after_decimal, in_multiples_of, display_symbol, enabled FROM currency WHERE code = $1',
+    [code]
+  );
+  return row ? currency(row) : undefined;
+}
+
 /** The enabled currency codes, sorted. */
 export async function enabledCurrencyCodes(tx: TxHandle): Promise<string[]> {
   const rows = await tx.query<{ code: string }>('SELECT code FROM currency WHERE enabled ORDER BY code');

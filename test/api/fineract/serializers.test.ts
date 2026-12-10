@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { Money } from '../../../src/platform/money/index.js';
-import { amount, commandProcessingResult, enumOption, fineractDate } from '../../../src/api/fineract/serializers.js';
+import { amount, apiDecimal, commandProcessingResult, enumOption, fineractDate } from '../../../src/api/fineract/serializers.js';
 
 describe('api/fineract: response representation', function () {
   it('returns business dates as [yyyy, m, d]', function () {
@@ -49,5 +49,16 @@ describe('api/fineract: response representation', function () {
 
   it('leaves out empty changes, as Fineract does', function () {
     expect(commandProcessingResult({ resourceId: 5, changes: {} })).to.deep.equal({ resourceId: 5 });
+  });
+
+  it('emits exact decimals (charge amounts, rates, caps) as JSON numbers, refusing what a double cannot carry', function () {
+    expect(apiDecimal('2.5')).to.equal(2.5);
+    expect(apiDecimal('100000.000000')).to.equal(100000);
+    expect(apiDecimal('-0')).to.equal(0);
+    expect(apiDecimal('1234567890.123456')).to.equal(1234567890.123456);
+    // A full-width NUMERIC(19,6) has more digits than a double carries, as Money.toApiNumber refuses too.
+    expect(() => apiDecimal('1234567890123.123456')).to.throw(RangeError);
+    expect(() => apiDecimal('0.1000000000000000055511151231257827')).to.throw(RangeError);
+    expect(() => apiDecimal('9007199254740993')).to.throw(RangeError);
   });
 });

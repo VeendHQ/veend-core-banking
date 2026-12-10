@@ -1,0 +1,365 @@
+/**
+ * Charges, loan products and the loan template over HTTP (05-modules/charges.md, loan-products.md; P2):
+ * the compat calls P1–P6 and L1 in Fineract's shapes, through the command bus and the lending role.
+ */
+
+import { expect } from 'chai';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import request from 'supertest';
+import { CHARGE_ROUTES } from '../../../../src/api/fineract/charges.js';
+import { CLIENT_ROUTES } from '../../../../src/api/fineract/clients.js';
+import { LOAN_PRODUCT_ROUTES } from '../../../../src/api/fineract/loanproducts.js';
+import { LOAN_ROUTES } from '../../../../src/api/fineract/loans.js';
+import { createFineractRouter } from '../../../../src/api/fineract/router.js';
+import { closePools, getPool } from '../../../../src/platform/db/pg.js';
+import { migratePlatform } from '../../../../src/platform/db/migrator.js';
+import { closeSequelize } from '../../../../src/platform/db/sequelize.js';
+import { provisionTenant } from '../../../../src/platform/tenancy/provisioner.js';
+import { tenantDirectory } from '../../../../src/platform/tenancy/registry.js';
+import { dropAppSchemas, ensureTestDatabase } from '../../helpers/db.js';
+import { principal } from '../../commands/fixtures.js';
+
+const API = '/fineract-provider/api/v1';
+
+type ErrorBody = { userMessageGlobalisationCode: string; errors?: Array<{ userMessageGlobalisationCode: string; parameterName?: string }> };
+
+describe('capabilities/lending over HTTP (P2)', function () {
+  function testAuthenticator(req: Request, _res: Response, next: NextFunction): void {
+    const permissions = req.get('X-Test-Permissions');
+    if (permissions !== undefined) {
+      req.principal = principal({ actorId: 'veend', permissions: permissions.split(',').filter(Boolean), via: req.get('X-Test-Via') === 'BASIC' ? 'BASIC' : 'BEARER' });
+    }
+    next();
+  }
+
+  const app = express()
+    .use(express.json())
+    .use(
+      '/fineract-provider',
+      createFineractRouter({
+        authenticator: testAuthenticator,
+        resources: [
+          { path: '/charges', routes: CHARGE_ROUTES },
+          { path: '/loanproducts', routes: LOAN_PRODUCT_ROUTES },
+          { path: '/loans', routes: LOAN_ROUTES },
+          { path: '/clients', routes: CLIENT_ROUTES }
+        ]
+      })
+    );
+
+  const as = (permissions: string, via: 'BASIC' | 'BEARER' = 'BEARER') => ({
+    get: (path: string) => request(app).get(`${API}${path}`).set('X-Test-Permissions', permissions).set('X-Test-Via', via),
+    post: (path: string, body: object = {}) => request(app).post(`${API}${path}`).set('X-Test-Permissions', permissions).set('X-Test-Via', via).send(body),
+    put: (path: string, body: object) => request(app).put(`${API}${path}`).set('X-Test-Permissions', permissions).set('X-Test-Via', via).send(body),
+    delete: (path: string) => request(app).delete(`${API}${path}`).set('X-Test-Permissions', permissions).set('X-Test-Via', via)
+  });
+  const admin = as('ALL_FUNCTIONS');
+  const veend = as('ALL_FUNCTIONS', 'BASIC');
+  const reader = as('READ_CHARGE,READ_LOANPRODUCT,READ_LOAN');
+  const code = (res: request.Response) => (res.body as ErrorBody).userMessageGlobalisationCode;
+  const firstCode = (res: request.Response) => (res.body as ErrorBody).errors?.[0]?.userMessageGlobalisationCode;
+  const firstParam = (res: request.Response) => (res.body as ErrorBody).errors?.[0]?.parameterName;
+
+  /** veend-tenant's charge (compat P4). */
+  const serviceFee = (overrides: object = {}) => ({
+    name: 'Loan service fee',
+    chargeAppliesTo: 1,
+    currencyCode: 'NGN',
+    amount: 2,
+    chargeTimeType: 8,
+    chargeCalculationType: 2,
+    chargePaymentMode: 0,
+    penalty: false,
+    active: true,
+    minCap: 500,
+    maxCap: 5000,
+    locale: 'en',
+    ...overrides
+  });
+
+  /** veend-tenant's GL ids (compat P2). */
+  const GL = {
+    fundSourceAccountId: 5,
+    loanPortfolioAccountId: 9,
+    interestOnLoanAccountId: 30,
+    incomeFromFeeAccountId: 32,
+    incomeFromPenaltyAccountId: 31,
+    writeOffAccountId: 24,
+    receivableInterestAccountId: 6,
+    receivableFeeAccountId: 10,
+    receivablePenaltyAccountId: 7,
+    transfersInSuspenseAccountId: 8,
+    overpaymentLiabilityAccountId: 19,
+    incomeFromRecoveryAccountId: 33
+  };
+
+  /** veend-tenant's product (compat P2), with the template's first strategy. */
+  const salaryProduct = (overrides: object = {}) => ({
+    name: 'Salary advance',
+    shortName: 'Sal',
+    currencyCode: 'NGN',
+    digitsAfterDecimal: '2',
+    inMultiplesOf: 0,
+    principal: 100000,
+    minPrincipal: 10000,
+    maxPrincipal: 500000,
+    numberOfRepayments: 3,
+    minNumberOfRepayments: 1,
+    maxNumberOfRepayments: 6,
+    repaymentEvery: 1,
+    repaymentFrequencyType: 2,
+    interestRatePerPeriod: 5,
+    minInterestRatePerPeriod: 2.5,
+    maxInterestRatePerPeriod: 10,
+    interestRateFrequencyType: 2,
+    interestType: 1,
+    amortizationType: 1,
+    interestCalculationPeriodType: 1,
+    transactionProcessingStrategyId: 1,
+    accountingRule: 4,
+    charges: [{ id: 1 }],
+    ...GL,
+    locale: 'en',
+    ...overrides
+  });
+
+  before(async function () {
+    await ensureTestDatabase();
+    await dropAppSchemas(getPool());
+    await migratePlatform();
+    tenantDirectory.invalidate();
+    await provisionTenant({ key: 'alpha', name: 'Alpha' });
+  });
+
+  after(async function () {
+    await dropAppSchemas(getPool());
+    await closeSequelize();
+    await closePools();
+  });
+
+  describe('/charges (P4–P6)', function () {
+    it('serves the template with loan charge options', async function () {
+      const t = (await reader.get('/charges/template').expect(200)).body;
+      expect(t.currencyOptions.map((c: { code: string }) => c.code)).to.include('NGN');
+      expect(t.chargeTimeTypeOptions.map((o: { id: number }) => o.id)).to.deep.equal([1, 2, 8, 9]);
+      expect(t.chargeCalculationTypeOptions.map((o: { id: number }) => o.id)).to.deep.equal([1, 2, 3, 4, 5]);
+      expect(t.chargePaymetModeOptions).to.deep.equal([{ id: 0, code: 'chargepaymentmode.regular', value: 'Regular' }]);
+    });
+
+    it('creates veend-tenant\'s service fee and reads it back in Fineract\'s shape', async function () {
+      expect((await veend.post('/charges', serviceFee()).expect(200)).body).to.deep.equal({ resourceId: 1 });
+      const c = (await reader.get('/charges/1').expect(200)).body;
+      expect(c).to.include({ id: 1, name: 'Loan service fee', active: true, penalty: false, amount: 2, minCap: 500, maxCap: 5000 });
+      expect(c.currency).to.include({ code: 'NGN', decimalPlaces: 2 });
+      expect(c.chargeTimeType).to.deep.include({ id: 8 });
+      expect(c.chargeCalculationType).to.deep.include({ id: 2 });
+      expect(c.chargeAppliesTo).to.deep.include({ id: 1 });
+      expect(c.chargePaymentMode).to.deep.include({ id: 0 });
+      expect((await reader.get('/charges').expect(200)).body).to.have.length(1);
+    });
+
+    it('takes feeInterval and feeFrequency together on any time type', async function () {
+      const res = await admin.post('/charges', serviceFee({ name: 'Monthly fee', feeInterval: 1, feeFrequency: 2 })).expect(200);
+      const c = (await reader.get(`/charges/${res.body.resourceId}`).expect(200)).body;
+      expect(c.feeInterval).to.equal(1);
+      expect(c.feeFrequency).to.deep.include({ id: 2 });
+      const half = await admin.post('/charges', serviceFee({ name: 'Half', feeInterval: 1 })).expect(400);
+      expect(firstCode(half)).to.equal('validation.msg.charge.feeFrequency.cannot.be.blank');
+    });
+
+    it('refuses invalid definitions with Fineract\'s codes', async function () {
+      const calc = await admin.post('/charges', serviceFee({ name: 'X', chargeCalculationType: 5 })).expect(400);
+      expect(firstCode(calc)).to.equal('validation.msg.charge.chargeCalculationType.is.not.one.of.expected.enumerations');
+      const caps = await admin.post('/charges', serviceFee({ name: 'X', chargeCalculationType: 1 })).expect(400);
+      expect(firstParam(caps)).to.equal('minCap');
+      const overdue = await admin.post('/charges', serviceFee({ name: 'X', chargeTimeType: 9, minCap: null, maxCap: null })).expect(403);
+      expect(firstCode(overdue)).to.equal('error.msg.charge.overdue.must.be.penalty');
+      const currency = await admin.post('/charges', serviceFee({ name: 'X', currencyCode: 'USD' })).expect(404);
+      expect(firstCode(currency)).to.equal('error.msg.currency.currencyCode.invalid');
+      const duplicate = await admin.post('/charges', serviceFee()).expect(403);
+      expect(code(duplicate)).to.equal('error.msg.charge.duplicate.name');
+    });
+
+    it('updates the amount and reports the change as a number (P5)', async function () {
+      const res = await veend.put('/charges/1', { amount: 2.5, locale: 'en' }).expect(200);
+      expect(res.body).to.deep.equal({ resourceId: 1, changes: { amount: 2.5 } });
+      expect((await reader.get('/charges/1').expect(200)).body.amount).to.equal(2.5);
+    });
+
+    it('deletes an unused charge softly (P6), and answers 404 for it afterwards', async function () {
+      const { resourceId } = (await admin.post('/charges', serviceFee({ name: 'Temporary' })).expect(200)).body;
+      expect((await admin.delete(`/charges/${resourceId}`).expect(200)).body).to.deep.equal({ resourceId });
+      await reader.get(`/charges/${resourceId}`).expect(404);
+      // The name is free again.
+      await admin.post('/charges', serviceFee({ name: 'Temporary' })).expect(200);
+    });
+
+    it('needs READ_CHARGE to read and CREATE_CHARGE to write', async function () {
+      await as('READ_LOANPRODUCT').get('/charges').expect(403);
+      await as('READ_CHARGE').post('/charges', serviceFee({ name: 'Y' })).expect(403);
+    });
+  });
+
+  describe('/loanproducts (P1–P3)', function () {
+    it('serves the template with the standard strategy first (veend-tenant takes [0])', async function () {
+      const t = (await reader.get('/loanproducts/template').expect(200)).body;
+      expect(t.transactionProcessingStrategyOptions[0]).to.include({ id: 1, code: 'mifos-standard-strategy' });
+      expect(t.currency).to.include({ code: 'NGN' });
+      expect(t.accountingRuleOptions.map((o: { id: number }) => o.id)).to.deep.equal([1, 2, 3, 4]);
+      expect(t.chargeOptions.map((c: { id: number }) => c.id)).to.include(1);
+    });
+
+    it('creates veend-tenant\'s product, suffixing a short name already taken (BR-LP-02)', async function () {
+      expect((await veend.post('/loanproducts', salaryProduct()).expect(200)).body).to.deep.equal({ resourceId: 1 });
+      const second = await veend.post('/loanproducts', salaryProduct({ name: 'Salary advance plus' })).expect(200);
+      expect(second.body).to.deep.equal({ resourceId: 2, changes: { shortName: 'Sal1' } });
+      // Other callers get Fineract's refusal.
+      const taken = await admin.post('/loanproducts', salaryProduct({ name: 'Another', shortName: 'SAL' })).expect(403);
+      expect(code(taken)).to.equal('error.msg.product.loan.duplicate.short.name');
+      const name = await admin.post('/loanproducts', salaryProduct({ shortName: 'NEW' })).expect(403);
+      expect(code(name)).to.equal('error.msg.product.loan.duplicate.name');
+    });
+
+    it('reads the product in Fineract\'s shape, with the fields veend-tenant syncs (P1)', async function () {
+      const p = (await reader.get('/loanproducts/1').expect(200)).body;
+      expect(p).to.include({
+        id: 1,
+        name: 'Salary advance',
+        shortName: 'Sal',
+        status: 'loanProduct.active',
+        principal: 100000,
+        minPrincipal: 10000,
+        maxPrincipal: 500000,
+        numberOfRepayments: 3,
+        minNumberOfRepayments: 1,
+        maxNumberOfRepayments: 6,
+        interestRatePerPeriod: 5,
+        minInterestRatePerPeriod: 2.5,
+        maxInterestRatePerPeriod: 10,
+        annualInterestRate: 60,
+        repaymentEvery: 1,
+        transactionProcessingStrategyCode: 'mifos-standard-strategy',
+        version: 1
+      });
+      expect(p.currency).to.include({ code: 'NGN', decimalPlaces: 2, inMultiplesOf: 0 });
+      expect(p.interestType).to.deep.include({ id: 1 });
+      expect(p.accountingRule).to.deep.include({ id: 4 });
+      expect(p.accountingMappings).to.deep.include({ fundSourceAccount: { id: 5 }, receivablePenaltyAccount: { id: 7 } });
+      expect(p.charges).to.have.length(1);
+      expect(p.charges[0]).to.include({ id: 1, penalty: false, amount: 2.5, minCap: 500, maxCap: 5000 });
+      expect(p.charges[0].chargeCalculationType.value).to.be.a('string');
+      expect(p).to.not.have.property('currencyOptions');
+      const list = (await reader.get('/loanproducts').expect(200)).body;
+      expect(list.map((x: { id: number }) => x.id)).to.deep.equal([1, 2]);
+    });
+
+    it('refuses ranges out of order, missing GL roles and digits beyond the currency (BR-LP-01, 03, 06)', async function () {
+      const order = await admin.post('/loanproducts', salaryProduct({ name: 'R1', shortName: 'R1', minPrincipal: 600000 })).expect(400);
+      expect(firstCode(order)).to.equal('validation.msg.loanproduct.minPrincipal.is.greater.than.max');
+      const outside = await admin.post('/loanproducts', salaryProduct({ name: 'R2', shortName: 'R2', principal: 5000 })).expect(400);
+      expect(firstCode(outside)).to.equal('validation.msg.loanproduct.principal.is.not.within.min.max.range');
+      const gl = await admin.post('/loanproducts', salaryProduct({ name: 'R3', shortName: 'R3', receivableInterestAccountId: undefined })).expect(400);
+      expect(firstCode(gl)).to.equal('validation.msg.loanproduct.receivableInterestAccountId.cannot.be.blank');
+      // Cash accounting does not need the receivables.
+      await admin.post('/loanproducts', salaryProduct({ name: 'R4', shortName: 'R4', accountingRule: 2, receivableInterestAccountId: undefined })).expect(200);
+      const digits = await admin.post('/loanproducts', salaryProduct({ name: 'R5', shortName: 'R5', digitsAfterDecimal: 3 })).expect(403);
+      expect(firstCode(digits)).to.equal('error.msg.loanproduct.digitsAfterDecimal.exceeds.currency');
+      const strategy = await admin.post('/loanproducts', salaryProduct({ name: 'R6', shortName: 'R6', transactionProcessingStrategyId: 99 })).expect(400);
+      expect(firstParam(strategy)).to.equal('transactionProcessingStrategyId');
+    });
+
+    it('refuses charges that do not exist or are inactive', async function () {
+      const missing = await admin.post('/loanproducts', salaryProduct({ name: 'C1', shortName: 'C1', charges: [{ id: 99 }] })).expect(404);
+      expect(firstCode(missing)).to.equal('error.msg.charge.id.invalid');
+      const { resourceId } = (await admin.post('/charges', serviceFee({ name: 'Dormant', active: false })).expect(200)).body;
+      const inactive = await admin.post('/loanproducts', salaryProduct({ name: 'C2', shortName: 'C2', charges: [resourceId] })).expect(403);
+      expect(firstCode(inactive)).to.equal('error.msg.charge.is.not.active');
+    });
+
+    it('takes back its own template echo, changing only what changed and versioning the terms (P3, FR-LP-04)', async function () {
+      const echo = (await veend.get('/loanproducts/1?template=true').expect(200)).body;
+      expect(echo.transactionProcessingStrategyOptions).to.be.an('array');
+      const same = await veend.put('/loanproducts/1', { ...echo, locale: 'en' }).expect(200);
+      // Nothing changed: Fineract-Mod leaves out an empty `changes` (src/platform/commands/result.ts).
+      expect(same.body).to.deep.equal({ resourceId: 1 });
+
+      const res = await veend.put('/loanproducts/1', { ...echo, name: 'Salary advance (new)', principal: 120000, locale: 'en' }).expect(200);
+      expect(res.body).to.deep.equal({ resourceId: 1, changes: { principal: 120000, name: 'Salary advance (new)' } });
+      const p = (await reader.get('/loanproducts/1').expect(200)).body;
+      expect(p).to.include({ name: 'Salary advance (new)', principal: 120000, version: 2 });
+
+      // A name change alone does not add a version.
+      await veend.put('/loanproducts/1', { name: 'Salary advance', locale: 'en' }).expect(200);
+      const versions = (await reader.get('/loanproducts/1/versions').expect(200)).body;
+      expect(versions.map((v: { version: number }) => v.version)).to.deep.equal([1, 2]);
+      expect(versions[0].terms.principal.default).to.equal('100000');
+      expect(versions[1].terms.principal.default).to.equal('120000');
+      await reader.get('/loanproducts/99/versions').expect(404);
+    });
+
+    it('refuses Fineract features it does not offer unless they are at their default', async function () {
+      await admin.put('/loanproducts/1', { multiDisburseLoan: false, includeInBorrowerCycle: false, fundId: null }).expect(200);
+      const res = await admin.put('/loanproducts/1', { multiDisburseLoan: true }).expect(400);
+      expect(firstCode(res)).to.equal('error.msg.parameter.unsupported');
+      const unknown = await admin.put('/loanproducts/1', { colour: 'blue' }).expect(400);
+      expect(firstParam(unknown)).to.equal('colour');
+    });
+
+    it('drops the GL mappings when accounting is switched off', async function () {
+      const res = await admin.put('/loanproducts/2', { accountingRule: 1 }).expect(200);
+      expect(res.body.changes).to.include({ accountingRule: 1, glMappings: true });
+      const p = (await reader.get('/loanproducts/2').expect(200)).body;
+      expect(p.accountingRule).to.deep.include({ id: 1 });
+      expect(p).to.not.have.property('accountingMappings');
+    });
+
+    it('shows a closed product as inactive', async function () {
+      await admin.put('/loanproducts/2', { startDate: '01 January 2000', closeDate: '31 December 2000', dateFormat: 'dd MMMM yyyy', locale: 'en' }).expect(200);
+      const p = (await reader.get('/loanproducts/2').expect(200)).body;
+      expect(p).to.include({ status: 'loanProduct.inActive' });
+      expect(p.closeDate).to.deep.equal([2000, 12, 31]);
+      const bad = await admin.put('/loanproducts/2', { closeDate: '31 December 1999', dateFormat: 'dd MMMM yyyy', locale: 'en' }).expect(400);
+      expect(firstCode(bad)).to.equal('validation.msg.loanproduct.closeDate.is.less.than.startDate');
+    });
+
+    it('keeps a charge attached to a product from being deleted or changing kind (BR-CHG-07)', async function () {
+      const kind = await admin.put('/charges/1', { penalty: true }).expect(403);
+      expect(firstCode(kind)).to.equal('error.msg.charge.update.not.allowed.charge.attached.to.loan.product');
+      const del = await admin.delete('/charges/1').expect(403);
+      expect(firstCode(del)).to.equal('error.msg.charge.cannot.be.deleted.it.is.already.used.in.products');
+    });
+  });
+
+  describe('/loans/template (L1)', function () {
+    let clientId: number;
+
+    before(async function () {
+      const res = await admin.post('/clients', { firstname: 'Ada', lastname: 'Okafor', officeId: 1, legalFormId: 1, active: false }).expect(200);
+      clientId = res.body.clientId;
+    });
+
+    it('resolves the product\'s defaults and charges for the client, with the fields veend-tenant sends back', async function () {
+      const t = (await veend.get(`/loans/template?activeOnly=true&clientId=${clientId}&productId=1&staffInSelectedOfficeOnly=true&templateType=individual`).expect(200)).body;
+      expect(t).to.include({ clientId, clientName: 'Ada Okafor', clientOfficeId: 1, loanProductId: 1, repaymentEvery: 1, interestRatePerPeriod: 5, transactionProcessingStrategyId: 1, principal: 120000 });
+      expect(t.termPeriodFrequencyType).to.deep.include({ id: 2 });
+      expect(t.repaymentFrequencyType).to.deep.include({ id: 2 });
+      expect(t.amortizationType).to.deep.include({ id: 1 });
+      expect(t.interestType).to.deep.include({ id: 1 });
+      expect(t.interestCalculationPeriodType).to.deep.include({ id: 1 });
+      expect(t.charges).to.have.length(1);
+      expect(t.charges[0]).to.include({ chargeId: 1, amount: 2.5, percentage: 2.5 });
+      // Product 2 is closed, so activeOnly leaves it out.
+      expect(t.productOptions.map((o: { id: number }) => o.id)).to.not.include(2);
+      const all = (await reader.get(`/loans/template?clientId=${clientId}&templateType=individual`).expect(200)).body;
+      expect(all.productOptions.map((o: { id: number }) => o.id)).to.include(2);
+      expect(all).to.not.have.property('loanProductId');
+    });
+
+    it('answers 404 for an unknown client or product, and 400 for other template types', async function () {
+      expect(firstCode(await reader.get('/loans/template?clientId=999&templateType=individual').expect(404))).to.equal('error.msg.client.id.invalid');
+      expect(firstCode(await reader.get(`/loans/template?clientId=${clientId}&productId=999`).expect(404))).to.equal('error.msg.loanproduct.id.invalid');
+      await reader.get(`/loans/template?clientId=${clientId}&templateType=group`).expect(400);
+      await as('READ_LOANPRODUCT').get(`/loans/template?clientId=${clientId}`).expect(403);
+    });
+  });
+});

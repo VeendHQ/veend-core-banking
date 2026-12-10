@@ -116,5 +116,14 @@ Events `loan.charge_applied` and `loan.charge_waived`.
 
 ## 14. Status & gaps
 
-- Not implemented.
+- **Built (P2, 2026-12-10): definitions and the calculator.**
+  - Table: [`db/migrations/capability/lending/0001_charges_loan_products.sql`](../../../db/migrations/capability/lending/0001_charges_loan_products.sql), in the lending schema; the lending role cannot delete charges (delete is soft).
+  - Commands: `src/capabilities/lending/charges/`. Routes: `src/api/fineract/charges.ts` (`/charges`, `/charges/template`). Tests: `test/platform/capabilities/lending/` (calculator unit tests and HTTP tests for P4–P6).
+- How the built version reads the spec:
+  - FR-CHG-02: time types 1, 2, 8, 9; calculation types per time type (5, % of disbursement amount, only at disbursement); payment mode 0 only. Loan charges only (`chargeAppliesTo: 1`); savings and client charges arrive with their modules.
+  - BR-CHG-01/02 (§7): `chargeAmount` in the lending contract. FLAT is the amount; the percentage types take their base (principal, principal + interest, interest, disbursed amount); caps apply to the unrounded percentage; rounding comes last with the product's mode, to the currency's digits and multiple.
+  - Caps only on percentage charges. `feeInterval` and `feeFrequency` go together, on any time type: Fineract does not tie them to overdue charges and veend-tenant sends them with its instalment fee (P4).
+  - BR-CHG-06/07: while a product uses a charge, its currency, time type and penalty flag cannot change and it cannot be deleted (403). Its amount and active flag can; loans will snapshot their charges when they are created (P3), so existing loans keep theirs.
+  - Charge amounts, percentages and caps are returned as exact JSON numbers (`apiDecimal`).
+- Not built yet: loan charges (`/loans/{id}/charges`, waive, pay; with loans in P3), COB penalties (§11, P3), savings and client charges.
 - [A] Production charge catalogue (`m_charge`) and whether any overdue penalties are configured today. veend-tenant never applies penalties explicitly ([V]), so if LendLot has no penalty charges, MVP can ship with penalties disabled per tenant.

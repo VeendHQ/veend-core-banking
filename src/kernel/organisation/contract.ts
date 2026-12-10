@@ -8,7 +8,7 @@
  * - The functions that take a `TxHandle` run inside a command whose search path includes the kernel
  *   schema (any capability's command does), e.g. `loadCalendar` for the schedule engine,
  *   `paymentTypeByCode` for the transaction modules (organisation §7), `findOffice` and `findStaff` for
- *   clients.
+ *   clients, `findCurrency` for charges and loan products.
  */
 
 import './register.js';
@@ -43,8 +43,8 @@ export {
 export { loadCalendar } from './calendar-store.js';
 export { decoratedName, findOffice, OFFICE_ORDER_BY, officeNotFound, type Office, type OfficeOrderBy, type OfficeQuery } from './offices.js';
 export { findStaff, staffNotFound, type Staff, type StaffQuery, type StaffStatus } from './staff.js';
-export { type OrganisationCurrency } from './currencies.js';
-export { codeFromName, paymentTypeByCode, type PaymentType } from './payment-types.js';
+export { findCurrency, type OrganisationCurrency } from './currencies.js';
+export { codeFromName, findPaymentType, paymentTypeByCode, type PaymentType } from './payment-types.js';
 export { HOLIDAY_STATUSES, type Holiday, type HolidayQuery, type HolidayStatus } from './holidays.js';
 export { type WorkingDaysSettings } from './working-days.js';
 export { ORGANISATION_COMMANDS } from './register.js';

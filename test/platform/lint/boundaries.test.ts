@@ -125,6 +125,29 @@ describe('lint: capability boundaries (S11)', function () {
     expect(lint(HANDLER, `import { withTenantTx, currentCapability } from '${tx}';`)).to.deep.equal([]);
   });
 
+  it('lets capability code build readers for its own capability only, and channel code not at all (P2)', function () {
+    const tx = '../../../platform/tx/index.js';
+    const lending = 'src/capabilities/lending/contract.ts';
+    expect(lint(lending, `import { capabilityReader } from '../../platform/tx/index.js'; export const r = capabilityReader('lending');`)).to.deep.equal([]);
+    expect(lint(lending, `import { capabilityReader } from '../../platform/tx/index.js'; export const r = capabilityReader('deposits');`)).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    expect(lint(lending, `import { capabilityReader } from '../../platform/tx/index.js'; const c = 'lending'; export const r = capabilityReader(c);`)).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    expect(lint(lending, `import { capabilityReader as cr } from '../../platform/tx/index.js'; export const r = cr('deposits');`)).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    expect(lint(lending, `import { capabilityReader } from '../../platform/tx/index.js'; export const f = capabilityReader;`)).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    expect(lint(HANDLER, `import * as t from '${tx}'; export const r = t.capabilityReader('deposits');`)).to.deep.equal(['boundaries/capability-switch']);
+    expect(lint('src/api/fineract/loans.ts', "import { capabilityReader } from '../../platform/tx/index.js';")).to.deep.equal([
+      'boundaries/capability-switch'
+    ]);
+    expect(lint('src/kernel/read.ts', "import { capabilityReader } from '../platform/tx/index.js'; export const r = capabilityReader('kernel');")).to.deep.equal([]);
+  });
+
   it('is on for src/** in eslint.config.js', function () {
     const src = (config as Array<{ files?: string[]; rules?: Record<string, unknown> }>).find((c) =>
       c.files?.includes('src/**/*.ts')

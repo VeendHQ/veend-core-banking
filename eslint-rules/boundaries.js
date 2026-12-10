@@ -138,6 +138,7 @@ const downwardOnly = {
 };
 
 const SWITCH = 'withCapability';
+const READER = 'capabilityReader';
 const SWITCH_ALLOWED = new Set(['platform', 'kernel']);
 
 function nameOf(node) {
@@ -154,14 +155,36 @@ const capabilitySwitch = {
     schema: [],
     messages: {
       switch:
-        'withCapability is reserved for src/platform and src/kernel: capability code runs under the role the command bus gives it (S11, ADR-011).'
+        'withCapability is reserved for src/platform and src/kernel: capability code runs under the role the command bus gives it (S11, ADR-011).',
+      reader:
+        "capabilityReader may be called only as capabilityReader('{{own}}') in src/capabilities/{{own}}/, and not at all in channel code: read another capability through its contract.ts (S11, ADR-011)."
     }
   },
   create(context) {
     const s = setup(context);
     if (!s || SWITCH_ALLOWED.has(s.from.split('/')[0])) return {};
     const report = (node) => context.report({ node, messageId: 'switch' });
+    const parts = s.from.split('/');
+    const own = parts[0] === 'capabilities' && parts.length > 2 ? parts[1] : null;
+    const reportReader = (node) => context.report({ node, messageId: 'reader', data: { own: own ?? '<name>' } });
     return {
+      Identifier(node) {
+        if (node.name !== READER) return;
+        const parent = node.parent;
+        if (parent && (parent.type === 'ImportSpecifier' || parent.type === 'ExportSpecifier')) {
+          // One report per specifier: `imported` and `local` are separate nodes even without an alias.
+          if (node !== (parent.type === 'ImportSpecifier' ? parent.imported : parent.local)) return;
+          // Capability code imports it under its own name only, so every call is checked below.
+          const renamed = nameOf(parent.local) !== nameOf(parent.imported ?? parent.exported);
+          if (!own || renamed || parent.type === 'ExportSpecifier') reportReader(node);
+          return;
+        }
+        if (parent && parent.type === 'MemberExpression' && parent.property === node) return; // reported below
+        const call = parent && parent.type === 'CallExpression' && parent.callee === node ? parent : null;
+        const arg = call && call.arguments[0];
+        if (own && arg && arg.type === 'Literal' && arg.value === own) return;
+        reportReader(node);
+      },
       ImportSpecifier(node) {
         if (nameOf(node.imported) === SWITCH) report(node);
       },
@@ -171,6 +194,7 @@ const capabilitySwitch = {
       MemberExpression(node) {
         const name = node.computed ? (node.property.type === 'Literal' ? nameOf(node.property) : null) : nameOf(node.property);
         if (name === SWITCH) report(node.property);
+        if (name === READER) reportReader(node.property);
       },
       Property(node) {
         // const { withCapability } = await import('…/tx.js')

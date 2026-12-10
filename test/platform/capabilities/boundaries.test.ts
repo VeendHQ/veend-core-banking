@@ -342,7 +342,7 @@ describe('platform/capabilities boundaries (S11)', function () {
       writeMigration(
         dir,
         'lending',
-        '0001_product',
+        '9001_product',
         // Sees the kernel by bare name: kernel migrations ran first.
         'CREATE TABLE product (id BIGSERIAL PRIMARY KEY, journal_id BIGINT REFERENCES journal (id));',
         'DROP TABLE product;'
@@ -351,7 +351,7 @@ describe('platform/capabilities boundaries (S11)', function () {
       const bySchema = new Map(first.capabilities?.map((r) => [r.schema, r.applied]));
       expect(first.capabilities?.map((r) => r.schema)).to.deep.equal(CAPABILITIES.map((c) => `t_alpha__${c}`));
       expect(bySchema.get('t_alpha__kernel')).to.deep.equal(['0001_journal']);
-      expect(bySchema.get('t_alpha__lending')).to.deep.equal(['0001_product']);
+      expect(bySchema.get('t_alpha__lending')).to.deep.equal(['9001_product']);
       expect(await tableExists(pool(), 't_alpha__lending.product')).to.equal(true);
       expect(await tableExists(pool(), 't_alpha.product')).to.equal(false);
 
@@ -360,21 +360,22 @@ describe('platform/capabilities boundaries (S11)', function () {
       const { rows } = await pool().query(
         "SELECT schema_name, version FROM platform.schema_migration_status WHERE schema_name LIKE 't\\_alpha\\_\\_%' ORDER BY 1, 2"
       );
-      // The tenant was provisioned with the repository's kernel migrations; the scratch ones come on top.
-      const repoKernel = fs
-        .readdirSync(fileURLToPath(new URL('../../../db/migrations/capability/kernel', import.meta.url)))
-        .filter((f) => f.endsWith('.sql'))
-        .map((f) => f.replace(/\.sql$/, ''));
+      // The tenant was provisioned with the repository's capability migrations; the scratch ones come on top.
+      const repo = (capability: string) =>
+        fs
+          .readdirSync(fileURLToPath(new URL(`../../../db/migrations/capability/${capability}`, import.meta.url)))
+          .filter((f) => f.endsWith('.sql'))
+          .map((f) => f.replace(/\.sql$/, ''));
       expect(rows).to.deep.equal([
-        ...['0001_journal', ...repoKernel].sort().map((version) => ({ schema_name: 't_alpha__kernel', version })),
-        { schema_name: 't_alpha__lending', version: '0001_product' }
+        ...['0001_journal', ...repo('kernel')].sort().map((version) => ({ schema_name: 't_alpha__kernel', version })),
+        ...[...repo('lending'), '9001_product'].sort().map((version) => ({ schema_name: 't_alpha__lending', version }))
       ]);
 
       // Development rollback works per capability schema.
-      expect(await rollback('t_alpha__lending', 'capability/lending', { migrationsDir: dir })).to.deep.equal(['0001_product']);
+      expect(await rollback('t_alpha__lending', 'capability/lending', { migrationsDir: dir })).to.deep.equal(['9001_product']);
       expect(await tableExists(pool(), 't_alpha__lending.product')).to.equal(false);
       const reapplied = await migrateTenant('alpha', { migrationsDir: dir });
-      expect(reapplied.capabilities?.find((r) => r.schema === 't_alpha__lending')?.applied).to.deep.equal(['0001_product']);
+      expect(reapplied.capabilities?.find((r) => r.schema === 't_alpha__lending')?.applied).to.deep.equal(['9001_product']);
     });
 
     it("keeps capability migrations out of other capabilities' schemas", async function () {

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.10.0-p1",
+    "version": "0.11.0-p2",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -5231,6 +5231,775 @@
           }
         }
       }
+    },
+    "/api/v1/charges": {
+      "get": {
+        "tags": [
+          "Charges"
+        ],
+        "summary": "Charges that are not deleted (READ_CHARGE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChargeData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Charges"
+        ],
+        "summary": "Create a loan charge (CREATE_CHARGE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChargeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created: resourceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/charges/template": {
+      "get": {
+        "tags": [
+          "Charges"
+        ],
+        "summary": "Options for a new charge (READ_CHARGE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargeTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/charges/{chargeId}": {
+      "get": {
+        "tags": [
+          "Charges"
+        ],
+        "summary": "One charge (READ_CHARGE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "chargeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Charge id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargeData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Charges"
+        ],
+        "summary": "Update a charge (UPDATE_CHARGE); new loans get the new values (BR-CHG-06)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "chargeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Charge id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChargeUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated: resourceId, changes (decimals as numbers)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Charges"
+        ],
+        "summary": "Delete a charge, softly (DELETE_CHARGE); 403 while a loan product uses it (BR-CHG-07)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "chargeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Charge id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted: resourceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/loanproducts": {
+      "get": {
+        "tags": [
+          "Loan Products"
+        ],
+        "summary": "Loan products (READ_LOANPRODUCT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LoanProductData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Loan Products"
+        ],
+        "summary": "Create a loan product (CREATE_LOANPRODUCT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanProductRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created: resourceId; changes.shortName when a Basic caller's short name was taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/loanproducts/template": {
+      "get": {
+        "tags": [
+          "Loan Products"
+        ],
+        "summary": "Defaults and options for a new product (READ_LOANPRODUCT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanProductTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/loanproducts/{productId}": {
+      "get": {
+        "tags": [
+          "Loan Products"
+        ],
+        "summary": "One product (READ_LOANPRODUCT); template=true adds the options",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan product id"
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "true: add the template options"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/LoanProductData"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LoanProductWithTemplateData"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Loan Products"
+        ],
+        "summary": "Update a product (UPDATE_LOANPRODUCT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan product id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanProductUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated: resourceId, changes (glMappings: true when mappings changed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/loanproducts/{productId}/versions": {
+      "get": {
+        "tags": [
+          "Loan Products"
+        ],
+        "summary": "[Extension] The product's term versions, oldest first (READ_LOANPRODUCT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan product id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LoanProductVersionData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-fineract-mod-extension": true
+      }
+    },
+    "/api/v1/loans/template": {
+      "get": {
+        "tags": [
+          "Loans"
+        ],
+        "summary": "A new loan's defaults for a client and product (READ_LOAN; compat L1)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "templateType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "individual"
+              ]
+            },
+            "description": "Only individual (400 otherwise)"
+          },
+          {
+            "name": "clientId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The client (404 when unknown)"
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The product (404 when unknown); adds its defaults"
+          },
+          {
+            "name": "activeOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Only products open on the business date in productOptions"
+          },
+          {
+            "name": "staffInSelectedOfficeOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Accepted; loan officer options arrive with loans"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanTemplateData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7892,6 +8661,2741 @@
           "actionNames",
           "entityNames",
           "processingResults"
+        ]
+      },
+      "ChargeData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "penalty": {
+            "type": "boolean"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "amount": {
+            "type": "number",
+            "description": "The flat amount, or the percentage (2 = 2%) for percentage types"
+          },
+          "chargeTimeType": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "1 disbursement, 2 specified due date, 8 instalment fee, 9 overdue instalment"
+          },
+          "chargeAppliesTo": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "1 loan (only loan charges so far)"
+          },
+          "chargeCalculationType": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "1 flat, 2 % of amount, 3 % of amount and interest, 4 % of interest, 5 % of disbursement amount"
+          },
+          "chargePaymentMode": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "0 regular"
+          },
+          "minCap": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "maxCap": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeInterval": {
+            "type": "integer"
+          },
+          "feeFrequency": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "0 days, 1 weeks, 2 months, 3 years"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "active",
+          "penalty",
+          "currency",
+          "amount",
+          "chargeTimeType",
+          "chargeAppliesTo",
+          "chargeCalculationType",
+          "chargePaymentMode"
+        ]
+      },
+      "ChargeRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Unique among charges that are not deleted"
+          },
+          "chargeAppliesTo": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "currencyCode": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "description": "An enabled currency (404 otherwise)"
+          },
+          "amount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals"
+          },
+          "chargeTimeType": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              8,
+              9
+            ]
+          },
+          "chargeCalculationType": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "description": "5 (% of disbursement amount) only with time type 1"
+          },
+          "chargePaymentMode": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "penalty": {
+            "type": "boolean",
+            "description": "Overdue charges must be penalties, disbursement charges cannot be (403)"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "minCap": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Percentage charges only; min ≤ max",
+            "nullable": true
+          },
+          "maxCap": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Percentage charges only",
+            "nullable": true
+          },
+          "feeInterval": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true,
+            "description": "With feeFrequency, on any time type"
+          },
+          "feeFrequency": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "nullable": true
+          },
+          "monthDayFormat": {
+            "type": "string",
+            "description": "Accepted and ignored, as Fineract does for loan charges"
+          },
+          "locale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "chargeAppliesTo",
+          "currencyCode",
+          "amount",
+          "chargeTimeType",
+          "chargeCalculationType"
+        ]
+      },
+      "ChargeUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Unique among charges that are not deleted"
+          },
+          "chargeAppliesTo": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "currencyCode": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "description": "Not while a loan product uses the charge (403); nor chargeTimeType or penalty"
+          },
+          "amount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals"
+          },
+          "chargeTimeType": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              8,
+              9
+            ]
+          },
+          "chargeCalculationType": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "description": "5 (% of disbursement amount) only with time type 1"
+          },
+          "chargePaymentMode": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "penalty": {
+            "type": "boolean",
+            "description": "Overdue charges must be penalties, disbursement charges cannot be (403)"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "minCap": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Percentage charges only; min ≤ max",
+            "nullable": true
+          },
+          "maxCap": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Percentage charges only",
+            "nullable": true
+          },
+          "feeInterval": {
+            "type": "integer",
+            "minimum": 1,
+            "nullable": true,
+            "description": "With feeFrequency, on any time type"
+          },
+          "feeFrequency": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "nullable": true
+          },
+          "monthDayFormat": {
+            "type": "string",
+            "description": "Accepted and ignored, as Fineract does for loan charges"
+          },
+          "locale": {
+            "type": "string"
+          }
+        }
+      },
+      "ChargeTemplate": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "penalty": {
+            "type": "boolean"
+          },
+          "currencyOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyData"
+            }
+          },
+          "chargeCalculationTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "chargeAppliesToOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "chargeTimeTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "chargePaymetModeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            },
+            "description": "Fineract's spelling [A version]"
+          },
+          "loanChargeCalculationTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "loanChargeTimeTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "feeFrequencyOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          }
+        },
+        "required": [
+          "active",
+          "penalty",
+          "currencyOptions",
+          "chargeCalculationTypeOptions",
+          "chargeAppliesToOptions",
+          "chargeTimeTypeOptions",
+          "chargePaymetModeOptions",
+          "loanChargeCalculationTypeOptions",
+          "loanChargeTimeTypeOptions",
+          "feeFrequencyOptions"
+        ]
+      },
+      "GlAccountRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "description": "A GL account by id; names and codes arrive with the chart of accounts (P3)"
+      },
+      "TransactionProcessingStrategyData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ]
+      },
+      "PaymentTypeOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "PaymentChannelToFundSourceMappingData": {
+        "type": "object",
+        "properties": {
+          "paymentType": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "fundSourceAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          }
+        },
+        "required": [
+          "paymentType",
+          "fundSourceAccount"
+        ]
+      },
+      "ChargeToIncomeAccountMappingData": {
+        "type": "object",
+        "properties": {
+          "charge": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "name": {
+                "type": "string"
+              },
+              "active": {
+                "type": "boolean"
+              },
+              "penalty": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "penalty"
+            ]
+          },
+          "incomeAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          }
+        },
+        "required": [
+          "charge",
+          "incomeAccount"
+        ]
+      },
+      "LoanProductAccountingMappings": {
+        "type": "object",
+        "properties": {
+          "fundSourceAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "loanPortfolioAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "transfersInSuspenseAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "interestOnLoanAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "incomeFromFeeAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "incomeFromPenaltyAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "incomeFromRecoveryAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "writeOffAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "overpaymentLiabilityAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "receivableInterestAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "receivableFeeAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "receivablePenaltyAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
+          }
+        },
+        "description": "The default account per role; the receivables only under accrual rules"
+      },
+      "LoanProductData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "shortName": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "isSystem": {
+            "type": "boolean",
+            "description": "[Extension] hidden from customer-facing listings (on-lending products)",
+            "x-fineract-mod-extension": true
+          },
+          "version": {
+            "type": "integer",
+            "description": "[Extension] the current term version (GET /loanproducts/{id}/versions)",
+            "x-fineract-mod-extension": true
+          },
+          "startDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "closeDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "loanProduct.active",
+              "loanProduct.inActive"
+            ],
+            "description": "Active when the business date is within startDate..closeDate"
+          },
+          "includeInBorrowerCycle": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "useBorrowerCycle": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData",
+            "description": "With the product's decimalPlaces and inMultiplesOf"
+          },
+          "installmentAmountInMultiplesOf": {
+            "type": "integer"
+          },
+          "principal": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "minPrincipal": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "maxPrincipal": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "numberOfRepayments": {
+            "type": "integer"
+          },
+          "minNumberOfRepayments": {
+            "type": "integer"
+          },
+          "maxNumberOfRepayments": {
+            "type": "integer"
+          },
+          "repaymentEvery": {
+            "type": "integer"
+          },
+          "repaymentFrequencyType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "interestRatePerPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "minInterestRatePerPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "maxInterestRatePerPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestRateFrequencyType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "annualInterestRate": {
+            "type": "number",
+            "description": "Per-month rates × 12"
+          },
+          "isLinkedToFloatingInterestRates": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "allowVariableInstallments": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "amortizationType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "interestType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "interestCalculationPeriodType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "allowPartialPeriodInterestCalcualtion": {
+            "type": "boolean",
+            "description": "Fineract's spelling"
+          },
+          "inArrearsTolerance": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "transactionProcessingStrategyCode": {
+            "type": "string"
+          },
+          "transactionProcessingStrategyName": {
+            "type": "string"
+          },
+          "graceOnPrincipalPayment": {
+            "type": "integer"
+          },
+          "graceOnInterestPayment": {
+            "type": "integer"
+          },
+          "graceOnInterestCharged": {
+            "type": "integer"
+          },
+          "graceOnArrearsAgeing": {
+            "type": "integer"
+          },
+          "overdueDaysForNPA": {
+            "type": "integer"
+          },
+          "daysInMonthType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "daysInYearType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "isInterestRecalculationEnabled": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "canDefineInstallmentAmount": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "multiDisburseLoan": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "holdGuaranteeFunds": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "accountMovesOutOfNPAOnlyOnArrearsCompletion": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "isEqualAmortization": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "canUseForTopup": {
+            "type": "boolean"
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeData"
+            }
+          },
+          "accountingRule": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "accountingMappings": {
+            "$ref": "#/components/schemas/LoanProductAccountingMappings"
+          },
+          "paymentChannelToFundSourceMappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentChannelToFundSourceMappingData"
+            }
+          },
+          "feeToIncomeAccountMappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeToIncomeAccountMappingData"
+            }
+          },
+          "penaltyToIncomeAccountMappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeToIncomeAccountMappingData"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "shortName",
+          "isSystem",
+          "version",
+          "status",
+          "includeInBorrowerCycle",
+          "useBorrowerCycle",
+          "currency",
+          "principal",
+          "numberOfRepayments",
+          "repaymentEvery",
+          "repaymentFrequencyType",
+          "interestRatePerPeriod",
+          "interestRateFrequencyType",
+          "annualInterestRate",
+          "isLinkedToFloatingInterestRates",
+          "allowVariableInstallments",
+          "amortizationType",
+          "interestType",
+          "interestCalculationPeriodType",
+          "allowPartialPeriodInterestCalcualtion",
+          "inArrearsTolerance",
+          "transactionProcessingStrategyCode",
+          "transactionProcessingStrategyName",
+          "graceOnPrincipalPayment",
+          "graceOnInterestPayment",
+          "graceOnInterestCharged",
+          "graceOnArrearsAgeing",
+          "daysInMonthType",
+          "daysInYearType",
+          "isInterestRecalculationEnabled",
+          "canDefineInstallmentAmount",
+          "multiDisburseLoan",
+          "holdGuaranteeFunds",
+          "accountMovesOutOfNPAOnlyOnArrearsCompletion",
+          "isEqualAmortization",
+          "canUseForTopup",
+          "charges",
+          "accountingRule"
+        ]
+      },
+      "LoanProductTemplateOptions": {
+        "type": "object",
+        "properties": {
+          "currencyOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyData"
+            }
+          },
+          "repaymentFrequencyTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "interestRateFrequencyTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "amortizationTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "interestTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "interestCalculationPeriodTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "transactionProcessingStrategyOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionProcessingStrategyData"
+            },
+            "description": "By id; the standard (mifos) strategy first"
+          },
+          "chargeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeData"
+            },
+            "description": "Active fees"
+          },
+          "penaltyOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChargeData"
+            },
+            "description": "Active penalties"
+          },
+          "accountingRuleOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "paymentTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentTypeOption"
+            }
+          },
+          "daysInMonthTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "daysInYearTypeOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnumOption"
+            }
+          }
+        },
+        "required": [
+          "currencyOptions",
+          "repaymentFrequencyTypeOptions",
+          "interestRateFrequencyTypeOptions",
+          "amortizationTypeOptions",
+          "interestTypeOptions",
+          "interestCalculationPeriodTypeOptions",
+          "transactionProcessingStrategyOptions",
+          "chargeOptions",
+          "penaltyOptions",
+          "accountingRuleOptions",
+          "paymentTypeOptions",
+          "daysInMonthTypeOptions",
+          "daysInYearTypeOptions"
+        ]
+      },
+      "LoanProductTemplate": {
+        "allOf": [
+          {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "$ref": "#/components/schemas/CurrencyData",
+                "description": "The tenant's base currency"
+              },
+              "includeInBorrowerCycle": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ],
+                "description": "Not offered by Fineract-Mod"
+              },
+              "useBorrowerCycle": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ],
+                "description": "Not offered by Fineract-Mod"
+              },
+              "repaymentFrequencyType": {
+                "$ref": "#/components/schemas/EnumOption"
+              },
+              "interestRateFrequencyType": {
+                "$ref": "#/components/schemas/EnumOption"
+              },
+              "amortizationType": {
+                "$ref": "#/components/schemas/EnumOption"
+              },
+              "interestType": {
+                "$ref": "#/components/schemas/EnumOption"
+              },
+              "interestCalculationPeriodType": {
+                "$ref": "#/components/schemas/EnumOption"
+              },
+              "daysInMonthType": {
+                "$ref": "#/components/schemas/EnumOption"
+              },
+              "daysInYearType": {
+                "$ref": "#/components/schemas/EnumOption"
+              },
+              "accountingRule": {
+                "$ref": "#/components/schemas/EnumOption"
+              },
+              "transactionProcessingStrategyCode": {
+                "type": "string"
+              },
+              "isInterestRecalculationEnabled": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ],
+                "description": "Not offered by Fineract-Mod"
+              },
+              "multiDisburseLoan": {
+                "type": "boolean",
+                "enum": [
+                  false
+                ],
+                "description": "Not offered by Fineract-Mod"
+              },
+              "canUseForTopup": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/LoanProductTemplateOptions"
+          }
+        ]
+      },
+      "LoanProductWithTemplateData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LoanProductData"
+          },
+          {
+            "$ref": "#/components/schemas/LoanProductTemplateOptions"
+          }
+        ]
+      },
+      "LoanProductRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Unique"
+          },
+          "shortName": {
+            "type": "string",
+            "maxLength": 4,
+            "description": "Unique ignoring case. Basic (Fineract-compat) callers get a free variant (SAL → SAL1, ABCD → ABC1) named in changes.shortName [Extension]; others get 403"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "nullable": true
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true,
+            "description": "Unique"
+          },
+          "isSystem": {
+            "type": "boolean",
+            "description": "[Extension] hidden from customer-facing listings",
+            "x-fineract-mod-extension": true
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Read with dateFormat and locale; the read shape's [y, m, d] is taken too",
+            "nullable": true
+          },
+          "closeDate": {
+            "type": "string",
+            "description": "Not before startDate",
+            "nullable": true
+          },
+          "currencyCode": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "description": "An enabled currency"
+          },
+          "digitsAfterDecimal": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "0..6, at most the currency's digits (403). Digits as a string are accepted"
+          },
+          "inMultiplesOf": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "installmentAmountInMultiplesOf": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "nullable": true
+          },
+          "principal": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Within minPrincipal..maxPrincipal when given (BR-LP-01)"
+          },
+          "minPrincipal": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals",
+            "nullable": true
+          },
+          "maxPrincipal": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals",
+            "nullable": true
+          },
+          "numberOfRepayments": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "minNumberOfRepayments": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "nullable": true
+          },
+          "maxNumberOfRepayments": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "nullable": true
+          },
+          "repaymentEvery": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "repaymentFrequencyType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1,
+                      2
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "0 days, 1 weeks, 2 months. An id, or the read shape's enum object (its id is taken)"
+          },
+          "interestRatePerPeriod": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals"
+          },
+          "minInterestRatePerPeriod": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals",
+            "nullable": true
+          },
+          "maxInterestRatePerPeriod": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals",
+            "nullable": true
+          },
+          "interestRateFrequencyType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      2,
+                      3
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "2 per month, 3 per year. An id, or the read shape's enum object (its id is taken)"
+          },
+          "interestType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "0 declining balance, 1 flat. An id, or the read shape's enum object (its id is taken)"
+          },
+          "amortizationType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "0 equal principal, 1 equal instalments. An id, or the read shape's enum object (its id is taken)"
+          },
+          "interestCalculationPeriodType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "0 daily, 1 same as repayment period. An id, or the read shape's enum object (its id is taken)"
+          },
+          "allowPartialPeriodInterestCalcualtion": {
+            "type": "boolean"
+          },
+          "daysInYearType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  360,
+                  364,
+                  365
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      360,
+                      364,
+                      365
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "An id, or the read shape's enum object (its id is taken)"
+          },
+          "daysInMonthType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  30
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      30
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "An id, or the read shape's enum object (its id is taken)"
+          },
+          "transactionProcessingStrategyCode": {
+            "type": "string",
+            "enum": [
+              "mifos-standard-strategy",
+              "principal-interest-penalties-fees-order-strategy",
+              "interest-principal-penalties-fees-order-strategy"
+            ]
+          },
+          "transactionProcessingStrategyId": {
+            "type": "integer",
+            "enum": [
+              1,
+              5,
+              6
+            ],
+            "description": "Older Fineract clients send the id; it is mapped to the code"
+          },
+          "graceOnPrincipalPayment": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "graceOnInterestPayment": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "graceOnInterestCharged": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "inArrearsTolerance": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals"
+          },
+          "graceOnArrearsAgeing": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "overdueDaysForNPA": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "nullable": true
+          },
+          "accountingRule": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  4
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      3,
+                      4
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "1 none, 2 cash, 3 accrual periodic, 4 accrual upfront. Every rule but none needs the GL roles (400 naming the parameter); switching to none drops the mappings. An id, or the read shape's enum object (its id is taken)"
+          },
+          "canUseForTopup": {
+            "type": "boolean"
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              ]
+            },
+            "description": "Active charges in the product's currency; ids or the read shape's charge objects"
+          },
+          "paymentChannelToFundSourceMappings": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "paymentTypeId": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "fundSourceAccountId": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "paymentTypeId",
+                    "fundSourceAccountId"
+                  ]
+                },
+                {
+                  "$ref": "#/components/schemas/PaymentChannelToFundSourceMappingData"
+                }
+              ]
+            }
+          },
+          "feeToIncomeAccountMappings": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "chargeId": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "incomeAccountId": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "chargeId",
+                    "incomeAccountId"
+                  ]
+                },
+                {
+                  "$ref": "#/components/schemas/ChargeToIncomeAccountMappingData"
+                }
+              ]
+            }
+          },
+          "penaltyToIncomeAccountMappings": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "chargeId": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "incomeAccountId": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "chargeId",
+                    "incomeAccountId"
+                  ]
+                },
+                {
+                  "$ref": "#/components/schemas/ChargeToIncomeAccountMappingData"
+                }
+              ]
+            }
+          },
+          "fundSourceAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "loanPortfolioAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "transfersInSuspenseAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "interestOnLoanAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "incomeFromFeeAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "incomeFromPenaltyAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "incomeFromRecoveryAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "writeOffAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "overpaymentLiabilityAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "receivableInterestAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "receivableFeeAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "receivablePenaltyAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "dateFormat": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "shortName",
+          "currencyCode",
+          "digitsAfterDecimal",
+          "principal",
+          "numberOfRepayments",
+          "repaymentEvery",
+          "repaymentFrequencyType",
+          "interestRatePerPeriod",
+          "interestRateFrequencyType",
+          "interestType",
+          "amortizationType",
+          "interestCalculationPeriodType",
+          "accountingRule"
+        ],
+        "description": "Either transactionProcessingStrategyCode or transactionProcessingStrategyId is required. Fields of the read shape (status, currency, *Options, ...) are ignored; Fineract features not offered are accepted at their default (false, null, []) and refused otherwise (400)"
+      },
+      "LoanProductUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Unique"
+          },
+          "shortName": {
+            "type": "string",
+            "maxLength": 4,
+            "description": "Unique ignoring case. Basic (Fineract-compat) callers get a free variant (SAL → SAL1, ABCD → ABC1) named in changes.shortName [Extension]; others get 403"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500,
+            "nullable": true
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true,
+            "description": "Unique"
+          },
+          "isSystem": {
+            "type": "boolean",
+            "description": "[Extension] hidden from customer-facing listings",
+            "x-fineract-mod-extension": true
+          },
+          "startDate": {
+            "type": "string",
+            "description": "Read with dateFormat and locale; the read shape's [y, m, d] is taken too",
+            "nullable": true
+          },
+          "closeDate": {
+            "type": "string",
+            "description": "Not before startDate",
+            "nullable": true
+          },
+          "currencyCode": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "description": "An enabled currency"
+          },
+          "digitsAfterDecimal": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "0..6, at most the currency's digits (403). Digits as a string are accepted"
+          },
+          "inMultiplesOf": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "installmentAmountInMultiplesOf": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "nullable": true
+          },
+          "principal": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Within minPrincipal..maxPrincipal when given (BR-LP-01)"
+          },
+          "minPrincipal": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals",
+            "nullable": true
+          },
+          "maxPrincipal": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals",
+            "nullable": true
+          },
+          "numberOfRepayments": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "minNumberOfRepayments": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "nullable": true
+          },
+          "maxNumberOfRepayments": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "nullable": true
+          },
+          "repaymentEvery": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "repaymentFrequencyType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1,
+                      2
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "0 days, 1 weeks, 2 months. An id, or the read shape's enum object (its id is taken)"
+          },
+          "interestRatePerPeriod": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals"
+          },
+          "minInterestRatePerPeriod": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals",
+            "nullable": true
+          },
+          "maxInterestRatePerPeriod": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals",
+            "nullable": true
+          },
+          "interestRateFrequencyType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      2,
+                      3
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "2 per month, 3 per year. An id, or the read shape's enum object (its id is taken)"
+          },
+          "interestType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "0 declining balance, 1 flat. An id, or the read shape's enum object (its id is taken)"
+          },
+          "amortizationType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "0 equal principal, 1 equal instalments. An id, or the read shape's enum object (its id is taken)"
+          },
+          "interestCalculationPeriodType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      0,
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "0 daily, 1 same as repayment period. An id, or the read shape's enum object (its id is taken)"
+          },
+          "allowPartialPeriodInterestCalcualtion": {
+            "type": "boolean"
+          },
+          "daysInYearType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  360,
+                  364,
+                  365
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      360,
+                      364,
+                      365
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "An id, or the read shape's enum object (its id is taken)"
+          },
+          "daysInMonthType": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  30
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      30
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "An id, or the read shape's enum object (its id is taken)"
+          },
+          "transactionProcessingStrategyCode": {
+            "type": "string",
+            "enum": [
+              "mifos-standard-strategy",
+              "principal-interest-penalties-fees-order-strategy",
+              "interest-principal-penalties-fees-order-strategy"
+            ]
+          },
+          "transactionProcessingStrategyId": {
+            "type": "integer",
+            "enum": [
+              1,
+              5,
+              6
+            ],
+            "description": "Older Fineract clients send the id; it is mapped to the code"
+          },
+          "graceOnPrincipalPayment": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "graceOnInterestPayment": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "graceOnInterestCharged": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "inArrearsTolerance": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals"
+          },
+          "graceOnArrearsAgeing": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)"
+          },
+          "overdueDaysForNPA": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            ],
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "nullable": true
+          },
+          "accountingRule": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  1,
+                  2,
+                  3,
+                  4
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "enum": [
+                      1,
+                      2,
+                      3,
+                      4
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "description": "1 none, 2 cash, 3 accrual periodic, 4 accrual upfront. Every rule but none needs the GL roles (400 naming the parameter); switching to none drops the mappings. An id, or the read shape's enum object (its id is taken)"
+          },
+          "canUseForTopup": {
+            "type": "boolean"
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              ]
+            },
+            "description": "Active charges in the product's currency; ids or the read shape's charge objects"
+          },
+          "paymentChannelToFundSourceMappings": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "paymentTypeId": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "fundSourceAccountId": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "paymentTypeId",
+                    "fundSourceAccountId"
+                  ]
+                },
+                {
+                  "$ref": "#/components/schemas/PaymentChannelToFundSourceMappingData"
+                }
+              ]
+            }
+          },
+          "feeToIncomeAccountMappings": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "chargeId": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "incomeAccountId": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "chargeId",
+                    "incomeAccountId"
+                  ]
+                },
+                {
+                  "$ref": "#/components/schemas/ChargeToIncomeAccountMappingData"
+                }
+              ]
+            }
+          },
+          "penaltyToIncomeAccountMappings": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "chargeId": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "incomeAccountId": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  },
+                  "required": [
+                    "chargeId",
+                    "incomeAccountId"
+                  ]
+                },
+                {
+                  "$ref": "#/components/schemas/ChargeToIncomeAccountMappingData"
+                }
+              ]
+            }
+          },
+          "fundSourceAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "loanPortfolioAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "transfersInSuspenseAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "interestOnLoanAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "incomeFromFeeAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "incomeFromPenaltyAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "incomeFromRecoveryAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "writeOffAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "overpaymentLiabilityAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "receivableInterestAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "receivableFeeAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "receivablePenaltyAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "dateFormat": {
+            "type": "string"
+          }
+        },
+        "description": "Any subset; the whole GET ?template=true response may be sent back (compat P3). A change to the terms adds a version; name, dates and GL mappings do not"
+      },
+      "LoanProductVersionData": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "terms": {
+            "type": "object",
+            "description": "LoanProductTerms (05-modules/loan-products.md §5)"
+          }
+        },
+        "required": [
+          "version",
+          "createdAt",
+          "createdBy",
+          "terms"
+        ],
+        "description": "[Extension] a product term version",
+        "x-fineract-mod-extension": true
+      },
+      "LoanChargeTemplateData": {
+        "type": "object",
+        "properties": {
+          "chargeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "amount": {
+            "type": "number",
+            "description": "The definition's amount (the percentage for percentage types)"
+          },
+          "percentage": {
+            "type": "number",
+            "description": "Percentage types only"
+          },
+          "amountOrPercentage": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "chargeTimeType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "chargeCalculationType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "chargePaymentMode": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "penalty": {
+            "type": "boolean"
+          },
+          "minCap": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "maxCap": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeInterval": {
+            "type": "integer"
+          },
+          "feeFrequency": {
+            "$ref": "#/components/schemas/EnumOption"
+          }
+        },
+        "required": [
+          "chargeId",
+          "name",
+          "currency",
+          "amount",
+          "amountOrPercentage",
+          "chargeTimeType",
+          "chargeCalculationType",
+          "chargePaymentMode",
+          "penalty"
+        ]
+      },
+      "LoanProductOption": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "LoanTemplateData": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "clientAccountNo": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "clientOfficeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "loanProductId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "loanProductName": {
+            "type": "string"
+          },
+          "loanProductDescription": {
+            "type": "string"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "principal": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "termFrequency": {
+            "type": "integer"
+          },
+          "termPeriodFrequencyType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "numberOfRepayments": {
+            "type": "integer"
+          },
+          "repaymentEvery": {
+            "type": "integer"
+          },
+          "repaymentFrequencyType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "interestRatePerPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestRateFrequencyType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "annualInterestRate": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "amortizationType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "interestType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "interestCalculationPeriodType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "allowPartialPeriodInterestCalcualtion": {
+            "type": "boolean"
+          },
+          "transactionProcessingStrategyId": {
+            "type": "integer"
+          },
+          "transactionProcessingStrategyName": {
+            "type": "string"
+          },
+          "transactionProcessingStrategyCode": {
+            "type": "string"
+          },
+          "graceOnPrincipalPayment": {
+            "type": "integer"
+          },
+          "graceOnInterestPayment": {
+            "type": "integer"
+          },
+          "graceOnInterestCharged": {
+            "type": "integer"
+          },
+          "graceOnArrearsAgeing": {
+            "type": "integer"
+          },
+          "inArrearsTolerance": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "daysInMonthType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "daysInYearType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "isLoanProductLinkedToFloatingRate": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "isInterestRecalculationEnabled": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "multiDisburseLoan": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "canUseForTopup": {
+            "type": "boolean"
+          },
+          "isTopup": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Not offered by Fineract-Mod"
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoanChargeTemplateData"
+            },
+            "description": "The product's active charges"
+          },
+          "timeline": {
+            "type": "object",
+            "properties": {
+              "expectedDisbursementDate": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "example": [
+                  2027,
+                  1,
+                  4
+                ],
+                "description": "[year, month, day]"
+              }
+            },
+            "required": [
+              "expectedDisbursementDate"
+            ]
+          },
+          "productOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoanProductOption"
+            },
+            "description": "activeOnly=true: products open on the business date"
+          }
+        },
+        "required": [
+          "timeline",
+          "productOptions"
         ]
       }
     },

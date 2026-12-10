@@ -81,7 +81,7 @@ interface LoanProductTerms {
               calculationPeriod: 'DAILY'|'SAME_AS_REPAYMENT_PERIOD';
               daysInYear: 'ACTUAL'|360|364|365; daysInMonth: 'ACTUAL'|30;
               allowPartialPeriodInterest: boolean };
-  grace: { principal: number; interestPayment: number; interestCharged: number; arrearsTolerance: Decimal; daysInArrearsGrace: number };
+  grace: { principalPeriods: number; interestPaymentPeriods: number; interestChargedPeriods: number; arrearsTolerance: Decimal; daysInArrearsGrace: number };
   strategy: string;                       // e.g. 'mifos-standard-strategy'
   rounding: 'HALF_EVEN'|'HALF_UP'|'HALF_DOWN';
   installmentInMultiplesOf?: Decimal;
@@ -138,5 +138,17 @@ The mappings determine every posting for loans on the product. Mapping changes a
 
 ## 14. Status & gaps
 
-- Not implemented.
+- **Built (P2, 2026-12-10): products, versions, template and the loan template (P1–P3, L1).**
+  - Tables: [`db/migrations/capability/lending/0001_charges_loan_products.sql`](../../../db/migrations/capability/lending/0001_charges_loan_products.sql) (`loan_product`, `loan_product_version`, `loan_product_charge`, `loan_product_gl_mapping`) in the lending schema. Versions cannot be changed or deleted under the lending role.
+  - Commands: `src/capabilities/lending/products/`. Routes: `src/api/fineract/loanproducts.ts`, `src/api/fineract/loans.ts` (`GET /loans/template` only). Tests: `test/platform/capabilities/lending/api.test.ts`.
+- How the built version reads the spec:
+  - FR-LP-01: the flat Fineract fields map to `LoanProductTerms` (§5) in `src/capabilities/lending/products/terms.ts`. Grace counts are named `principalPeriods`, `interestPaymentPeriods` and `interestChargedPeriods`, because they are periods, not amounts. Three transaction strategies are offered (mifos standard first, then principal-first and interest-first), pending the production export below.
+  - FR-LP-04 / BR-LP-05: a change to the terms adds a version (`GET /loanproducts/{id}/versions` [Extension]); name, short name, description, dates, `isSystem` and GL mappings change the product row only.
+  - BR-LP-01: min ≤ default ≤ max for principal, repayments and rate. BR-LP-02: short names are unique ignoring case; a Basic (Fineract-compat) caller whose short name is taken gets a free variant (`SAL` → `SAL1`), named in `changes.shortName`. BR-LP-06: the currency must be enabled and the product's digits no more than the currency's.
+  - BR-LP-03: the required GL roles are checked by presence. [A] The GL ids are stored without a foreign key until the chart of accounts lands (P3), which then checks each is an active detail account of the right type. Switching to accounting rule NONE drops the mappings.
+  - Charges attached to a product must exist, be active and be in its currency. Fee and penalty income mappings must name fees and penalties.
+  - §12 echo: a PUT body may be the whole `GET ?template=true` response. Enum objects, `currency`, `[y, m, d]` dates, charge objects and mapping objects are read back; read-only fields are dropped; Fineract features not offered are accepted at their default and refused otherwise (400). `transactionProcessingStrategyId` is mapped to its code.
+  - `status` is `loanProduct.active` when the business date is within `startDate..closeDate`. `GET /loans/template?activeOnly=true` lists only those.
+  - FR-LP-03 (L1): only `templateType=individual`. The template carries the product's terms and its active charges (`chargeId`, definition `amount`), the strategy id, and the product options. Loan officer options arrive with loans.
+- Not built yet: BR-LP-04 (no rule change while loans are open: with loans in P3), FR-LP-07 (tenant default GL template, with the chart of accounts), `productmix`, FR-LP-08/09 (mortgage and quick products), and holiday policy and rounding mode as product fields (HALF_EVEN only so far).
 - [A] Export all production `m_product_loan` rows (strategy, rounding, days-in-year/month, recalculation, grace, charges) to confirm the MVP subset is sufficient.

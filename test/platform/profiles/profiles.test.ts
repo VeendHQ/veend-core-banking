@@ -96,7 +96,11 @@ describe('config/profiles (S12)', function () {
       it(`${name}: mounts the platform resources and only its capabilities' resources`, async function () {
         const app = appFor(profile);
         const served = resourcesFor(profile, [...FINERACT_RESOURCES, ...PROBES]).map((r) => r.path);
-        for (const resource of FINERACT_RESOURCES) expect(served, resource.path).to.include(resource.path);
+        for (const resource of FINERACT_RESOURCES) {
+          const enabled = resource.capability === undefined || profile.capabilities.includes(resource.capability);
+          if (enabled) expect(served, resource.path).to.include(resource.path);
+          else expect(served, resource.path).to.not.include(resource.path);
+        }
 
         for (const probe of PROBES) {
           const res = await request(app).get(`${API}${probe.path}`);

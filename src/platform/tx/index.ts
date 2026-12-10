@@ -1,4 +1,5 @@
 export { withTenantTx, withPlatformTx, withCapability, type TxHandle, type TxOptions, type TenantTxOptions, type IsolationLevel } from './tx.js';
+export { capabilityReader, type CapabilityRead } from './read.js';
 export { currentCapability, currentContext, currentTenantKey, currentTx, requireTx, type TenantContextValue } from './context.js';
 export {
   TxConflictError,

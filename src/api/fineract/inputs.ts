@@ -27,8 +27,12 @@ export interface CommandInputOptions {
   supported: readonly string[];
   /** Which of them are dates, read with the body's `dateFormat` and `locale` into `YYYY-MM-DD`. */
   dates?: readonly string[];
+  /** Which of them are decimals: JSON numbers, or strings read with the body's `locale`, into exact strings. */
+  decimals?: readonly string[];
   /** Fields from the path, added after the body (they win). */
   extra?: Record<string, unknown>;
+  /** The body to read in place of `req.body` (a resource that first normalises what it was sent). */
+  body?: Record<string, unknown>;
 }
 
 /**
@@ -37,7 +41,7 @@ export interface CommandInputOptions {
  * command schema's; only what needs the request (formats, unsupported parameters) is checked here.
  */
 export function commandInput(req: Request, options: CommandInputOptions): Record<string, unknown> {
-  const raw = req.body;
+  const raw = options.body ?? req.body;
   const body: Record<string, unknown> = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const request = new FineractRequest(body).supportedParameters(...options.supported);
   const input: Record<string, unknown> = {};
@@ -48,6 +52,11 @@ export function commandInput(req: Request, options: CommandInputOptions): Record
     if (!(name in body)) continue;
     const value = body[name];
     input[name] = value === null || value === '' ? null : request.date(name);
+  }
+  for (const name of options.decimals ?? []) {
+    if (!(name in body)) continue;
+    const value = body[name];
+    input[name] = value === null || value === '' ? null : request.decimal(name);
   }
   request.throwIfErrors();
   return { ...input, ...options.extra };

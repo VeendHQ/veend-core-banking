@@ -5,6 +5,9 @@ export {
   TxTimeoutError,
   TxUsageError,
   sqlStateOf,
+  constraintOf,
+  uniqueViolation,
+  foreignKeyViolation,
   translateDbError,
   type TxConflictReason
 } from './errors.js';

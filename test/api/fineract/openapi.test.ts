@@ -15,6 +15,14 @@ import { tenantData } from '../../../src/api/fineract/tenants.js';
 import { userData } from '../../../src/api/fineract/authentication.js';
 import { auditData } from '../../../src/api/fineract/makercheckers.js';
 import {
+  currencyData,
+  holidayData,
+  officeData,
+  paymentTypeData,
+  staffData,
+  workingDaysData
+} from '../../../src/api/fineract/organisation.js';
+import {
   conflict,
   domainRuleViolation,
   notFound,
@@ -106,6 +114,73 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       updatedAt: new Date()
     } as const;
     expect(props('TenantData')).to.deep.equal(keys(tenantData(record)));
+  });
+
+  describe('Organisation schemas list exactly the fields the serializers emit (every optional field set)', () => {
+    const lookup = [{ id: 1, name: 'Head Office', nameDecorated: 'Head Office' }];
+    const cases: Record<string, object> = {
+      OfficeData: {
+        ...officeData({ id: 2, name: 'Lagos', externalId: 'L1', openingDate: '2027-01-04', hierarchy: '.2.', parentId: 1, parentName: 'Head Office' }),
+        allowedParents: lookup
+      },
+      StaffData: {
+        ...staffData({
+          id: 1,
+          firstname: 'Ada',
+          lastname: 'Okafor',
+          displayName: 'Okafor, Ada',
+          officeId: 1,
+          officeName: 'Head Office',
+          isLoanOfficer: true,
+          isActive: true,
+          externalId: 'S1',
+          mobileNo: '0800',
+          emailAddress: 'a@example.com',
+          joiningDate: '2027-01-04'
+        }),
+        allowedOffices: lookup
+      },
+      CurrencyData: currencyData({ code: 'NGN', name: 'Nigerian Naira', decimalPlaces: 2, inMultiplesOf: 0, displaySymbol: '₦', enabled: true }),
+      PaymentTypeData: paymentTypeData({
+        id: 1,
+        name: 'Manual',
+        description: 'd',
+        isCashPayment: false,
+        position: 1,
+        codeName: 'MANUAL',
+        isSystemDefined: true,
+        isActive: true
+      }),
+      HolidayData: {
+        ...holidayData(
+          {
+            id: 1,
+            name: 'H',
+            description: 'd',
+            fromDate: '2027-01-01',
+            toDate: '2027-01-02',
+            reschedulingType: 2,
+            repaymentsRescheduledTo: '2027-01-04',
+            status: 'ACTIVE',
+            officeIds: [1]
+          },
+          1
+        ),
+        offices: lookup
+      },
+      WorkingDaysData: {
+        ...workingDaysData({
+          recurrence: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO',
+          repaymentRescheduleType: 1,
+          extendTermForDailyRepayments: false,
+          extendTermForRepaymentsOnHolidays: false
+        }),
+        repaymentRescheduleOptions: []
+      }
+    };
+    for (const [name, data] of Object.entries(cases)) {
+      it(name, () => expect(props(name)).to.deep.equal(keys(data)));
+    }
   });
 
   const factories: Record<string, FineractApiError> = {

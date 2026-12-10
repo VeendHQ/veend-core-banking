@@ -17,6 +17,7 @@ export {
   CommandNotPermittedError,
   CommandValidationError,
   DomainRuleError,
+  DataIntegrityViolationError,
   EntityNotFoundError,
   IdempotencyKeyInvalidError,
   IdempotencyKeyRequiredError,

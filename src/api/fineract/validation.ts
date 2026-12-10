@@ -268,6 +268,21 @@ export class FineractRequest {
     return undefined;
   }
 
+  /**
+   * Refuse body parameters the endpoint does not take ([V] Fineract's FromJsonHelper
+   * `checkForUnsupportedParameters`: 400 with `error.msg.parameter.unsupported` per parameter).
+   * `dateFormat` and `locale` are always allowed.
+   */
+  supportedParameters(...names: string[]): this {
+    const allowed = new Set([...names, 'dateFormat', 'locale']);
+    for (const key of Object.keys(this.body)) {
+      if (!allowed.has(key)) {
+        this.errors.push(parameterError('error.msg.parameter.unsupported', `The parameter ${key} is not supported.`, key, key));
+      }
+    }
+    return this;
+  }
+
   /** Validation rules for one parameter, in Fineract's DataValidatorBuilder style. */
   parameter(resource: string, name: string, value: unknown = this.body[name]): ParameterRules {
     return new ParameterRules(resource, name, value, this.errors);

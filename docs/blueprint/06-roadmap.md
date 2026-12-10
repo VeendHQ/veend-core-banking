@@ -108,9 +108,9 @@ gantt
 | Module | Feature | Sub-feature | Technical tasks | Depends on | Deliverables | Acceptance criteria | Testing | Prio |
 |---|---|---|---|---|---|---|---|---|
 | Platform | Maker-checker | Config, hold, approve/reject, expiry | `maker_checker_config`, inbox query, approval re-validation | Command bus | API + tests | Maker ≠ checker enforced; expired → EXPIRED. [V] P1 2026-12-09: `test/platform/maker-checker` | Integration | P0 |
-| Organisation | Offices, staff | Head-office seed, CRUD | Tables + commands | Platform | API | Seeded on provisioning | Integration | P1 |
-| Organisation | Payment types | Clearing mapping | Table, seed list, mapping to GL (placeholder accounts until P3) | Platform | API | Each type maps to one ASSET account | Integration | P0 |
-| Organisation | Calendar | Holidays, working days | `CalendarService.adjustDueDate` | — | Library | Policy table tests pass | Unit | P1 |
+| Organisation | Offices, staff | Head-office seed, CRUD | Tables + commands | Platform | API | Seeded on provisioning. [V] P1 2026-12-10: `test/platform/kernel/organisation` | Integration | P1 |
+| Organisation | Payment types | Clearing mapping | Table, seed list, mapping to GL (placeholder accounts until P3) | Platform | API | Each type maps to one ASSET account. [V] P1 2026-12-10: table, seed and API; the GL mapping lands with the chart of accounts (P3) | Integration | P0 |
+| Organisation | Calendar | Holidays, working days | `CalendarService.adjustDueDate` | — | Library | Policy table tests pass. [V] P1 2026-12-10: `adjustDueDate` in `src/kernel/organisation/calendar.ts` | Unit | P1 |
 | Clients | CRUD + dedupe | Create/activate/update/close; phone and BVN dedupe | Tables, PII cipher, commands, search | Org | API | BR-CLI-01..06 | Unit + concurrency | P0 |
 | Clients | Compat | C1–C4 | Compat routes and mappers, Basic auth mapping | Clients, IAM | Compat routes | 100% of the recorded C1–C4 corpus matches | Contract | P0 |
 | Extensibility | Attributes | Schemas, validation, compat datatables | ajv, `attribute_schema`, compat `/datatables/*` | Clients | Module | `userdata.email`, `loandata.*` round-trip | Contract | P1 |

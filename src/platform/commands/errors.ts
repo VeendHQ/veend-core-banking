@@ -106,6 +106,25 @@ export class EntityNotFoundError extends CommandError {
   }
 }
 
+/**
+ * A uniqueness or reference rule refused the command: a duplicate name or external id, say (Fineract 403
+ * PlatformDataIntegrityException, which names the parameter). Handlers map the database's constraint
+ * violations to it (src/platform/tx/errors.ts `uniqueViolation`).
+ */
+export class DataIntegrityViolationError extends CommandError {
+  readonly name: string = 'DataIntegrityViolationError';
+  readonly args: readonly unknown[];
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly parameterName: string,
+    ...args: unknown[]
+  ) {
+    super(message);
+    this.args = args;
+  }
+}
+
 /** No maker-checker entry has this id in the caller's tenant (Fineract 404 `error.msg.command.id.invalid`). */
 export class MakerCheckerEntryNotFoundError extends EntityNotFoundError {
   readonly name = 'MakerCheckerEntryNotFoundError';

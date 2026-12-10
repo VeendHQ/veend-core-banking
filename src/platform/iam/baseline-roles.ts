@@ -14,7 +14,11 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
     description: 'Users, roles, products, charges and configuration; reads everything',
     permissions: [
       'ALL_FUNCTIONS_READ',
-      ...crud('USER', 'ROLE', 'LOANPRODUCT', 'CHARGE', 'OFFICE', 'STAFF', 'PAYMENTTYPE', 'WEBHOOK'),
+      ...crud('USER', 'ROLE', 'LOANPRODUCT', 'CHARGE', 'OFFICE', 'STAFF', 'PAYMENTTYPE', 'HOLIDAY', 'WEBHOOK'),
+      // Organisation (P1): holidays, working days and enabled currencies.
+      'ACTIVATE_HOLIDAY',
+      'UPDATE_WORKINGDAYS',
+      'UPDATE_CURRENCY',
       'UPDATE_CONFIGURATION',
       'UPDATE_MAKERCHECKER',
       // Fineract's PUT /permissions: which commands need a checker (maker-checker, P1).

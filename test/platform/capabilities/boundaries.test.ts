@@ -360,9 +360,13 @@ describe('platform/capabilities boundaries (S11)', function () {
       const { rows } = await pool().query(
         "SELECT schema_name, version FROM platform.schema_migration_status WHERE schema_name LIKE 't\\_alpha\\_\\_%' ORDER BY 1, 2"
       );
+      // The tenant was provisioned with the repository's kernel migrations; the scratch ones come on top.
+      const repoKernel = fs
+        .readdirSync(fileURLToPath(new URL('../../../db/migrations/capability/kernel', import.meta.url)))
+        .filter((f) => f.endsWith('.sql'))
+        .map((f) => f.replace(/\.sql$/, ''));
       expect(rows).to.deep.equal([
-        { schema_name: 't_alpha__kernel', version: '0001_journal' },
-        { schema_name: 't_alpha__kernel', version: '0001_pending_credit' },
+        ...['0001_journal', ...repoKernel].sort().map((version) => ({ schema_name: 't_alpha__kernel', version })),
         { schema_name: 't_alpha__lending', version: '0001_product' }
       ]);
 

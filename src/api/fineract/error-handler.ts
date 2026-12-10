@@ -13,6 +13,7 @@ import {
   CommandInProgressError,
   CommandNotPermittedError,
   CommandValidationError,
+  DataIntegrityViolationError,
   DomainRuleError,
   EntityNotFoundError,
   IdempotencyKeyInvalidError,
@@ -22,6 +23,7 @@ import {
 } from '../../platform/commands/errors.js';
 import {
   conflict,
+  dataIntegrityError,
   domainRuleViolation,
   idempotencyKeyReused,
   idempotentCommandInProgress,
@@ -62,6 +64,7 @@ function commandError(err: unknown): FineractApiError | undefined {
   if (err instanceof CommandInProgressError) return idempotentCommandInProgress();
   if (err instanceof DomainRuleError) return domainRuleViolation(err.code, err.message, ...err.args);
   if (err instanceof EntityNotFoundError) return notFound(err.code, err.message, ...err.args);
+  if (err instanceof DataIntegrityViolationError) return dataIntegrityError(err.code, err.message, err.parameterName, ...err.args);
   if (err instanceof TransactionLimitExceededError) {
     return domainRuleViolation(err.code, err.message, err.limit.amount.toFixed(), err.limit.currency.code);
   }

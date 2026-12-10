@@ -1,6 +1,6 @@
 # Module: Organisation (offices, staff, currencies, payment types, calendar)
 
-> Phase: P1 · Priority: P1 · Status: Spec draft
+> Phase: P1 · Priority: P1 · Status: Built (P1, 2026-12-10), except FR-ORG-07 (P6-B) and the GL mapping of payment types (P3)
 > Capability: **Financial kernel (L2): offices, calendar, payment types. FR-ORG-07 belongs to Cash & branch** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `fineract-branch` (`m_office`, `m_staff`), `m_currency`, `m_organisation_currency`, `m_payment_type`, `m_holiday`, `m_working_days`
 > veend-tenant touchpoints: `officeId: 1` hard-coded ([V] `lendlot/index.js:497`, `R_officeId=1`); `paymentTypeId: 1` ([V] `:728`); the office/staff client methods are dead ([V] D2.2 §5).
@@ -114,6 +114,18 @@ None external. [A] Public-holiday feed (Nigeria) could be imported yearly.
 
 ## 14. Status & gaps
 
-- Not implemented.
+- **Built (P1, 2026-12-10).**
+  - Tables: [`db/migrations/capability/kernel/0002_organisation.sql`](../../../db/migrations/capability/kernel/0002_organisation.sql), in the kernel schema. Permission codes: `db/migrations/tenant/0007_organisation_permissions.sql`.
+  - Commands: `src/kernel/organisation/`. They run under the kernel role, which cannot delete offices or staff, add currencies or remove the working-days row.
+  - Routes: `src/api/fineract/organisation.ts`. Tests: `test/platform/kernel/organisation/`.
+- How the built version reads the spec:
+  - FR-ORG-01 / BR-ORG-02: a trigger computes the hierarchy path. An office cannot move once it has child offices or staff, and the head office never moves. [A] Clients join that check when the Clients module lands. The head office opens on 2009-01-01, as Fineract seeds it.
+  - FR-ORG-03 / BR-ORG-05: the currency table holds the ISO list `Money` knows (`src/platform/money/iso-currencies.ts`; a test checks they match). Tenants enable and disable currencies; digits are not a tenant setting. The base currency cannot be disabled. Open loans and GL balances join the check in P2 and P3.
+  - FR-ORG-04 / BR-ORG-03: the rails are seeded in the listed order as system-defined, so their code is fixed and they can be deactivated but not deleted. `codeName` carries the rail code. Tenant-made types get a code from their name. **The clearing GL account is not accepted yet:** BR-ORG-03 needs the chart of accounts (P3).
+  - FR-ORG-05: holidays are pending until activated. An active holiday only changes name and description. Deletion is by status. Working days are a weekly `BYDAY` rule, stored in canonical form.
+  - FR-ORG-06: `adjustDueDate(due, calendar, options)` is pure, and `loadCalendar(tx, officeId)` reads one office's calendar. The product passes `applyHolidays`, `applyWorkingDays` and `policy` (default off until P2 [A]). A calendar that never settles is an error, not a loop.
+  - §7: `PaymentTypeResolver.byCode` is `paymentTypeByCode`, which returns active types only. `OfficeScope.filter` waits for `/users`, because users carry the office; until then a tenant's callers see all of its offices. There is no per-tenant calendar cache yet.
+- [A version] Error codes we could not confirm against Fineract are marked [A] in the code. They cover office moves, payment-type rules, holiday rules and unknown currencies. They are checked when D12 pins the release.
+- Not served: `/officetransactions` (Cash & branch, P6) and FR-ORG-07 branch management (P6-B).
 - [A] Confirm whether the live LendLot products use holiday or working-day rescheduling (`m_working_days` in production).
 - [A] Confirm whether staff or loan officers should live in the CBA or stay in veend-tenant (recovery agents are veend-tenant concepts).

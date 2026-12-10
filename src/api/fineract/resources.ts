@@ -14,6 +14,14 @@ import { TENANT_ROUTES } from './tenants.js';
 import { BUSINESS_DATE_ROUTES } from './businessdate.js';
 import { PERMISSION_ROUTES } from './permissions.js';
 import { MAKERCHECKER_ROUTES } from './makercheckers.js';
+import {
+  CURRENCY_ROUTES,
+  HOLIDAY_ROUTES,
+  OFFICE_ROUTES,
+  PAYMENT_TYPE_ROUTES,
+  STAFF_ROUTES,
+  WORKING_DAYS_ROUTES
+} from './organisation.js';
 
 export interface FineractResource {
   /** Path under /api/v1, starting with a slash, for example `/businessdate`. */
@@ -47,6 +55,13 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/businessdate', routes: BUSINESS_DATE_ROUTES },
   { path: '/permissions', routes: PERMISSION_ROUTES },
   { path: '/makercheckers', routes: MAKERCHECKER_ROUTES },
+  // Organisation (P1): financial kernel reference data, served by every profile.
+  { path: '/offices', routes: OFFICE_ROUTES, capability: 'kernel' },
+  { path: '/staff', routes: STAFF_ROUTES, capability: 'kernel' },
+  { path: '/currencies', routes: CURRENCY_ROUTES, capability: 'kernel' },
+  { path: '/paymenttypes', routes: PAYMENT_TYPE_ROUTES, capability: 'kernel' },
+  { path: '/holidays', routes: HOLIDAY_ROUTES, capability: 'kernel' },
+  { path: '/workingdays', routes: WORKING_DAYS_ROUTES, capability: 'kernel' },
   { path: '/tenants', routes: TENANT_ROUTES, extension: true, scope: 'platform' }
 ];
 

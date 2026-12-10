@@ -63,6 +63,29 @@ export function sqlStateOf(err: unknown): string | undefined {
   return undefined;
 }
 
+const UNIQUE_VIOLATION = '23505';
+const FOREIGN_KEY_VIOLATION = '23503';
+
+/** The constraint a node-postgres error (or a Sequelize error wrapping one) names, if any. */
+export function constraintOf(err: unknown): string | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const e = err as { constraint?: unknown; original?: { constraint?: unknown }; parent?: { constraint?: unknown } };
+  for (const name of [e.original?.constraint, e.parent?.constraint, e.constraint]) {
+    if (typeof name === 'string' && name !== '') return name;
+  }
+  return undefined;
+}
+
+/** The unique constraint `err` violates, or undefined when it is not a unique violation. */
+export function uniqueViolation(err: unknown): string | undefined {
+  return sqlStateOf(err) === UNIQUE_VIOLATION ? (constraintOf(err) ?? '') : undefined;
+}
+
+/** The foreign key `err` violates, or undefined when it is not a foreign-key violation. */
+export function foreignKeyViolation(err: unknown): string | undefined {
+  return sqlStateOf(err) === FOREIGN_KEY_VIOLATION ? (constraintOf(err) ?? '') : undefined;
+}
+
 /** Translate driver errors into the classes above; anything else is returned unchanged. */
 export function translateDbError(err: unknown): unknown {
   switch (sqlStateOf(err)) {

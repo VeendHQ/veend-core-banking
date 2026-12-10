@@ -2,9 +2,12 @@
  * Currency precision (data-architecture §2). Mirrors Fineract's MonetaryCurrency:
  * `digitsAfterDecimal` and `inMultiplesOf` (0 = no multiple rounding).
  *
- * The Organisation module (P1, `/currencies`) will load each tenant's currencies from its schema.
- * Until then this module holds the ISO defaults the platform needs.
+ * The known currencies and their ISO minor units come from ./iso-currencies.ts. Each tenant's
+ * `currency` table is seeded from the same list (Organisation, P1); a tenant chooses which currencies
+ * are enabled, never their scale, so `Money` needs no tenant lookup.
  */
+
+import { ISO_CURRENCIES } from './iso-currencies.js';
 
 export interface Currency {
   readonly code: string;
@@ -26,12 +29,7 @@ export function defineCurrency(code: string, digitsAfterDecimal: number, inMulti
   return Object.freeze({ code, digitsAfterDecimal, inMultiplesOf });
 }
 
-const known = new Map<string, Currency>(
-  [defineCurrency('NGN', 2), defineCurrency('USD', 2), defineCurrency('EUR', 2), defineCurrency('GBP', 2)].map((c) => [
-    c.code,
-    c
-  ])
-);
+const known = new Map<string, Currency>(ISO_CURRENCIES.map((c) => [c.code, defineCurrency(c.code, c.digitsAfterDecimal)]));
 
 export function currencyOf(code: string): Currency {
   const currency = known.get(code);

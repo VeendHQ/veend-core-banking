@@ -1,6 +1,7 @@
 /**
- * Charges, loan products and the loan template over HTTP (05-modules/charges.md, loan-products.md; P2):
- * the compat calls P1–P6 and L1 in Fineract's shapes, through the command bus and the lending role.
+ * Charges, loan products, the loan template and the schedule calculation over HTTP (05-modules/charges.md,
+ * loan-products.md, loan-schedule-engine.md; P2): the compat calls P1–P6, L1 and L2 in Fineract's shapes,
+ * through the command bus and the lending role.
  */
 
 import { expect } from 'chai';
@@ -360,6 +361,136 @@ describe('capabilities/lending over HTTP (P2)', function () {
       expect(firstCode(await reader.get(`/loans/template?clientId=${clientId}&productId=999`).expect(404))).to.equal('error.msg.loanproduct.id.invalid');
       await reader.get(`/loans/template?clientId=${clientId}&templateType=group`).expect(400);
       await as('READ_LOANPRODUCT').get(`/loans/template?clientId=${clientId}`).expect(403);
+    });
+  });
+
+  describe('/loans?command=calculateLoanSchedule (L2)', function () {
+    let clientId: number;
+
+    before(async function () {
+      const res = await admin.post('/clients', { firstname: 'Bola', lastname: 'Adeyemi', officeId: 1, legalFormId: 1, active: false }).expect(200);
+      clientId = res.body.clientId;
+    });
+
+    /** veend-tenant's eligibility request (`calculateLoan`), with the template's values sent back. */
+    const eligibility = (overrides: object = {}) => ({
+      productId: 1,
+      clientId,
+      loanType: 'individual',
+      principal: 100000,
+      loanTermFrequency: 3,
+      loanTermFrequencyType: 2,
+      numberOfRepayments: 3,
+      repaymentEvery: 1,
+      repaymentFrequencyType: 2,
+      interestRatePerPeriod: 5,
+      amortizationType: 1,
+      interestType: 1,
+      interestCalculationPeriodType: 1,
+      expectedDisbursementDate: '15 January 2024',
+      submittedOnDate: '15 January 2024',
+      transactionProcessingStrategyId: 1,
+      charges: [{ chargeId: 1, amount: 2 }],
+      dateFormat: 'dd MMMM yyyy',
+      locale: 'en',
+      ...overrides
+    });
+    const calculate = (body: object, who = veend) => who.post('/loans?command=calculateLoanSchedule', body);
+
+    it('returns Fineract\'s schedule with the totals and periods veend-tenant reads', async function () {
+      const s = (await calculate(eligibility()).expect(200)).body;
+      expect(s).to.include({
+        loanTermInDays: 91,
+        totalPrincipalDisbursed: 100000,
+        totalPrincipalExpected: 100000,
+        totalPrincipalPaid: 0,
+        totalInterestCharged: 15000,
+        // The 2% instalment fee on each period's principal: 666.67 three times.
+        totalFeeChargesCharged: 2000.01,
+        totalPenaltyChargesCharged: 0,
+        totalRepaymentExpected: 117000.01,
+        totalOutstanding: 0
+      });
+      expect(s.currency).to.include({ code: 'NGN', decimalPlaces: 2 });
+      expect(s.periods).to.have.length(4);
+      expect(s.periods[0]).to.include({ principalDisbursed: 100000, feeChargesDue: 0 });
+      expect(s.periods[0].dueDate).to.deep.equal([2024, 1, 15]);
+      expect(s.periods[1]).to.include({
+        period: 1,
+        daysInPeriod: 31,
+        principalDue: 33333.33,
+        interestDue: 5000,
+        feeChargesDue: 666.67,
+        totalDueForPeriod: 39000,
+        totalOutstandingForPeriod: 39000,
+        principalLoanBalanceOutstanding: 66666.67
+      });
+      expect(s.periods[1].fromDate).to.deep.equal([2024, 1, 15]);
+      expect(s.periods[1].dueDate).to.deep.equal([2024, 2, 15]);
+      expect(s.periods[3].dueDate).to.deep.equal([2024, 4, 15]);
+      expect(s.periods[3]).to.include({ principalDue: 33333.34, principalLoanBalanceOutstanding: 0 });
+    });
+
+    it('takes a declining-balance request and a first repayment date', async function () {
+      const s = (
+        await calculate(eligibility({ interestType: 0, interestRatePerPeriod: 3, repaymentsStartingFromDate: '28 February 2024', charges: [] })).expect(200)
+      ).body;
+      expect(s.periods.slice(1).map((p: { dueDate: number[] }) => p.dueDate)).to.deep.equal([
+        [2024, 2, 28],
+        [2024, 3, 28],
+        [2024, 4, 28]
+      ]);
+      expect(s.totalFeeChargesCharged).to.equal(0);
+    });
+
+    it('refuses a structure that does not add up, with Fineract\'s codes', async function () {
+      const term = await calculate(eligibility({ loanTermFrequency: 4 })).expect(400);
+      expect(firstCode(term)).to.equal('validation.msg.loan.loanTermFrequency.greater.than.repayment.structure.suggests');
+      const types = await calculate(eligibility({ loanTermFrequencyType: 1 })).expect(400);
+      expect(firstCode(types)).to.equal('validation.msg.loan.loanTermFrequencyType.not.the.same.as.repaymentFrequencyType');
+      const early = await calculate(eligibility({ repaymentsStartingFromDate: '10 January 2024' })).expect(400);
+      expect(firstCode(early)).to.equal('validation.msg.loan.expectedDisbursementDate.cannot.be.after.first.repayment.date');
+      const blank = await calculate(eligibility({ principal: null })).expect(400);
+      expect(firstCode(blank)).to.equal('validation.msg.loan.principal.cannot.be.blank');
+      expect(firstParam(blank)).to.equal('principal');
+    });
+
+    it('refuses values outside the product\'s ranges', async function () {
+      const principal = await calculate(eligibility({ principal: 600000 })).expect(400);
+      expect(firstCode(principal)).to.equal('validation.msg.loan.principal.amount.is.not.within.min.max.range');
+      const repayments = await calculate(eligibility({ numberOfRepayments: 9, loanTermFrequency: 9 })).expect(400);
+      expect(firstCode(repayments)).to.equal('validation.msg.loan.numberOfRepayments.is.not.within.expected.range');
+      const rate = await calculate(eligibility({ interestRatePerPeriod: 12 })).expect(400);
+      expect(firstCode(rate)).to.equal('validation.msg.loan.interestRatePerPeriod.amount.is.not.within.min.max.range');
+    });
+
+    it('refuses unsupported fields and loan types other than individual', async function () {
+      const unsupported = await calculate(eligibility({ isEqualAmortization: true })).expect(400);
+      expect(firstCode(unsupported)).to.equal('error.msg.parameter.unsupported');
+      expect(firstParam(unsupported)).to.equal('isEqualAmortization');
+      await calculate(eligibility({ loanType: 'group' })).expect(400);
+    });
+
+    it('answers 404 for an unknown product or charge', async function () {
+      expect(firstCode(await calculate(eligibility({ productId: 999 })).expect(404))).to.equal('error.msg.loanproduct.id.invalid');
+      expect(firstCode(await calculate(eligibility({ charges: [{ chargeId: 999, amount: 2 }] })).expect(404))).to.equal('error.msg.charge.id.invalid');
+      const noAmount = await calculate(eligibility({ charges: [{ chargeId: 1 }] })).expect(400);
+      expect(firstCode(noAmount)).to.equal('validation.msg.loan.charges.amount.cannot.be.blank');
+      expect(firstParam(noAmount)).to.equal('charges[1][amount]');
+      expect(firstCode(await calculate(eligibility({ productId: undefined })).expect(400))).to.equal('validation.msg.loan.productId.cannot.be.blank');
+    });
+
+    it('answers 403 for terms the engine cannot schedule', async function () {
+      const res = await calculate(eligibility({ graceOnPrincipalPayment: 3 })).expect(403);
+      expect(code(res)).to.equal('validation.msg.domain.rule.violation');
+      expect(firstCode(res)).to.equal('error.msg.loan.schedule.cannot.be.generated');
+    });
+
+    it('needs CALCULATE_LOANSCHEDULE, and serves no other loan command yet', async function () {
+      await calculate(eligibility(), as('CALCULATE_LOANSCHEDULE')).expect(200);
+      await calculate(eligibility(), as('READ_LOAN')).expect(403);
+      const other = await veend.post('/loans?command=approve', eligibility()).expect(400);
+      expect(firstCode(other)).to.equal('validation.msg.loan.command.is.not.one.of.expected.enumerations');
     });
   });
 });

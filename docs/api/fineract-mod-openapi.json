@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.11.0-p2",
+    "version": "0.12.0-p2",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -6000,6 +6000,74 @@
           }
         }
       }
+    },
+    "/api/v1/loans": {
+      "post": {
+        "tags": [
+          "Loans"
+        ],
+        "summary": "Calculate a repayment schedule without saving a loan (CALCULATE_LOANSCHEDULE; compat L2)",
+        "description": "Only `command=calculateLoanSchedule` is served so far; creating a loan arrives with the loan lifecycle. [A version] Fineract 1.9 checks no permission here; this server requires CALCULATE_LOANSCHEDULE (granted to the lending service role). A 403 also covers a charge that cannot be added and terms the engine cannot schedule (error.msg.loan.schedule.cannot.be.generated in errors[0]).",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "calculateLoanSchedule"
+              ]
+            },
+            "description": "Mandatory (400 for any other value)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanScheduleCalculationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanScheduleData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -11396,6 +11464,516 @@
         "required": [
           "timeline",
           "productOptions"
+        ]
+      },
+      "LoanScheduleChargeRequest": {
+        "type": "object",
+        "properties": {
+          "chargeId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "An active loan charge in the loan's currency (404 when unknown; 403 for an overdue-instalment charge)"
+          },
+          "amount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Mandatory: the flat amount, or the percentage for percentage types"
+          },
+          "dueDate": {
+            "type": "string",
+            "description": "Specified-due-date charges only, and mandatory for them"
+          }
+        },
+        "required": [
+          "chargeId",
+          "amount"
+        ]
+      },
+      "LoanScheduleCalculationRequest": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Mandatory (404 when unknown)"
+          },
+          "clientId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Mandatory for individual loans; not looked up by the calculation"
+          },
+          "loanType": {
+            "type": "string",
+            "enum": [
+              "individual"
+            ],
+            "description": "Only individual [A version: Fineract also serves group, jlg and glim]"
+          },
+          "principal": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Within the product's principal range"
+          },
+          "loanTermFrequency": {
+            "type": "integer",
+            "description": "Must equal numberOfRepayments × repaymentEvery"
+          },
+          "loanTermFrequencyType": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2
+            ],
+            "description": "Must equal repaymentFrequencyType"
+          },
+          "numberOfRepayments": {
+            "type": "integer",
+            "description": "Within the product's range"
+          },
+          "repaymentEvery": {
+            "type": "integer"
+          },
+          "repaymentFrequencyType": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2
+            ],
+            "description": "0 days, 1 weeks, 2 months"
+          },
+          "interestRatePerPeriod": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Within the product's range; per the product's interest rate period"
+          },
+          "interestRateFrequencyType": {
+            "type": "integer",
+            "description": "Accepted; the product's interest rate period applies"
+          },
+          "amortizationType": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "0 equal principal, 1 equal instalments"
+          },
+          "interestType": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "0 declining balance, 1 flat"
+          },
+          "interestCalculationPeriodType": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "0 daily, 1 same as repayment period"
+          },
+          "allowPartialPeriodInterestCalcualtion": {
+            "type": "boolean",
+            "description": "Fineract's spelling; the product's value when absent"
+          },
+          "expectedDisbursementDate": {
+            "type": "string",
+            "description": "Mandatory"
+          },
+          "repaymentsStartingFromDate": {
+            "type": "string",
+            "description": "The first due date; not before expectedDisbursementDate"
+          },
+          "submittedOnDate": {
+            "type": "string",
+            "description": "Mandatory; not used by the calculation"
+          },
+          "submittedOnNote": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "graceOnPrincipalPayment": {
+            "type": "integer"
+          },
+          "graceOnInterestPayment": {
+            "type": "integer"
+          },
+          "graceOnInterestCharged": {
+            "type": "integer"
+          },
+          "graceOnArrearsAgeing": {
+            "type": "integer"
+          },
+          "inArrearsTolerance": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "A number, or a string read with `locale`; at most 6 decimals"
+          },
+          "transactionProcessingStrategyCode": {
+            "type": "string",
+            "description": "One of the template's strategies; this or transactionProcessingStrategyId is mandatory"
+          },
+          "transactionProcessingStrategyId": {
+            "type": "integer",
+            "description": "[A version] veend-tenant sends the id, which Fineract 1.9 replaced with the code"
+          },
+          "daysInYearType": {
+            "type": "integer",
+            "enum": [
+              1,
+              360,
+              364,
+              365
+            ],
+            "description": "1 actual; the product's value when absent"
+          },
+          "charges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoanScheduleChargeRequest"
+            }
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "accountNo": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "fundId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "loanOfficerId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "loanPurposeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dateFormat": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "productId",
+          "loanType",
+          "principal",
+          "loanTermFrequency",
+          "loanTermFrequencyType",
+          "numberOfRepayments",
+          "repaymentEvery",
+          "repaymentFrequencyType",
+          "interestRatePerPeriod",
+          "amortizationType",
+          "interestType",
+          "interestCalculationPeriodType",
+          "expectedDisbursementDate",
+          "submittedOnDate"
+        ]
+      },
+      "LoanScheduleDisbursementPeriodData": {
+        "type": "object",
+        "properties": {
+          "dueDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "principalDisbursed": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalLoanBalanceOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesDue": {
+            "type": "number",
+            "description": "Disbursement fees, unrounded as Fineract leaves them"
+          },
+          "feeChargesOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOriginalDueForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalDueForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOutstandingForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOverdue": {
+            "type": "number",
+            "description": "Present when the period fell due before the business date"
+          },
+          "totalActualCostOfLoanForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalCredits": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "downPaymentPeriod": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          }
+        },
+        "required": [
+          "dueDate",
+          "principalDisbursed",
+          "principalLoanBalanceOutstanding",
+          "feeChargesDue",
+          "totalDueForPeriod",
+          "totalOutstandingForPeriod"
+        ]
+      },
+      "LoanScheduleRepaymentPeriodData": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "integer"
+          },
+          "fromDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "dueDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "daysInPeriod": {
+            "type": "integer"
+          },
+          "principalOriginalDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalLoanBalanceOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestOriginalDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOriginalDueForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalDueForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalPaidForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOutstandingForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOverdue": {
+            "type": "number",
+            "description": "Present when the period fell due before the business date"
+          },
+          "totalActualCostOfLoanForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalInstallmentAmountForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalCredits": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "downPaymentPeriod": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          }
+        },
+        "required": [
+          "period",
+          "fromDate",
+          "dueDate",
+          "daysInPeriod",
+          "principalDue",
+          "interestDue",
+          "feeChargesDue",
+          "penaltyChargesDue",
+          "totalDueForPeriod",
+          "totalOutstandingForPeriod"
+        ]
+      },
+      "LoanScheduleData": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "loanTermInDays": {
+            "type": "integer"
+          },
+          "totalPrincipalDisbursed": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalPrincipalExpected": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalPrincipalPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalInterestCharged": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalFeeChargesCharged": {
+            "type": "number",
+            "description": "Includes the disbursement fees"
+          },
+          "totalPenaltyChargesCharged": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalRepaymentExpected": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOutstanding": {
+            "type": "number",
+            "description": "0 for a calculated schedule, as in Fineract"
+          },
+          "totalCredits": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/LoanScheduleDisbursementPeriodData"
+                },
+                {
+                  "$ref": "#/components/schemas/LoanScheduleRepaymentPeriodData"
+                }
+              ]
+            },
+            "description": "The disbursement period first (no `period` number), then one per repayment"
+          }
+        },
+        "required": [
+          "currency",
+          "loanTermInDays",
+          "totalPrincipalDisbursed",
+          "totalPrincipalExpected",
+          "totalInterestCharged",
+          "totalFeeChargesCharged",
+          "totalPenaltyChargesCharged",
+          "totalRepaymentExpected",
+          "totalOutstanding",
+          "periods"
         ]
       }
     },

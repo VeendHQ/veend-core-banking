@@ -1,9 +1,11 @@
 /**
- * `/loans` (Fineract [V] `LoansApiResource`; 05-modules/loan-products.md FR-LP-03, compat L1). Lending
- * capability. Only the loan template so far; applications and the loan lifecycle arrive later in P2.
+ * `/loans` (Fineract [V] `LoansApiResource`; 05-modules/loan-products.md FR-LP-03, compat L1 and L2).
+ * Lending capability. The loan template and the schedule calculation so far; applications and the loan
+ * lifecycle arrive later in P2.
  *
  *   GET /loans/template?templateType=individual&clientId=..[&productId=..][&activeOnly=true]
  *       [&staffInSelectedOfficeOnly=true]
+ *   POST /loans?command=calculateLoanSchedule   (./loan-schedule.ts; CALCULATE_LOANSCHEDULE)
  *
  * Without `productId`: the client and the product options. With it: the product's resolved defaults
  * (terms and charges, as a new loan would get them), which veend-tenant sends back when it calculates
@@ -45,7 +47,8 @@ import { readClient } from '../../kernel/clients/contract.js';
 import type { RouteSpec } from './access.js';
 import { currencyLookup, type CurrencyLookup } from './charges.js';
 import { notFound, parameterErrorWithValue, validationErrors } from './errors.js';
-import { queryText, tenantKeyOf } from './inputs.js';
+import { badCommand, queryText, tenantKeyOf } from './inputs.js';
+import { calculateLoanSchedule } from './loan-schedule.js';
 import { annualRate, productLookups, type ProductLookups } from './loanproducts.js';
 import { apiDecimal, fineractDate, type ApiDecimal, type EnumOption } from './serializers.js';
 
@@ -143,6 +146,17 @@ function queryId(req: Request, name: string, missing: (raw: string) => Error): n
 }
 
 export const LOAN_ROUTES: readonly RouteSpec[] = [
+  {
+    method: 'post',
+    path: '/',
+    access: { permission: 'CALCULATE_LOANSCHEDULE' },
+    handler: async (req, res) => {
+      // Loan applications (no command) arrive with the loan lifecycle; only the calculation is served.
+      const command = queryText(req, 'command');
+      if (command !== 'calculateLoanSchedule') throw badCommand('loan', command, ['calculateLoanSchedule']);
+      res.json(await calculateLoanSchedule(req));
+    }
+  },
   {
     method: 'get',
     path: '/template',

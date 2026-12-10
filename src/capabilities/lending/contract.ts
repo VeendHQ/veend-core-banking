@@ -5,7 +5,9 @@
  * - Importing this module registers the lending commands with the command bus.
  * - `read*` functions are for code outside a command (API GET routes): each opens a tenant transaction
  *   under the lending role, which sees the lending and kernel schemas only (S11).
- * - `chargeAmount` is the charge calculator the schedule engine and loan commands use (FR-CHG-03).
+ * - `chargeAmount` is the charge calculator loan commands use (FR-CHG-03).
+ * - `scheduleTermsFor` / `scheduleChargeFor` map a product and a loan's terms onto the kernel schedule
+ *   engine's inputs (CalculateScheduleQuery, loan-schedule-engine §7).
  */
 
 import './register.js';
@@ -49,6 +51,7 @@ export {
   type ProductTermFields
 } from './products/terms.js';
 export { LENDING_COMMANDS } from './register.js';
+export { isScheduleCharge, scheduleChargeFor, scheduleTermsFor, type LoanScheduleRequest } from './schedule/terms.js';
 
 const lendingRead = capabilityReader('lending');
 

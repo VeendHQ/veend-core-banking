@@ -11,6 +11,7 @@
  */
 
 import type { ZodError, ZodIssue } from 'zod';
+import { Dec } from '../../platform/money/index.js';
 import { parameterError, validationErrors, type ApiParameterError } from './errors.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -269,6 +270,43 @@ export class FineractRequest {
   }
 
   /**
+   * An integer parameter. JSON numbers must be whole; strings are read with the body's locale, as
+   * decimals are. [A] Code and message as Fineract's `JsonParserHelper.convertToInteger`.
+   */
+  integer(name: string): number | undefined {
+    const value = this.body[name];
+    if (value === undefined || value === null || value === '') return undefined;
+    if (typeof value === 'number' && Number.isSafeInteger(value)) return value;
+    if (typeof value === 'string') {
+      const tag = this.locale(name);
+      if (!tag) return undefined;
+      const parsed = parseDecimalWithLocale(value, tag);
+      if (parsed !== undefined && /^-?\d+$/.test(parsed) && Number.isSafeInteger(Number(parsed))) return Number(parsed);
+    }
+    this.errors.push(
+      parameterError(
+        'validation.msg.invalid.integer.format',
+        `The parameter \`${name}\` has value: ${String(value)} which is invalid integer value for provided locale of [${String(this.body.locale)}].`,
+        name,
+        value
+      )
+    );
+    return undefined;
+  }
+
+  /** A boolean parameter: JSON true/false, or the strings "true"/"false". [A] Fineract's code for anything else. */
+  boolean(name: string): boolean | undefined {
+    const value = this.body[name];
+    if (value === undefined || value === null) return undefined;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string' && /^(true|false)$/i.test(value.trim())) return value.trim().toLowerCase() === 'true';
+    this.errors.push(
+      parameterError('validation.msg.invalid.boolean.format', `The parameter \`${name}\` has value: ${String(value)} which is invalid boolean value.`, name, value)
+    );
+    return undefined;
+  }
+
+  /**
    * Refuse body parameters the endpoint does not take ([V] Fineract's FromJsonHelper
    * `checkForUnsupportedParameters`: 400 with `error.msg.parameter.unsupported` per parameter).
    * `dateFormat` and `locale` are always allowed.
@@ -291,6 +329,11 @@ export class FineractRequest {
   /** Add an error found elsewhere (for example by a zod schema). */
   add(...errors: ApiParameterError[]): void {
     this.errors.push(...errors);
+  }
+
+  /** The problems found so far, handed over (to a parent request) and cleared here. */
+  takeErrors(): ApiParameterError[] {
+    return this.errors.splice(0);
   }
 
   get hasErrors(): boolean {
@@ -362,6 +405,66 @@ export class ParameterRules {
   integerGreaterThanZero(): this {
     if (!this.absent && !(Number.isInteger(Number(this.value)) && Number(this.value) >= 1)) {
       this.errors.push(parameterError(this.code('not.greater.than.zero'), `The parameter \`${this.name}\` must be greater than 0.`, this.name, this.value, 0));
+    }
+    return this;
+  }
+
+  /** [A] DataValidatorBuilder.inMinMaxRange (integers). */
+  inMinMaxRange(min: number, max: number): this {
+    const n = Number(this.value);
+    if (!this.absent && !(Number.isInteger(n) && n >= min && n <= max)) {
+      this.errors.push(
+        parameterError(this.code('is.not.within.expected.range'), `The parameter \`${this.name}\` must be between ${min} and ${max}.`, this.name, this.value, min, max)
+      );
+    }
+    return this;
+  }
+
+  private decimalValue(): InstanceType<typeof Dec> | undefined {
+    if (this.absent) return undefined;
+    try {
+      return new Dec(String(this.value));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** [A] DataValidatorBuilder.notLessThanMin. */
+  notLessThanMin(min: string | number): this {
+    const v = this.decimalValue();
+    if (v && v.lessThan(new Dec(min))) {
+      this.errors.push(
+        parameterError(this.code('is.less.than.min'), `The parameter \`${this.name}\` must be greater than or equal to ${String(min)}.`, this.name, this.value, min)
+      );
+    }
+    return this;
+  }
+
+  /** [A] DataValidatorBuilder.notGreaterThanMax. */
+  notGreaterThanMax(max: string | number): this {
+    const v = this.decimalValue();
+    if (v && v.greaterThan(new Dec(max))) {
+      this.errors.push(
+        parameterError(this.code('is.greater.than.max'), `The parameter \`${this.name}\` must be less than or equal to ${String(max)}.`, this.name, this.value, max)
+      );
+    }
+    return this;
+  }
+
+  /** [A] DataValidatorBuilder.inMinAndMaxAmountRange. */
+  inMinAndMaxAmountRange(min: string | number, max: string | number): this {
+    const v = this.decimalValue();
+    if (v && (v.lessThan(new Dec(min)) || v.greaterThan(new Dec(max)))) {
+      this.errors.push(
+        parameterError(
+          this.code('amount.is.not.within.min.max.range'),
+          `The parameter \`${this.name}\` amount ${String(this.value)} must be between ${String(min)} and ${String(max)} .`,
+          this.name,
+          this.value,
+          min,
+          max
+        )
+      );
     }
     return this;
   }

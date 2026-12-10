@@ -32,7 +32,7 @@ Token validation is a single Express middleware. It sets `req.principal = {tenan
 
 | Role | Key permissions |
 |---|---|
-| `SERVICE_LENDING` (veend-tenant) | client CRUD, `CREATE/APPROVE/DISBURSE/REJECT/UNDOAPPROVAL_LOAN`, `REPAYMENT_LOAN`, `ADJUST_LOAN` (only within 24 h and below a threshold; above that it goes to maker-checker), `READ_*`, `RUN_REPORT_*` |
+| `SERVICE_LENDING` (veend-tenant) | client CRUD, `CREATE/APPROVE/DISBURSE/REJECT/UNDOAPPROVAL_LOAN`, `REPAYMENT_LOAN`, `ADJUST_LOAN` (only within 24 h and below a threshold; above that it goes to maker-checker), `CALCULATE_LOANSCHEDULE`, `READ_*`, `RUN_REPORT_*` |
 | `OPS_OFFICER` | Read all, initiate reversals, write-offs and waivers (maker) |
 | `OPS_SUPERVISOR` | Checker for the above |
 | `FINANCE` | GL accounts, manual JEs (maker), closures, provisioning runs, financial reports |

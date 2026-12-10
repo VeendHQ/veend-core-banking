@@ -54,7 +54,9 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       'UPDATE_LOANPRODUCT',
       'CREATE_CHARGE',
       'UPDATE_CHARGE',
-      'DELETE_CHARGE'
+      'DELETE_CHARGE',
+      // P2: veend-tenant's eligibility and offers (compat L2).
+      'CALCULATE_LOANSCHEDULE'
     ]
   }
 ];

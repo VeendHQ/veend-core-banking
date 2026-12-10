@@ -31,6 +31,8 @@ import type { Client } from '../../../src/kernel/clients/contract.js';
 import { chargeData, currencyLookup } from '../../../src/api/fineract/charges.js';
 import { loanProductData, type ProductLookups } from '../../../src/api/fineract/loanproducts.js';
 import { loanChargeTemplateData, productDefaults } from '../../../src/api/fineract/loans.js';
+import { loanScheduleData } from '../../../src/api/fineract/loan-schedule.js';
+import { generateSchedule } from '../../../src/kernel/schedule/contract.js';
 import { toTerms, type Charge, type LoanProduct } from '../../../src/capabilities/lending/contract.js';
 import {
   conflict,
@@ -199,6 +201,17 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       timeline: { expectedDisbursementDate: [2027, 1, 4] },
       productOptions: [{ id: 1, name: 'Salary advance' }]
     };
+    // Business date after the first due date, so the overdue fields are present.
+    const schedule = loanScheduleData(
+      generateSchedule({
+        currency: { code: 'NGN', digits: 2, inMultiplesOf: 0 }, rounding: 'HALF_EVEN', principal: '100000', expectedDisbursementDate: '2027-01-04',
+        numberOfRepayments: 3, repaymentEvery: 1, repaymentFrequency: 'MONTHS', loanTermFrequency: 3, interestRatePerPeriod: '5', interestRatePer: 'MONTH',
+        interestMethod: 'FLAT', amortization: 'EQUAL_INSTALLMENTS', interestCalculationPeriod: 'SAME_AS_REPAYMENT_PERIOD', allowPartialPeriodInterest: false,
+        daysInYear: 'ACTUAL', daysInMonth: 'ACTUAL', grace: { principalPayment: 0, interestPayment: 0, interestCharged: 0 }
+      }),
+      currencyLookup([NGN])('NGN'),
+      '2027-03-01'
+    );
     const cases: Record<string, object> = {
       ChargeData: chargeData(fee, currencyLookup([NGN])),
       LoanProductData: data,
@@ -210,7 +223,10 @@ describe('Provisional OpenAPI document (docs/api)', () => {
          'receivableInterestAccount', 'receivableFeeAccount', 'receivablePenaltyAccount'].map((k) => [k, { id: 1 }])
       ),
       LoanChargeTemplateData: loanChargeTemplateData(fee, currencyLookup([NGN])),
-      LoanTemplateData: template
+      LoanTemplateData: template,
+      LoanScheduleData: schedule,
+      LoanScheduleDisbursementPeriodData: schedule.periods[0]!,
+      LoanScheduleRepaymentPeriodData: schedule.periods[1]!
     };
     for (const [name, value] of Object.entries(cases)) {
       it(name, () => expect(props(name)).to.deep.equal(keys(value)));

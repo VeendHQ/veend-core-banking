@@ -23,6 +23,7 @@ import {
   workingDaysData
 } from '../../../src/api/fineract/organisation.js';
 import { clientData, searchData } from '../../../src/api/fineract/clients.js';
+import { columnHeader, datatableData } from '../../../src/api/fineract/datatables.js';
 import type { Client } from '../../../src/kernel/clients/contract.js';
 import {
   conflict,
@@ -221,6 +222,20 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       expect(props('ClientTimeline')).to.deep.equal(keys(timeline));
     });
     it('SearchData', () => expect(props('SearchData')).to.deep.equal(keys(searchData(client))));
+  });
+
+  describe('DataTables schemas list exactly the fields the serializers emit', () => {
+    const datatable = {
+      id: 1,
+      name: 'kyc',
+      apptable: 'm_client' as const,
+      entitySubType: 'PERSON' as const,
+      registered: true,
+      systemDefined: false,
+      columns: [{ name: 'employer', type: 'String' as const, length: 20, mandatory: true, unique: false, indexed: true }]
+    };
+    it('DatatableData', () => expect(props('DatatableData')).to.deep.equal(keys(datatableData(datatable))));
+    it('ColumnHeaderData', () => expect(props('ColumnHeaderData')).to.deep.equal(keys(columnHeader(datatable.columns[0]))));
   });
 
   const factories: Record<string, FineractApiError> = {

@@ -42,6 +42,7 @@ import type { RouteSpec } from './access.js';
 import { commandDispatchRoute, commandRoute, sendCommandOutcome } from './commands.js';
 import { IDEMPOTENCY_KEY_HEADER } from './error-handler.js';
 import { notFound, parameterError, unAuthenticated, validationErrors } from './errors.js';
+import { datatablesInput, strictRequested } from './datatables.js';
 import { commandInput, idParam, queryEnum, queryFlag, queryId, queryText, tenantKeyOf } from './inputs.js';
 import { enumOption, fineractDate, type EnumOption, type FineractDate } from './serializers.js';
 
@@ -224,12 +225,19 @@ const UPDATE_FIELDS = [
   'datatables'
 ];
 
-function createInput(req: Request): unknown {
+async function createInput(req: Request): Promise<unknown> {
   const tenantKey = tenantKeyOf(req);
   const input = commandInput(req, { supported: CREATE_FIELDS, dates: ['activationDate', 'submittedOnDate', 'dateOfBirth'] });
   // [Extension] Only OAuth2 callers may ask for a 409 instead of the existing client (BR-CLI-02).
   if (queryFlag(req, 'strictCreate') && req.principal?.via === 'BEARER') input.strictCreate = true;
+  await withDatatables(req, input);
   return sealIdentity(tenantKey, input);
+}
+
+/** The `datatables` array read against its definitions; `?strict=true` from OAuth2 callers (BR-EXT-01). */
+async function withDatatables(req: Request, input: Record<string, unknown>): Promise<void> {
+  if ('datatables' in input) input.datatables = await datatablesInput(req, input.datatables);
+  if (strictRequested(req)) input.strict = true;
 }
 
 function bodyKeys(req: Request): string[] {
@@ -355,6 +363,7 @@ export const CLIENT_ROUTES: readonly RouteSpec[] = [
       } else {
         command = 'UPDATE_CLIENT';
         input = commandInput(req, { supported: UPDATE_FIELDS, dates: ['dateOfBirth'], extra: { clientId: id } });
+        await withDatatables(req, input);
       }
       const outcome = await commandBus.execute(command, input, { principal: req.principal, idempotencyKey: req.get(IDEMPOTENCY_KEY_HEADER) });
       sendCommandOutcome(res, outcome);

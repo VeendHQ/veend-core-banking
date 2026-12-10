@@ -18,6 +18,7 @@ export {
   CommandValidationError,
   DomainRuleError,
   DataIntegrityViolationError,
+  AttributesTooLargeError,
   DuplicateEntityError,
   EntityNotFoundError,
   IdempotencyKeyInvalidError,

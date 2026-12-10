@@ -210,7 +210,8 @@ describe('kernel/clients over HTTP (P1)', function () {
         .post('/clients', { ...borrower('08070000001', 'Chi', 'Obi'), datatables: [{ registeredTableName: 'userdata', data: { email: 'c@x.io', employer: 'IPPIS' } }] })
         .expect(200);
       const { rows } = await getPool().query('SELECT email, attributes FROM t_alpha__kernel.client WHERE id = $1', [res.body.clientId]);
-      expect(rows[0]).to.deep.equal({ email: 'c@x.io', attributes: { _legacy: { userdata: { employer: 'IPPIS' } } } });
+      // The userdata row exists (its email is the client's email column); the unknown key waits under _legacy.
+      expect(rows[0]).to.deep.equal({ email: 'c@x.io', attributes: { userdata: {}, _legacy: { userdata: { employer: 'IPPIS' } } } });
     });
   });
 

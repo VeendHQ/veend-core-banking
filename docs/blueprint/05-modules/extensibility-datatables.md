@@ -1,6 +1,6 @@
 # Module: Extensibility (typed attributes, replacing datatables)
 
-> Phase: P1 · Priority: P1 · Status: Spec draft
+> Phase: P1 · Priority: P1 · Status: Built (P1, 2026-12-10) for clients; loans and loan products take rows when their modules land (§14)
 > Capability: **Financial kernel (L2)** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `DatatablesApiResource`, `x_registered_table`, runtime DDL
 > veend-tenant touchpoints: datatable `userdata.email` ([V] `createBorrower`, `updateBorrower`) and datatable `loandata.{loanReason, channel, remitaMandateReference}` ([V] `createLoan`, `updateLoanDatatable`, 12 call sites)
@@ -93,5 +93,25 @@ Schema validation unit tests; compat datatable contract tests.
 
 ## 14. Status & gaps
 
-- Not implemented.
+- **Built (P1, 2026-12-10).**
+  - Tables: [`db/migrations/capability/kernel/0004_attributes.sql`](../../../db/migrations/capability/kernel/0004_attributes.sql) (`datatable`, `attribute_schema`, the GIN index on `client.attributes`). Permission codes: `db/migrations/tenant/0009_datatable_permissions.sql`.
+  - Code: `src/kernel/attributes/` (definitions, schemas, merger), `src/kernel/clients/datatables.ts` (client rows), `src/api/fineract/datatables.ts`. Tests: `test/platform/kernel/attributes/`.
+- How the built version reads the spec:
+  - §5: a datatable's values live in the entity's `attributes` under the datatable's name (`attributes.loandata.channel`, not `attributes.channel`). A row exists exactly when that key is present, two datatables cannot collide on a column name, and deregistering keeps the values. The index sketch becomes one GIN index (`jsonb_path_ops`) per entity table, which serves every equality search, so BR-EXT-05 holds with nothing indexed at runtime.
+  - FR-EXT-01: each definition change that alters an entity's document schema adds an `attribute_schema` version; the latest is active. Validators are compiled once per schema (ajv, draft 2020-12). A test checks the seeded versions equal what the code builds.
+  - FR-EXT-02 / BR-EXT-02: a row is checked against its columns (Fineract-style `validation.msg.<datatable>.<column>.*` codes), then the whole document against the active version. Definition changes cannot invalidate stored values: a column with values is not dropped or renamed, a String only grows, a column becomes mandatory only when every row has it and unique only when no two rows share a value, a new column cannot be mandatory once rows exist, and moving a datatable to another application table needs it empty.
+  - FR-EXT-03: `GET /datatables/{name}/query?columnFilter=&valueFilter=&resultColumns=` searches columns flagged `indexed` (or `unique`). [A version] Fineract 1.9's POST form waits for D12.
+  - FR-EXT-04: `PUT /datatables/userdata/{clientId}` (veend-tenant's email update) and the `datatables` array of `POST`/`PUT /clients` are served. A missing one-to-one row answers 404 `error.msg.datatable.entry.not.found` [A] on update. `?genericResultSet=true` is accepted on writes and ignored; on reads it gives Fineract's generic result set.
+  - FR-EXT-05: `userdata` (email, which is the client's email column) and `loandata` (loanReason, channel, remitaMandateReference; remitaMandateReference indexed) are seeded as system-defined: they cannot be deleted or deregistered, and their seeded columns cannot change; tenants may add columns. [A] Column lengths until the production `x_registered_table` is read.
+  - BR-EXT-01: unknown keys are kept under `attributes._legacy.<datatable>` with a warning log naming the keys (never the values). `?strict=true` refuses them with 400, for OAuth2 callers only.
+  - BR-EXT-04: the cap is checked by the merger (413 `error.msg.attributes.too.large`) and by a CHECK constraint on `client.attributes`.
+  - §10: definitions need Fineract's `CREATE/UPDATE/DELETE/REGISTER/DEREGISTER_DATATABLE` (the spec's UPDATE_ATTRIBUTESCHEMA) and `READ_DATATABLE`; rows need the entity's permission (`READ_CLIENT`, `UPDATE_CLIENT`), so maker-checker on UPDATE_CLIENT holds them too.
+  - §9: `client.updated` carries the datatable's name, not its values. Entity audit records each row change (`client_datatable`).
+  - Column types: String, Number (32-bit), Decimal (stored as an exact string, NUMERIC(19,6)), Boolean, Date, DateTime, Text. Dates are read with `dateFormat`/`locale`, decimals with `locale`; out, dates are `[y,m,d]`, date-times `[y,m,d,h,m,s]`.
+- Not built yet:
+  - `Dropdown` columns and `code` (code values module).
+  - Multi-row datatables and `/datatables/{name}/{apptableId}/{datatableId}` (spec §3: not MVP).
+  - Rows on loans (`m_loan`) and loan products (`m_product_loan`): their definitions exist, and their ids answer 404 until P2. The loan table gets its own GIN index then.
+  - BR-EXT-06: the monthly `_legacy` report. The warning logs carry what it needs.
+  - Migration of Fineract datatable rows (P6).
 - [A] Full production list of registered datatables and columns (`SELECT * FROM x_registered_table`).

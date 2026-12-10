@@ -17,19 +17,17 @@
  */
 
 import { z, ZodError, type ZodIssue } from 'zod';
-import { defineCommand, type CommandContext } from '../../platform/commands/define.js';
+import { defineCommand } from '../../platform/commands/define.js';
 import {
   CommandValidationError,
   DataIntegrityViolationError,
   DomainRuleError,
-  DuplicateEntityError,
-  EntityNotFoundError
+  DuplicateEntityError
 } from '../../platform/commands/errors.js';
 import { uniqueViolation, type TxHandle } from '../../platform/tx/index.js';
 import { findOffice, findStaff, officeNotFound, staffNotFound, type Office } from '../organisation/contract.js';
 import {
   CLIENT_STATUS,
-  clientNotFound,
   findActiveDuplicate,
   getClient,
   LEGAL_FORM,
@@ -37,7 +35,9 @@ import {
   type Client,
   type ClientStatus
 } from './model.js';
+import { applyClientDatatables, CLIENT_DATATABLE_COMMANDS } from './datatables.js';
 import { normaliseMobileNo } from './phone.js';
+import { auditView, clientEvent, ids, lockClient } from './shared.js';
 
 const RESOURCE = 'client';
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -71,8 +71,8 @@ const mobileNo = z
 const sealed = z.object({ sealed: z.string().min(1), hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
 export type SealedInput = z.infer<typeof sealed>;
 
-/** Fineract's `datatables` array on create and update (C2). Only `userdata` exists until Extensibility. */
-const datatables = z.array(z.object({ registeredTableName: z.string().min(1), data: z.record(z.string(), z.unknown()) }).strict());
+/** Fineract's `datatables` array on create and update (C2): rows of the client's datatables (Extensibility). */
+const datatables = z.array(z.object({ registeredTableName: z.string().min(1), data: z.record(z.string(), z.unknown()) }).strict()).max(20);
 
 const NAME_FIELDS = ['firstname', 'middlename', 'lastname'] as const;
 
@@ -177,49 +177,6 @@ function clientIntegrityError(err: unknown, input: { externalId?: string | null;
   }
 }
 
-/** `userdata` (C2/C4): email is a column (FR-EXT-05); its other keys wait under attributes._legacy (BR-EXT-01). */
-function readDatatables(tables: z.infer<typeof datatables> | undefined): { email?: string; legacy?: Record<string, unknown> } {
-  if (!tables?.length) return {};
-  let email: string | undefined;
-  let legacy: Record<string, unknown> | undefined;
-  for (const table of tables) {
-    if (table.registeredTableName !== 'userdata') {
-      throw new EntityNotFoundError('error.msg.datatable.not.found', `Datatable \`${table.registeredTableName}\` does not exist`, table.registeredTableName);
-    }
-    const { email: e, ...rest } = table.data;
-    if (typeof e === 'string' && e.trim() !== '') email = e.trim().slice(0, 100);
-    if (Object.keys(rest).length) legacy = { ...legacy, ...rest };
-  }
-  return { ...(email !== undefined ? { email } : {}), ...(legacy ? { legacy } : {}) };
-}
-
-function withLegacy(attributes: Record<string, unknown>, legacy: Record<string, unknown> | undefined): Record<string, unknown> {
-  if (!legacy) return attributes;
-  const old = (attributes._legacy as Record<string, unknown> | undefined) ?? {};
-  const oldUserdata = (old.userdata as Record<string, unknown> | undefined) ?? {};
-  return { ...attributes, _legacy: { ...old, userdata: { ...oldUserdata, ...legacy } } };
-}
-
-/** What audit and events may record about a client: no BVN or NIN, only whether one is held. */
-function auditView(c: Client): Omit<Client, 'attributes' | 'version'> {
-  const view: Partial<Client> = { ...c };
-  delete view.attributes;
-  delete view.version;
-  return view as Omit<Client, 'attributes' | 'version'>;
-}
-
-function clientEvent(ctx: CommandContext<unknown>, type: 'client.created' | 'client.updated' | 'client.closed', c: Client, data: Record<string, unknown>) {
-  ctx.emit({
-    type,
-    aggregate: { type: 'client', id: c.id, ...(c.externalId ? { externalId: c.externalId } : {}) },
-    data: { clientId: c.id, accountNo: c.accountNo, officeId: c.officeId, status: c.status, ...data }
-  });
-}
-
-function ids(c: Pick<Client, 'id' | 'officeId' | 'externalId'>) {
-  return { officeId: c.officeId, clientId: c.id, resourceId: c.id, ...(c.externalId ? { resourceExternalId: c.externalId } : {}) };
-}
-
 // ---------------------------------------------------------------------------------------------
 // CREATE_CLIENT (C2)
 
@@ -243,7 +200,9 @@ const createSchema = z
     bvn: sealed.optional(),
     nin: sealed.optional(),
     /** [Extension] OAuth2 callers' `?strictCreate=true`: 409 on a duplicate instead of the existing client. */
-    strictCreate: z.boolean().optional()
+    strictCreate: z.boolean().optional(),
+    /** BR-EXT-01: OAuth2 callers' `?strict=true` refuses datatable keys that are not columns. */
+    strict: z.boolean().optional()
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -287,7 +246,13 @@ export const createClient = defineCommand({
       return { result: { ...ids(duplicate.client), deduplicated: true }, entity: 'client', entityId: duplicate.client.id };
     }
 
-    const extra = readDatatables(payload.datatables);
+    const legalForm = payload.legalFormId ?? LEGAL_FORM.PERSON;
+    const extra = await applyClientDatatables(
+      tx,
+      { id: 0, attributes: {}, emailAddress: payload.emailAddress || null, legalForm },
+      payload.datatables,
+      payload.strict ?? false
+    );
     let clientId: number;
     try {
       const [row] = await tx.query<{ id: string }>(
@@ -301,7 +266,7 @@ export const createClient = defineCommand({
           payload.officeId,
           payload.staffId ?? null,
           payload.active ? CLIENT_STATUS.ACTIVE : CLIENT_STATUS.PENDING,
-          payload.legalFormId ?? LEGAL_FORM.PERSON,
+          legalForm,
           payload.firstname ?? null,
           payload.middlename ?? null,
           payload.lastname ?? null,
@@ -318,7 +283,7 @@ export const createClient = defineCommand({
           principal.actorId,
           payload.active ? payload.activationDate! : null,
           payload.active ? principal.actorId : null,
-          JSON.stringify(withLegacy({}, extra.legacy))
+          JSON.stringify(extra.attributes)
         ]
       );
       clientId = Number(row.id);
@@ -334,11 +299,6 @@ export const createClient = defineCommand({
 
 // ---------------------------------------------------------------------------------------------
 // UPDATE_CLIENT (C4)
-
-async function lockClient(tx: TxHandle, clientId: number): Promise<Client> {
-  if ((await tx.lockForUpdate('client', [clientId])).length === 0) throw clientNotFound(clientId);
-  return getClient(tx, clientId);
-}
 
 export const updateClient = defineCommand({
   type: 'UPDATE_CLIENT',
@@ -359,14 +319,15 @@ export const updateClient = defineCommand({
       externalId: name(100).nullable().optional(),
       dateOfBirth: isoDate.nullable().optional(),
       staffId: id.nullable().optional(),
-      datatables: datatables.optional()
+      datatables: datatables.optional(),
+      strict: z.boolean().optional()
     })
     .strict(),
   async handle(ctx) {
     const { tx, payload, audit } = ctx;
-    const { clientId, datatables: tables, ...patch } = payload;
+    const { clientId, datatables: tables, strict, ...patch } = payload;
     const before = await lockClient(tx, clientId);
-    const extra = readDatatables(tables);
+    const extra = await applyClientDatatables(tx, before, tables, strict ?? false);
     if (extra.email !== undefined && patch.emailAddress === undefined) patch.emailAddress = extra.email;
 
     const current = {
@@ -397,8 +358,8 @@ export const updateClient = defineCommand({
       if (await findActiveDuplicate(tx, { mobileNo: next.mobileNo, excludeId: clientId })) throw duplicateIntegrity('mobileNo', next.mobileNo);
     }
 
-    const attributes = withLegacy(before.attributes, extra.legacy);
-    const attributesChanged = attributes !== before.attributes;
+    const attributes = extra.attributes;
+    const attributesChanged = extra.changed;
     if (Object.keys(changes).length > 0 || attributesChanged) {
       try {
         await tx.execute(
@@ -685,6 +646,7 @@ export const unassignStaff = defineCommand({
 });
 
 export const CLIENT_COMMANDS = [
+  ...CLIENT_DATATABLE_COMMANDS,
   createClient,
   updateClient,
   updateClientIdentity,

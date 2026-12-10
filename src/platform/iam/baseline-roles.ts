@@ -19,6 +19,10 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       'ACTIVATE_HOLIDAY',
       'UPDATE_WORKINGDAYS',
       'UPDATE_CURRENCY',
+      // Extensibility (P1): datatable definitions.
+      ...crud('DATATABLE'),
+      'REGISTER_DATATABLE',
+      'DEREGISTER_DATATABLE',
       'UPDATE_CONFIGURATION',
       'UPDATE_MAKERCHECKER',
       // Fineract's PUT /permissions: which commands need a checker (maker-checker, P1).

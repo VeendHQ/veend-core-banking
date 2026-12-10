@@ -23,6 +23,7 @@ import {
   WORKING_DAYS_ROUTES
 } from './organisation.js';
 import { CLIENT_ROUTES, SEARCH_ROUTES } from './clients.js';
+import { DATATABLE_ROUTES } from './datatables.js';
 
 export interface FineractResource {
   /** Path under /api/v1, starting with a slash, for example `/businessdate`. */
@@ -66,6 +67,8 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   // Clients (P1): the party record, and Fineract's search over it (C1-C4).
   { path: '/clients', routes: CLIENT_ROUTES, capability: 'kernel' },
   { path: '/search', routes: SEARCH_ROUTES, capability: 'kernel' },
+  // Extensibility (P1): datatables as typed attributes, no runtime DDL.
+  { path: '/datatables', routes: DATATABLE_ROUTES, capability: 'kernel' },
   { path: '/tenants', routes: TENANT_ROUTES, extension: true, scope: 'platform' }
 ];
 

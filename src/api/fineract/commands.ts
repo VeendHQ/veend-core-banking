@@ -22,7 +22,7 @@ export interface CommandRouteOptions {
   method: HttpMethod;
   path: string;
   command: string;
-  /** The command input from the request; defaults to the JSON body. */
+  /** The command input from the request (may be async); defaults to the JSON body. */
   input?: (req: Request) => unknown;
   /** For tests: another bus or registry. */
   bus?: CommandBus;
@@ -39,7 +39,7 @@ export function commandRoute(options: CommandRouteOptions): RouteSpec {
     access: { permission: definition.permission },
     handler: async (req, res) => {
       if (!req.principal) throw unAuthenticated();
-      const outcome = await bus.execute(definition.type, input(req), {
+      const outcome = await bus.execute(definition.type, await input(req), {
         principal: req.principal,
         idempotencyKey: req.get(IDEMPOTENCY_KEY_HEADER)
       });
@@ -78,7 +78,7 @@ export function commandDispatchRoute(options: CommandDispatchOptions): RouteSpec
       const verb = typeof req.query.command === 'string' ? req.query.command : undefined;
       const target = verb !== undefined && Object.prototype.hasOwnProperty.call(options.verbs, verb) ? options.verbs[verb] : undefined;
       if (!target) throw badCommand(options.resource, req.query.command, verbs);
-      const outcome = await bus.execute(target.command, target.input(req), {
+      const outcome = await bus.execute(target.command, await target.input(req), {
         principal: req.principal,
         idempotencyKey: req.get(IDEMPOTENCY_KEY_HEADER)
       });

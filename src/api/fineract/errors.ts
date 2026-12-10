@@ -241,6 +241,11 @@ export function payloadTooLarge(maxBytes: number): FineractApiError {
   return response(413, 'error.msg.request.body.too.large', 'The request body is too large.', `The request body exceeds ${maxBytes} bytes.`);
 }
 
+/** 413: an entity's custom fields would exceed their cap (Extensibility BR-EXT-04). */
+export function attributesTooLarge(code: string, message: string): FineractApiError {
+  return response(413, code, 'The custom fields are too large.', message);
+}
+
 /** 429: rate limit reached (ours, additive; api-design §2 "Rate limits"). */
 export function tooManyRequests(): FineractApiError {
   const message = 'Too many requests. Try again later.';

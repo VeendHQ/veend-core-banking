@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.8.0-p1",
+    "version": "0.9.0-p1",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -2815,6 +2815,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -2939,6 +2942,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       },
@@ -3223,6 +3229,872 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/datatables": {
+      "get": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Registered datatables (READ_DATATABLE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "apptable",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "m_client",
+                "m_loan",
+                "m_product_loan"
+              ]
+            },
+            "description": "Only those of this application table"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DatatableData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Create and register a datatable (CREATE_DATATABLE): a definition and a new attribute schema version, no table",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatatableRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created: resourceIdentifier is the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/datatables/{datatable}": {
+      "get": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "One registered datatable (READ_DATATABLE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatatableData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Add, change or drop columns, or move it (UPDATE_DATATABLE); never losing stored values (BR-EXT-02)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatatableUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated: resourceIdentifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Delete a datatable no row holds values in (DELETE_DATATABLE); userdata and loandata cannot be deleted",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted: resourceIdentifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/datatables/register/{datatable}/{apptable}": {
+      "post": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Register a deregistered datatable again (REGISTER_DATATABLE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          },
+          {
+            "name": "apptable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "m_client",
+                "m_loan",
+                "m_product_loan"
+              ]
+            },
+            "description": "Application table"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatatableRegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Registered: resourceIdentifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/datatables/deregister/{datatable}": {
+      "post": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Hide a datatable; its values stay (DEREGISTER_DATATABLE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deregistered: resourceIdentifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/datatables/{datatable}/query": {
+      "get": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Rows whose indexed (or unique) column equals a value (the entity's READ_ permission); at most 1000. [A version] the POST form waits for D12",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          },
+          {
+            "name": "columnFilter",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "An indexed or unique column"
+          },
+          {
+            "name": "valueFilter",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The value"
+          },
+          {
+            "name": "resultColumns",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Comma-separated columns; all by default"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DatatableRow"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/datatables/{datatable}/{apptableId}": {
+      "get": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "An entity's row: [] or [row], or a generic result set (the entity's READ_ permission, e.g. READ_CLIENT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          },
+          {
+            "name": "apptableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The id in the application table (a client id for m_client)"
+          },
+          {
+            "name": "genericResultSet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Column headers plus rows as arrays"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DatatableRow"
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/GenericResultSet"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Create an entity's row (the entity's UPDATE_ permission, e.g. UPDATE_CLIENT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          },
+          {
+            "name": "apptableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The id in the application table (a client id for m_client)"
+          },
+          {
+            "name": "strict",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "[Extension] OAuth2 callers only (BR-EXT-01): refuse keys that are not columns instead of keeping them under _legacy"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatatableEntryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created: officeId, clientId, resourceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Update an entity's row; veend-tenant's userdata email update (UPDATE_CLIENT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          },
+          {
+            "name": "apptableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The id in the application table (a client id for m_client)"
+          },
+          {
+            "name": "strict",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "[Extension] OAuth2 callers only (BR-EXT-01): refuse keys that are not columns instead of keeping them under _legacy"
+          },
+          {
+            "name": "genericResultSet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Accepted and ignored"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatatableEntryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated; `changes` lists changed columns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "DataTables"
+        ],
+        "summary": "Delete an entity's row (UPDATE_CLIENT)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "datatable",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Datatable name"
+          },
+          {
+            "name": "apptableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The id in the application table (a client id for m_client)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted: officeId, clientId, resourceId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -4623,15 +5495,12 @@
         "properties": {
           "registeredTableName": {
             "type": "string",
-            "enum": [
-              "userdata"
-            ],
-            "description": "Only `userdata` until the Extensibility module; others 404"
+            "description": "A registered datatable of m_client (userdata and the tenant's own); others 404"
           },
           "data": {
             "type": "object",
             "additionalProperties": true,
-            "description": "`email` sets the client's email; other keys are kept under the client's attributes"
+            "description": "The row's columns, plus optional dateFormat and locale; userdata.email sets the client's email; unknown keys are kept under _legacy, or refused with ?strict=true"
           }
         },
         "required": [
@@ -4934,6 +5803,327 @@
           "parentName",
           "entityStatus"
         ]
+      },
+      "ColumnHeaderData": {
+        "type": "object",
+        "properties": {
+          "columnName": {
+            "type": "string"
+          },
+          "columnType": {
+            "type": "string",
+            "example": "VARCHAR"
+          },
+          "columnLength": {
+            "type": "integer"
+          },
+          "columnDisplayType": {
+            "type": "string",
+            "enum": [
+              "INTEGER",
+              "STRING",
+              "TEXT",
+              "DECIMAL",
+              "BOOLEAN",
+              "DATE",
+              "DATETIME"
+            ]
+          },
+          "isColumnNullable": {
+            "type": "boolean"
+          },
+          "isColumnPrimaryKey": {
+            "type": "boolean"
+          },
+          "isColumnUnique": {
+            "type": "boolean"
+          },
+          "isColumnIndexed": {
+            "type": "boolean"
+          },
+          "columnValues": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "columnName",
+          "columnType",
+          "columnLength",
+          "columnDisplayType",
+          "isColumnNullable",
+          "isColumnPrimaryKey",
+          "isColumnUnique",
+          "isColumnIndexed",
+          "columnValues"
+        ]
+      },
+      "DatatableData": {
+        "type": "object",
+        "properties": {
+          "applicationTableName": {
+            "type": "string",
+            "enum": [
+              "m_client",
+              "m_loan",
+              "m_product_loan"
+            ]
+          },
+          "registeredTableName": {
+            "type": "string"
+          },
+          "entitySubType": {
+            "type": "string",
+            "enum": [
+              "PERSON",
+              "ENTITY"
+            ]
+          },
+          "columnHeaderData": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ColumnHeaderData"
+            },
+            "description": "The application table's key column first (client_id, loan_id, product_loan_id)"
+          }
+        },
+        "required": [
+          "applicationTableName",
+          "registeredTableName",
+          "columnHeaderData"
+        ]
+      },
+      "DatatableColumn": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_ ]{0,49}$"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "String",
+              "Number",
+              "Decimal",
+              "Boolean",
+              "Date",
+              "DateTime",
+              "Text"
+            ],
+            "description": "Case ignored. Dropdown waits for code values"
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4000,
+            "description": "String only, and required for it"
+          },
+          "mandatory": {
+            "type": "boolean"
+          },
+          "unique": {
+            "type": "boolean"
+          },
+          "indexed": {
+            "type": "boolean",
+            "description": "Searchable with /datatables/{datatable}/query"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ]
+      },
+      "DatatableChangeColumn": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "newName": {
+            "type": "string",
+            "description": "Only while no row holds a value"
+          },
+          "length": {
+            "type": "integer",
+            "description": "String only; may only grow"
+          },
+          "mandatory": {
+            "type": "boolean",
+            "description": "true only when every row has a value"
+          },
+          "unique": {
+            "type": "boolean",
+            "description": "true only when no two rows share a value"
+          },
+          "indexed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "DatatableRequest": {
+        "type": "object",
+        "properties": {
+          "datatableName": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,49}$",
+            "description": "Not starting with m_"
+          },
+          "apptableName": {
+            "type": "string",
+            "enum": [
+              "m_client",
+              "m_loan",
+              "m_product_loan"
+            ]
+          },
+          "entitySubType": {
+            "type": "string",
+            "enum": [
+              "PERSON",
+              "ENTITY"
+            ],
+            "description": "m_client only: rows only for clients of this legal form"
+          },
+          "multiRow": {
+            "type": "boolean",
+            "enum": [
+              false
+            ],
+            "description": "Multi-row datatables are not offered"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatatableColumn"
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "datatableName",
+          "apptableName",
+          "columns"
+        ]
+      },
+      "DatatableUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "apptableName": {
+            "type": "string",
+            "enum": [
+              "m_client",
+              "m_loan",
+              "m_product_loan"
+            ],
+            "description": "Only while no row exists"
+          },
+          "entitySubType": {
+            "type": "string",
+            "enum": [
+              "PERSON",
+              "ENTITY"
+            ],
+            "nullable": true
+          },
+          "addColumns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatatableColumn"
+            },
+            "description": "Not mandatory once rows exist"
+          },
+          "changeColumns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatatableChangeColumn"
+            }
+          },
+          "dropColumns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "description": "Only columns no row holds a value in (BR-EXT-02)"
+          }
+        }
+      },
+      "DatatableRegisterRequest": {
+        "type": "object",
+        "properties": {
+          "entitySubType": {
+            "type": "string",
+            "enum": [
+              "PERSON",
+              "ENTITY"
+            ]
+          },
+          "category": {
+            "type": "integer"
+          }
+        }
+      },
+      "DatatableEntryRequest": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Column values, plus dateFormat and locale for Date columns (decimals read with locale). null or '' clears a column. Unknown keys are kept under _legacy, or refused with ?strict=true (OAuth2 only)",
+        "example": {
+          "email": "ada@example.com"
+        }
+      },
+      "GenericResultSet": {
+        "type": "object",
+        "properties": {
+          "columnHeaders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ColumnHeaderData"
+            }
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "array",
+                  "items": {}
+                }
+              },
+              "required": [
+                "row"
+              ]
+            }
+          }
+        },
+        "required": [
+          "columnHeaders",
+          "data"
+        ]
+      },
+      "DatatableRow": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "The key column (client_id, ...) and every column, null when empty. Dates [y,m,d], date-times [y,m,d,h,m,s], decimals numbers",
+        "example": {
+          "client_id": 1,
+          "email": "ada@example.com"
+        }
       }
     },
     "parameters": {

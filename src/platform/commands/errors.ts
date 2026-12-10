@@ -142,6 +142,21 @@ export class DuplicateEntityError extends CommandError {
   }
 }
 
+/**
+ * An entity's attributes document would exceed its cap (Extensibility BR-EXT-04): 413. [A] The code is
+ * ours; Fineract has no such limit.
+ */
+export class AttributesTooLargeError extends CommandError {
+  readonly name = 'AttributesTooLargeError';
+  readonly code = 'error.msg.attributes.too.large';
+  constructor(
+    readonly maxBytes: number,
+    readonly bytes: number
+  ) {
+    super(`The custom fields of this entity would take ${bytes} bytes; at most ${maxBytes} are allowed.`);
+  }
+}
+
 /** No maker-checker entry has this id in the caller's tenant (Fineract 404 `error.msg.command.id.invalid`). */
 export class MakerCheckerEntryNotFoundError extends EntityNotFoundError {
   readonly name = 'MakerCheckerEntryNotFoundError';

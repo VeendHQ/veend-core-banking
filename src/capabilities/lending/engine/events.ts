@@ -40,7 +40,8 @@ export const LOAN_EVENT_TYPES = [
   'REVERSAL',
   'REPAYMENT_REALLOCATED',
   'REALLOCATION',
-  'SETTLEMENT'
+  'SETTLEMENT',
+  'CHARGE_APPLIED'
 ] as const;
 export type LoanEventType = (typeof LOAN_EVENT_TYPES)[number];
 
@@ -304,6 +305,17 @@ export function accrualEvent(
     source: input.source,
     data: Object.fromEntries(Object.entries(parts).map(([k, m]) => [k, m.toDb()]))
   };
+}
+
+/**
+ * An overdue penalty applied by close of business (charges BR-CHG-05): the borrower owes `amount` more
+ * penalty. Under ACCRUAL_UPFRONT it is booked as income now (Fineract's charge-applied accrual); under
+ * ACCRUAL_PERIODIC the day's periodic accrual books it; under CASH nothing posts until it is paid.
+ */
+export function overdueChargeEvent(account: LoanAccount, input: { readonly amount: Money; readonly date: string; readonly source: Source }): AccountEvent {
+  if (account.status !== LOAN_STATUS.ACTIVE) throw new LoanEventError('error.msg.loan.charge.not.active', 'Only an active loan can be charged an overdue penalty');
+  if (!input.amount.isPositive()) throw new LoanEventError('error.msg.loan.charge.amount.not.positive', 'The penalty must be greater than zero');
+  return { type: 'CHARGE_APPLIED', valueDate: input.date, source: input.source, movements: { PENALTY: input.amount }, data: { PENALTY: input.amount.toDb() } };
 }
 
 /** Interest waiver (FR-TXN-07): the borrower no longer owes `amount` of interest. */

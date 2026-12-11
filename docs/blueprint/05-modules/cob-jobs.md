@@ -152,6 +152,13 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - **API:** Fineract's `/delinquency/ranges` and `/delinquency/buckets` (READ/CREATE/UPDATE/DELETE_DELINQUENCY_BUCKET and _RANGE; tenant admins hold them), with its validation codes and 403s (`error.msg.loan.delinquency.age.days,invalid`, `error.msg.loan.delinquency.bucket.ages.overlaped`, entity duplicated or linked). `GET /loans/{id}` gains `delinquent` (Fineract's CollectionData) and `delinquencyRange`; `inArrears` is now `delinquent.delinquentDays > 0`. `GET /loans/{id}/delinquencytags` (READ_DELINQUENCY_TAGS) lists the history. Loan products take `delinquencyBucketId` and show `delinquencyBucket` and `delinquencyBucketOptions`.
 - **Tests:** `test/platform/capabilities/lending/delinquency.test.ts`: the pure rules at the band edges; the API and its errors; and one loan carried by the scheduler through about six months of COB runs (Pass & Watch, Substandard, back on repayment, Lost after maturity, lifted at payoff), with the tag history and events. The loan engine's conformance scenarios now classify on four dates.
 
+**Built (P4, 2026-12-11): overdue penalties (BR-COB-06, charges BR-CHG-05).**
+
+- The PENALTIES step (slot 30) applies the product's overdue charge as Fineract 1.9's `ApplyChargeToOverdueLoansBusinessStep`: Fineract's `penalty-wait-period`, `grace-on-penalty-posting` and `backdate-penalties-enabled` settings (configurations 4–6), recurring occurrences, and an additional instalment for dates after maturity. Details and departures: [charges §14](charges.md).
+- Idempotent: each penalty is a `loan_overdue_charge` row unique per loan, charge, instalment and occurrence, and the item stamp skips a loan already closed for the date.
+- Steps read tenant settings through the step's `settings` list: the runner reads them under the owner role before the steps run, because capability roles cannot read the configuration table.
+- Accrual-periodic loans book penalties in the ACCRUAL step (slot 40) the day they are applied; the schedule-based accrual leaves them out so they are not counted twice.
+
 **Delinquency departures from Fineract, for review:**
 
 - [A version] The arrears tolerance applies to classification; Fineract 1.9's classification ignores it and uses it only for arrears ageing. With the default tolerance of 0 they agree.
@@ -166,7 +173,7 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - The item stamp is `cob_item (target, item_id, last_cob_date)`, not a column on `loan`, so any target can be stamped without touching its tables.
 - Pause, resume and retry are `?command=` verbs on `/cobruns`, not `/internal/cob`: they need the caller's permissions and the command log, which `/internal` callbacks don't have. A new top-level extension needs an architect review (api-design §3 rule 10).
 
-**Not built yet:** the penalty, NPA and invariant steps (next P4 rows), `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
+**Not built yet:** the NPA and invariant steps (next P4 rows), `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
 
 - [A] Whether production LendLot runs COB or accrual jobs; if not, current GL accruals depend only on ACCRUAL_UPFRONT at disbursement.
 - [A] The arrears policy that veend-tenant's `sweepLoanDefaults` uses, so that CBA buckets match the business definition of "default".

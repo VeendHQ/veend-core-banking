@@ -3,8 +3,8 @@
  * value. Settings are seeded by migrations; this changes them, never adds or removes them.
  *
  * - A trap-door setting, once enabled, cannot be disabled (Fineract `GlobalConfigurationProperty`).
- * - Values are checked per setting: `max-backdate-days` and `reversal-window-days` take a whole number of
- *   days from 0 to 3650.
+ * - Values are checked per setting: `max-backdate-days`, `reversal-window-days`, `penalty-wait-period` and
+ *   `grace-on-penalty-posting` take a whole number of days from 0 to 3650.
  */
 
 import { z } from 'zod';
@@ -15,7 +15,9 @@ import { CONFIGURATION, findConfiguration, type Configuration } from './store.js
 /** The values each setting accepts; settings not listed take any whole number. */
 const VALUE_RANGE: Readonly<Record<string, { min: number; max: number }>> = {
   [CONFIGURATION.MAX_BACKDATE_DAYS]: { min: 0, max: 3650 },
-  [CONFIGURATION.REVERSAL_WINDOW_DAYS]: { min: 0, max: 3650 }
+  [CONFIGURATION.REVERSAL_WINDOW_DAYS]: { min: 0, max: 3650 },
+  [CONFIGURATION.PENALTY_WAIT_PERIOD]: { min: 0, max: 3650 },
+  [CONFIGURATION.GRACE_ON_PENALTY_POSTING]: { min: 0, max: 3650 }
 };
 
 export const configurationNotFound = (id: number | string) =>

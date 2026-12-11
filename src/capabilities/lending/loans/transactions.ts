@@ -37,7 +37,7 @@ import {
 import { portionsDelta, REPLAY_PARTS, replayTransactions, repaymentMovements, type Portions, type ReplayKind, type ReplayPart } from '../engine/replay.js';
 import { LOAN_STATUS } from '../engine/status.js';
 import { entityId, text } from '../shared.js';
-import { accountContext, actorOf, apply, engine, loanEvent, lockLoan, source, statusData } from './commands.js';
+import { accountContext, actorOf, apply, engine, loanEvent, lockLoan, source, statusData, type LoanWriteContext } from './commands.js';
 import {
   findLoanTransaction,
   findTransactionByExternalId,
@@ -180,7 +180,7 @@ function shortfallRefusal(kind: ReplayKind, id: number | undefined, shortfall: M
  * Reverse `change.reverse` and/or book `change.add`, replaying the loan's other repayments, waivers and
  * refunds. The loan row must be locked by the caller.
  */
-async function rebook(ctx: CommandContext<unknown>, loan: Loan, change: { reverse?: LoanTransaction; add?: NewTransaction }): Promise<Rebooked> {
+async function rebook(ctx: LoanWriteContext, loan: Loan, change: { reverse?: LoanTransaction; add?: NewTransaction }): Promise<Rebooked> {
   const { tx, commandId, businessDate, principal } = ctx;
   const currency = loan.account.currency;
   const loanSource = { type: 'LOAN', id: loan.id };
@@ -313,6 +313,16 @@ async function rebook(ctx: CommandContext<unknown>, loan: Loan, change: { revers
     balances: after.balances,
     ...(settlement?.transition !== undefined ? { transition: settlement.transition } : {})
   };
+}
+
+/**
+ * Replay the loan's repayments, waivers and refunds against its schedule as it stands now, posting any
+ * re-allocation (as Fineract's `reprocessTransactions` after a charge is added: an overdue penalty is paid
+ * before the instalment's interest and principal under the standard strategy). Returns the repayments whose
+ * allocation changed. The loan row must be locked by the caller.
+ */
+export async function replayLoan(ctx: LoanWriteContext, loan: Loan): Promise<number[]> {
+  return (await rebook(ctx, loan, {})).reallocated;
 }
 
 /** The events a status move tells subscribers about (loan-transactions.md §events). */

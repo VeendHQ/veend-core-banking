@@ -13,6 +13,7 @@
  * Registration happens when a capability's module loads (its register.ts), like commands.
  */
 
+import type { Configuration } from '../configuration/store.js';
 import type { Principal } from '../iam/principal.js';
 import type { OutboxEventInput } from '../outbox/index.js';
 import type { Capability } from '../tenancy/capabilities.js';
@@ -44,6 +45,11 @@ export interface CobItemContext {
   readonly principal: Principal;
   /** True when run inline, before an online command (FR-COB-05). */
   readonly inline: boolean;
+  /**
+   * The tenant settings (`/configurations`) the target's steps named in `settings`, by name, read before
+   * the steps: a step runs under its capability's role, which cannot read the settings table.
+   */
+  readonly settings: ReadonlyMap<string, Configuration>;
   emit(event: OutboxEventInput): void;
 }
 
@@ -59,6 +65,8 @@ export interface CobStep {
   readonly name: string;
   readonly order: number;
   readonly capability: Capability;
+  /** The tenant settings the step reads (`ctx.settings`), by name. */
+  readonly settings?: readonly string[];
   run(ctx: CobItemContext): Promise<void>;
 }
 
@@ -136,7 +144,7 @@ export const cobRegistry = new CobRegistry();
  * Inline COB (FR-COB-05), as the command bus calls it before a command that names a COB item. Set by the
  * COB runner when it loads; absent, the bus runs no inline COB.
  */
-export type InlineCob = (ctx: Omit<CobItemContext, 'cobDate' | 'lastCobDate' | 'inline'>) => Promise<void>;
+export type InlineCob = (ctx: Omit<CobItemContext, 'cobDate' | 'lastCobDate' | 'inline' | 'settings'>) => Promise<void>;
 
 let inline: InlineCob | undefined;
 

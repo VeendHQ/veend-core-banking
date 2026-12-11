@@ -107,6 +107,9 @@ export function loanPostings(account: LoanAccount, event: AccountEvent): EngineP
     }
     case 'ACCRUAL':
       return accrualBased ? accrualPostings(account, event) : [];
+    case 'CHARGE_APPLIED':
+      // Upfront accrual books an applied penalty at once; periodic accrual books it with the day's accrual.
+      return rule === 'ACCRUAL_UPFRONT' ? one('ACCRUAL', parts([['PENALTY', Money.of((event.data as { PENALTY: string }).PENALTY, account.currency)]])) : [];
     case 'WAIVE_INTEREST':
       return accrualBased ? one('WAIVE_INTEREST', parts([['INTEREST', off('INTEREST')]])) : [];
     case 'WRITEOFF': {

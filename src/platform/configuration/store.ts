@@ -22,7 +22,13 @@ export const CONFIGURATION = Object.freeze({
   MAX_BACKDATE_DAYS: 'max-backdate-days',
   REVERSAL_WINDOW_DAYS: 'reversal-window-days',
   /** writeoff-provisioning BR-WO-02: a repayment on a written-off loan is booked as a recovery. On/off only. */
-  ROUTE_REPAYMENTS_TO_RECOVERY: 'route-repayments-to-recovery'
+  ROUTE_REPAYMENTS_TO_RECOVERY: 'route-repayments-to-recovery',
+  /** charges BR-CHG-05 (Fineract): days past due before an instalment draws its overdue penalty. */
+  PENALTY_WAIT_PERIOD: 'penalty-wait-period',
+  /** Fineract: days after the due date an overdue penalty is dated. */
+  GRACE_ON_PENALTY_POSTING: 'grace-on-penalty-posting',
+  /** Fineract: apply overdue penalties missed on earlier dates. On/off only. */
+  BACKDATE_PENALTIES_ENABLED: 'backdate-penalties-enabled'
 });
 
 interface Row {

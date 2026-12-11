@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.25.0-p4",
+    "version": "0.26.0-p4",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -7605,7 +7605,7 @@
             "$ref": "#/components/responses/Forbidden"
           }
         },
-        "description": "Settings so far: `max-backdate-days` [Extension] (BR-LN-04): a loan disbursement dated more than `value` days before the business date waits for a checker with DISBURSE_LOAN_CHECKER, whatever DISBURSE_LOAN's maker-checker setting; seeded enabled with 3. Disabled: no limit. `max-backdate-days` limits repayments too (REPAYMENT_LOAN_CHECKER). `reversal-window-days` [Extension] (id 2; BR-TXN-07): undoing or adjusting a loan repayment dated more than `value` days back waits for ADJUST_LOAN_CHECKER; seeded enabled with 30. Disabled: no window. Seeded: 1 max-backdate-days (3), 2 reversal-window-days (30) [Extension], 3 route-repayments-to-recovery (on; takes no value) [Extension]."
+        "description": "Settings so far: `max-backdate-days` [Extension] (BR-LN-04): a loan disbursement dated more than `value` days before the business date waits for a checker with DISBURSE_LOAN_CHECKER, whatever DISBURSE_LOAN's maker-checker setting; seeded enabled with 3. Disabled: no limit. `max-backdate-days` limits repayments too (REPAYMENT_LOAN_CHECKER). `reversal-window-days` [Extension] (id 2; BR-TXN-07): undoing or adjusting a loan repayment dated more than `value` days back waits for ADJUST_LOAN_CHECKER; seeded enabled with 30. Disabled: no window. Seeded: 1 max-backdate-days (3), 2 reversal-window-days (30) [Extension], 3 route-repayments-to-recovery (on; takes no value) [Extension], 4 penalty-wait-period (2), 5 grace-on-penalty-posting (0), 6 backdate-penalties-enabled (on; takes no value): Fineract's overdue-penalty settings, read by the COB penalty step."
       }
     },
     "/api/v1/configurations/{configId}": {
@@ -17247,7 +17247,7 @@
           "value": {
             "type": "integer",
             "format": "int64",
-            "description": "Whole number; `max-backdate-days` and `reversal-window-days` take 0 to 3650 (403 validation.msg.globalConfiguration.value.out.of.range otherwise)"
+            "description": "Whole number; `max-backdate-days`, `reversal-window-days`, `penalty-wait-period` and `grace-on-penalty-posting` take 0 to 3650 (403 validation.msg.globalConfiguration.value.out.of.range otherwise)"
           },
           "dateValue": {
             "type": "string",

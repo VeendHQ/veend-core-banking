@@ -21,6 +21,7 @@
 import { hostname } from 'node:os';
 import log from '../../services/logger/index.js';
 import { readBusinessDate } from '../business-date/store.js';
+import { findConfiguration, type Configuration } from '../configuration/store.js';
 import type { Principal } from '../iam/principal.js';
 import { addOutboxEvents, checkEvent, type OutboxEventInput } from '../outbox/index.js';
 import { sqlStateOf, TxConflictError } from '../tx/errors.js';
@@ -178,7 +179,7 @@ class CobStepError extends Error {
  */
 export async function closeItem(
   registry: CobRegistry,
-  base: Omit<CobItemContext, 'lastCobDate'>,
+  base: Omit<CobItemContext, 'lastCobDate' | 'settings'>,
   options: { lock?: boolean } = {}
 ): Promise<boolean> {
   const { tx, tenantKey, target, itemId, cobDate } = base;
@@ -195,8 +196,14 @@ export async function closeItem(
     [target, itemId]
   );
   if (stamp && stamp.last_cob_date >= cobDate) return false;
-  const ctx: CobItemContext = { ...base, ...(stamp ? { lastCobDate: stamp.last_cob_date } : {}) };
-  for (const step of registry.steps(target)) {
+  const steps = registry.steps(target);
+  const settings = new Map<string, Configuration>();
+  for (const name of new Set(steps.flatMap((s) => s.settings ?? []))) {
+    const setting = await findConfiguration(tx, { name });
+    if (setting) settings.set(name, setting);
+  }
+  const ctx: CobItemContext = { ...base, settings, ...(stamp ? { lastCobDate: stamp.last_cob_date } : {}) };
+  for (const step of steps) {
     try {
       await withCapability(step.capability, () => step.run(ctx));
     } catch (err) {

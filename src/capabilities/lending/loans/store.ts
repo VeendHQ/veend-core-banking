@@ -68,6 +68,8 @@ export interface Loan extends LoanRecord {
 
 export interface StoredInstallment extends Installment {
   completedOn?: string;
+  /** Added after maturity to carry overdue penalties dated after the last due date (lending migration 0008). */
+  additional?: boolean;
   /** Paid, waived and written off, separately (`paid` on the engine's installment is their sum). */
   settled: Readonly<Record<'paid' | 'waived' | 'writtenOff', Readonly<Record<string, Money>>>>;
 }
@@ -206,7 +208,7 @@ type InstallmentRow = Record<string, string | null> & { number: number; from_dat
 /** The stored installments, in order, with what has been settled against each component. */
 export async function loanInstallments(tx: TxHandle, loanId: number, currency: string): Promise<StoredInstallment[]> {
   const rows = await tx.query<InstallmentRow>(
-    `SELECT number, ${DATE('from_date')}, ${DATE('due_date')}, ${DATE('completed_on')},
+    `SELECT number, additional::text AS additional, ${DATE('from_date')}, ${DATE('due_date')}, ${DATE('completed_on')},
             ${COMPONENTS.map((c) => `${c}_due::text AS ${c}_due, ${c}_paid::text AS ${c}_paid`).join(', ')},
             '0' AS principal_waived, interest_waived::text AS interest_waived, fee_waived::text AS fee_waived, penalty_waived::text AS penalty_waived,
             ${COMPONENTS.map((c) => `${c}_written_off::text AS ${c}_written_off`).join(', ')}
@@ -225,7 +227,8 @@ export async function loanInstallments(tx: TxHandle, loanId: number, currency: s
       components: by('due'),
       paid: Object.fromEntries(COMPONENTS.map((c) => [UPPER[c], paid[UPPER[c]]!.plus(waived[UPPER[c]]!).plus(writtenOff[UPPER[c]]!)])),
       settled: { paid, waived, writtenOff },
-      ...(r.completed_on !== null ? { completedOn: r.completed_on } : {})
+      ...(r.completed_on !== null ? { completedOn: r.completed_on } : {}),
+      ...(r.additional === 'true' ? { additional: true } : {})
     };
   });
 }

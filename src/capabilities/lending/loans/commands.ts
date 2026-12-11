@@ -48,8 +48,11 @@ const date = (name: string) =>
 const note = z.string().max(1000).nullish();
 const loanId = entityId;
 
+/** What writing to a loan needs from a command's context, or from close of business's (a COB step's). */
+export type LoanWriteContext = Pick<CommandContext<unknown>, 'tx' | 'commandId' | 'businessDate' | 'principal' | 'emit'>;
+
 /** The account kernel's context from a command's. */
-export const accountContext = (ctx: CommandContext<unknown>): AccountContext => ({
+export const accountContext = (ctx: LoanWriteContext): AccountContext => ({
   tx: ctx.tx,
   commandId: ctx.commandId,
   businessDate: ctx.businessDate,
@@ -111,7 +114,7 @@ async function activeClient(tx: TxHandle, clientId: number) {
   return client;
 }
 
-async function apply(ctx: CommandContext<unknown>, loan: Loan, event: AccountEvent) {
+async function apply(ctx: LoanWriteContext, loan: Loan, event: AccountEvent) {
   return engine(() => applyEvent<LoanTerms>(accountContext(ctx), loan.account.ref, event));
 }
 
@@ -515,6 +518,8 @@ export const undoDisburseLoan = defineCommand({
     );
     const { account: after } = await apply(ctx, loan, undoDisbursalEvent(loan.account, { balances: loan.balances, date: businessDate, source: { type: 'LOAN', id: loan.id } }));
     await saveSchedule(tx, loan.id, await engine(async () => loanSchedule(loan.account.terms, undefined, await scheduleOptions(tx))));
+    // Its overdue penalties go with the schedule (loans/penalties.ts).
+    await tx.execute('UPDATE loan_overdue_charge SET active = false WHERE loan_id = $1 AND active', [loan.id]);
     await tx.execute('UPDATE loan SET disbursed_on = NULL, disbursed_by = NULL, disbursed_principal = NULL, updated_at = now() WHERE id = $1', [loan.id]);
     audit({ entity: 'loan', entityId: loan.id, before: { status: loan.account.status, actualDisbursementDate: loan.disbursedOn }, after: { status: after.status } });
     loanEvent(ctx, 'loan.disbursement_undone', loan, { reversedTransactions: transactions.map((t) => t.id) });

@@ -7,8 +7,13 @@
  *   GET /configurations/name/{name}         [A version] (Fineract 1.9 has it; older releases may not)
  *   PUT /configurations/{configId}          `{ enabled?, value?, dateValue?, stringValue? }` (UPDATE_CONFIGURATION)
  *
- * Settings so far: `max-backdate-days` [Extension] (BR-LN-04): a loan disbursement dated more than `value`
- * days before the business date waits for a checker; seeded enabled with 3. Reads need READ_CONFIGURATION.
+ * Settings so far (reads need READ_CONFIGURATION):
+ * - 1 `max-backdate-days` [Extension] (BR-LN-04): a loan disbursement dated more than `value` days before the
+ *   business date waits for a checker; seeded enabled with 3.
+ * - 2 `reversal-window-days` [Extension] (30) and 3 `route-repayments-to-recovery` [Extension] (on).
+ * - 4 `penalty-wait-period` (2), 5 `grace-on-penalty-posting` (0), 6 `backdate-penalties-enabled` (on):
+ *   Fineract's overdue-penalty settings, read by lending's COB PENALTIES step (tenant migration 0021). A
+ *   disabled day count counts as 0.
  */
 
 import type { Request } from 'express';

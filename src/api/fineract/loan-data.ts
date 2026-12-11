@@ -276,7 +276,8 @@ function scheduleData(view: LoanView, s: Sums, currency: CurrencyData, businessD
   const paidFees = disbursed ? fees : Money.zero(ccy);
   const expected = total({ ...s.due, fee: feeCharged });
   const repaid = total({ ...s.paid, fee: s.paid.fee.plus(paidFees) });
-  const last = view.installments[view.installments.length - 1];
+  // The contractual last instalment: an additional (after-maturity penalty) instalment moves neither the term nor the maturity date.
+  const last = [...view.installments].reverse().find((i) => i.additional !== true);
   return {
     currency,
     loanTermInDays: last ? daysBetween(disbursementDateOf(view), last.dueDate) : 0,
@@ -335,7 +336,8 @@ export function loanAccountData(view: LoanView, currencyBase: CurrencyData, busi
   const currency: CurrencyData = { ...currencyBase, decimalPlaces: t.currency.digits, inMultiplesOf: t.currency.inMultiplesOf };
   const s = sums(view, businessDate);
   const strategy = TRANSACTION_PROCESSING_STRATEGIES.find((x) => x.code === account.terms.strategy);
-  const last = view.installments[view.installments.length - 1];
+  // The contractual last instalment: an additional (after-maturity penalty) instalment moves neither the term nor the maturity date.
+  const last = [...view.installments].reverse().find((i) => i.additional !== true);
   const disbursed = loan.disbursedOn !== undefined;
   const timeline = {
     submittedOnDate: date(loan.submittedOn),

@@ -16,7 +16,12 @@
  * - Loan commands name their loan for inline COB (`LOAN_COB`), so a loan behind the latest COB date is
  *   closed before the command runs.
  *
- * The other loan steps (penalties, NPA, invariants) follow in P4.
+ * - Step PENALTIES (slot 30, charges BR-CHG-05): the product's overdue charge on instalments past due by
+ *   `penalty-wait-period` days (loans/penalties.ts). Under ACCRUAL_PERIODIC the ACCRUAL step books the
+ *   penalties applied since the last accrual with the day's interest; overdue penalties are left out of
+ *   the schedule-based accrual, which would otherwise book them again when their instalment falls due.
+ *
+ * The other loan steps (NPA, invariants) follow in P4.
  */
 
 import { COB_STEP_ORDER, cobRegistry, type CobItemContext } from '../../../platform/cob/index.js';
@@ -28,6 +33,7 @@ import type { LoanTerms } from '../engine/terms.js';
 import { LOAN_STATUS } from '../engine/status.js';
 import { applyEvent } from '../../../kernel/account/contract.js';
 import { actorOf } from './commands.js';
+import { applyOverduePenalties, loanOverdueCharges, markOverdueChargesAccrued, PENALTY_SETTINGS, withoutOverdueCharges } from './penalties.js';
 import { getLoan, insertTransaction, LOAN_TRANSACTION_TYPE, loanInstallments, loanTransactions } from './store.js';
 
 /** Statuses COB closes (FR-COB-02). */
@@ -46,11 +52,22 @@ export async function accrueLoan(ctx: CobItemContext): Promise<void> {
   const accruals = (await loanTransactions(tx, loan.id, currency)).filter((t) => t.type === LOAN_TRANSACTION_TYPE.ACCRUAL && !t.reversed);
   const from = accruals.reduce((latest, t) => (t.date > latest ? t.date : latest), loan.disbursedOn);
   if (cobDate <= from) return;
-  const installments = await loanInstallments(tx, loan.id, currency);
-  const { event } = productEngines.get<LoanTerms>('LOAN').accrue({ account, balances: loan.balances, installments, from, to: cobDate });
-  if (!event) return;
-  const parts = Object.fromEntries(Object.entries(event.data ?? {}).map(([k, v]) => [k, Money.fromDb(String(v), currency)]));
+  // Overdue penalties are booked when applied (below), not by their instalment's due date.
+  const overdueCharges = await loanOverdueCharges(tx, loan.id, currency);
+  const installments = withoutOverdueCharges(await loanInstallments(tx, loan.id, currency), overdueCharges, currency);
+  const { event: scheduled } = productEngines.get<LoanTerms>('LOAN').accrue({ account, balances: loan.balances, installments, from, to: cobDate });
   const zero = Money.zero(currency);
+  const parts: Record<string, Money> = { INTEREST: zero, FEE: zero, PENALTY: zero };
+  for (const [k, v] of Object.entries(scheduled?.data ?? {})) parts[k] = Money.fromDb(String(v), currency);
+  const pending = overdueCharges.filter((c) => c.accrualTransactionId === undefined);
+  if (pending.length > 0) parts.PENALTY = (parts.PENALTY ?? zero).plus(Money.sum(pending.map((c) => c.amount), currency));
+  if (Object.values(parts).every((m) => m.isZero())) return;
+  const event = {
+    type: 'ACCRUAL',
+    valueDate: cobDate,
+    source: { type: 'LOAN_ACCRUAL', id: loan.id },
+    data: Object.fromEntries(Object.entries(parts).map(([k, m]) => [k, m.toDb()]))
+  };
   const amount = Money.sum(Object.values(parts), currency);
   const outstanding = Money.sum([...loan.balances.entries()].filter(([c]) => c !== 'OVERPAYMENT').map(([, m]) => m), currency);
   const id = await insertTransaction(tx, {
@@ -65,6 +82,11 @@ export async function accrueLoan(ctx: CobItemContext): Promise<void> {
     commandId,
     createdBy: actorOf(principal)
   });
+  await markOverdueChargesAccrued(
+    tx,
+    pending.map((c) => c.id),
+    id
+  );
   await applyEvent<LoanTerms>(
     { tx, commandId, businessDate: ctx.businessDate, principal, emit: (e) => ctx.emit(e) },
     account.ref,
@@ -100,5 +122,13 @@ if (!cobRegistry.target('LOAN')) {
   });
   cobRegistry.registerStep({ target: 'LOAN', name: 'DUE', order: COB_STEP_ORDER.DUE, capability: 'lending', run: announceDueInstallments });
   cobRegistry.registerStep({ target: 'LOAN', name: 'ARREARS', order: COB_STEP_ORDER.ARREARS, capability: 'lending', run: classifyLoanArrears });
+  cobRegistry.registerStep({
+    target: 'LOAN',
+    name: 'PENALTIES',
+    order: COB_STEP_ORDER.PENALTIES,
+    capability: 'lending',
+    settings: PENALTY_SETTINGS,
+    run: applyOverduePenalties
+  });
   cobRegistry.registerStep({ target: 'LOAN', name: 'ACCRUAL', order: COB_STEP_ORDER.ACCRUAL, capability: 'lending', run: accrueLoan });
 }

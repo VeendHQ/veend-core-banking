@@ -183,8 +183,20 @@ export interface ProductEngine<Terms = unknown> {
   openingComponents(terms: Terms): readonly BalanceComponent[];
   readonly statusTransitions: StatusMachine;
   readonly statement: StatementSpec;
-  /** The component holds reserve: a movement may not take it below the active holds. Omit if the kind takes no holds. */
-  readonly holds?: { component: string };
+  /**
+   * The component holds reserve, and the available balance is read from: available = component − active
+   * holds − floor. A debit movement on it may not take the available balance below zero (FR-SAV-06). Omit
+   * if the kind takes no holds. A hold itself may exceed the available balance (a court lien): an engine's
+   * command refuses one its rules do not allow before calling `placeHold`.
+   */
+  readonly holds?: {
+    component: string;
+    /**
+     * What the component keeps beyond the holds, from the account's terms: a minimum balance (positive), or
+     * minus an overdraft limit (negative; the component must then `allowNegative`). Default zero.
+     */
+    floor?(account: Account<Terms>): Money;
+  };
   schedule?(ctx: ScheduleContext<Terms>): Installment[];
   accrue(ctx: AccrualContext<Terms>): AccrualResult;
   allocate?(ctx: AllocationContext<Terms>): Allocation;

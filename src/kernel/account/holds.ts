@@ -13,7 +13,7 @@ import { DomainRuleError, EntityNotFoundError } from '../../platform/commands/er
 import type { Principal } from '../../platform/iam/principal.js';
 import { Money } from '../../platform/money/index.js';
 import { withCapability, type TxHandle } from '../../platform/tx/index.js';
-import { accountNotFound, findAccount, heldTotal, type AccountContext } from './accounts.js';
+import { accountNotFound, findAccount, floorOf, heldTotal, type AccountContext } from './accounts.js';
 import { productEngines, type AccountRef, type IdSpace } from './engine.js';
 
 const actorOf = (p: Principal): string => p.username ?? `${p.actorType}:${p.actorId}`;
@@ -138,7 +138,7 @@ export async function listHolds(tx: TxHandle, ref: AccountRef, options: { active
   return rows.map(hold);
 }
 
-/** The held component less the active holds on `asOf`. */
+/** The held component less the active holds on `asOf` and the engine's floor (FR-SAV-06: ledger − holds − minimum balance + overdraft limit). */
 export async function availableBalance(tx: TxHandle, ref: AccountRef, asOf: string): Promise<Money> {
   const account = await findAccount(tx, ref);
   if (!account) throw accountNotFound(ref);
@@ -149,5 +149,5 @@ export async function availableBalance(tx: TxHandle, ref: AccountRef, asOf: stri
     ref.id,
     engine.holds.component
   ]);
-  return Money.fromDb(row!.amount, account.currency).minus(await heldTotal(tx, ref, account.currency, asOf));
+  return Money.fromDb(row!.amount, account.currency).minus(await heldTotal(tx, ref, account.currency, asOf)).minus(floorOf(engine, account));
 }

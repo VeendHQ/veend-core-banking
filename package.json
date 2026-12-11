@@ -17,6 +17,8 @@
     "test:save": "npm test 2>&1 | tee test-results.txt",
     "test:simple": "node test/run.mjs --no-config --node-option import=tsx --node-option import=test/setup.ts test/simple.test.ts --reporter spec --timeout 20000",
     "test:platform": "node test/run.mjs --config test/platform/.mocharc.json",
+    "kernel-api": "tsx scripts/kernel-api.ts",
+    "kernel-api:check": "tsx scripts/kernel-api.ts --check",
     "lint": "eslint 'src/**/*.ts' 'test/**/*.ts'",
     "type-check": "npx tsc --noEmit",
     "type-check:test": "npx tsc -p tsconfig.test.json --noEmit",

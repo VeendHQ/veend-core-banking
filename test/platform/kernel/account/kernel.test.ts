@@ -7,7 +7,6 @@
 
 import { expect } from 'chai';
 import fc from 'fast-check';
-import { DomainRuleError } from '../../../../src/platform/commands/errors.js';
 import { registerGlMappingSource } from '../../../../src/kernel/accounting/contract.js';
 import {
   accountBalances,
@@ -27,8 +26,7 @@ import {
   updateTerms,
   type AccountContext,
   type AccountRef,
-  type OpenAccountInput,
-  type ProductEngine
+  type OpenAccountInput
 } from '../../../../src/kernel/account/contract.js';
 import { addDays, readBusinessDate } from '../../../../src/platform/business-date/index.js';
 import { closePools, getPool } from '../../../../src/platform/db/pg.js';
@@ -41,49 +39,10 @@ import { tenantDirectory } from '../../../../src/platform/tenancy/registry.js';
 import { withCapability, withTenantTx, type TxHandle } from '../../../../src/platform/tx/index.js';
 import { dropAppSchemas, ensureTestDatabase } from '../../helpers/db.js';
 import { principal } from '../../commands/fixtures.js';
+import { casa, termDeposit, type CasaTerms } from './stub-engines.js';
 
 const TENANT = 'alpha';
 type CodedError = { code?: string; message: string };
-
-interface CasaTerms {
-  accountingRule: 'CASH' | 'NONE';
-}
-
-/** A stub CASA engine: one LEDGER component held by holds, deposits and withdrawals posted against SAVINGS_CONTROL. */
-const casa: ProductEngine<CasaTerms> = {
-  kind: 'CASA',
-  resource: 'savingsaccount',
-  validateTerms(terms) {
-    if (terms?.accountingRule !== 'CASH' && terms?.accountingRule !== 'NONE') {
-      throw new DomainRuleError('error.msg.savingsaccount.accountingRule.invalid', 'Unknown accounting rule');
-    }
-  },
-  openingComponents: () => [{ name: 'LEDGER' }, { name: 'ACCRUED' }],
-  statusTransitions: {
-    initial: 100,
-    transitions: {
-      approve: { from: [100], to: 200 },
-      activate: { from: [200], to: 300, activates: true },
-      close: { from: [300], to: 600, closes: true, refusal: 'error.msg.savingsaccount.close.not.allowed' }
-    }
-  },
-  statement: { roles: ['SAVINGS_CONTROL'], normal: 'CREDIT', components: ['LEDGER'] },
-  holds: { component: 'LEDGER' },
-  accrue: () => ({}),
-  postingRequests(account, event) {
-    const amount = event.movements?.LEDGER;
-    if (!amount || amount.isZero()) return [];
-    return [{ event: amount.isPositive() ? 'DEPOSIT' : 'WITHDRAWAL', accountingRule: account.terms.accountingRule, parts: [{ part: 'TOTAL', amount: amount.abs() }] }];
-  }
-};
-
-/** A stub term deposit: no holds. */
-const termDeposit: ProductEngine<CasaTerms> = {
-  ...casa,
-  kind: 'TERM_DEPOSIT',
-  resource: 'fixeddepositaccount',
-  holds: undefined
-};
 
 describe('kernel/account the account kernel (P3)', function () {
   this.timeout(120000);
@@ -335,6 +294,27 @@ describe('kernel/account the account kernel (P3)', function () {
       expect((await failure(run((c) => releaseHold(c, 99999)))).code).to.equal('error.msg.account.hold.id.invalid');
       await move(ref, '-200');
       expect(events.map((e) => e.type)).to.include.members(['account.hold_placed', 'account.hold_released']);
+    });
+
+    it('keep the engine\'s floor too: a minimum balance, or down to an overdraft limit (FR-SAV-06)', async function () {
+      const minimum = await activeAccount({ terms: { accountingRule: 'CASH', minimumBalance: '100' } });
+      await move(minimum, '500');
+      await run((c) => placeHold(c, minimum, { amount: ngn('50'), reason: 'LIEN' }));
+      expect((await read((tx) => availableBalance(tx, minimum, businessDate))).toDb()).to.equal('350.000000');
+      expect((await failure(move(minimum, '-350.01'))).code).to.equal('error.msg.savingsaccount.insufficient.available.balance');
+      await move(minimum, '-350');
+      expect(await ledger(minimum)).to.equal('150.000000');
+
+      const overdraft = await activeAccount({ terms: { accountingRule: 'CASH', overdraftLimit: '1000' } });
+      expect((await read((tx) => availableBalance(tx, overdraft, businessDate))).toDb()).to.equal('1000.000000');
+      await move(overdraft, '-1000');
+      expect(await ledger(overdraft)).to.equal('-1000.000000');
+      expect((await failure(move(overdraft, '-0.01'))).code).to.equal('error.msg.savingsaccount.insufficient.available.balance');
+      // A hold may exceed what is available (a court lien); the available balance then goes negative.
+      await run((c) => placeHold(c, overdraft, { amount: ngn('20'), reason: 'COURT_ORDER' }));
+      expect((await read((tx) => availableBalance(tx, overdraft, businessDate))).toDb()).to.equal('-20.000000');
+      await move(overdraft, '30');
+      expect((await failure(move(overdraft, '-10.01'))).code).to.equal('error.msg.savingsaccount.insufficient.available.balance');
     });
 
     it('stop holding after their expiry date', async function () {

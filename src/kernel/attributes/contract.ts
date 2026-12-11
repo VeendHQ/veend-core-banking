@@ -32,7 +32,17 @@ export {
   type DatatableColumn,
   type QueriedEntry
 } from './model.js';
-export { applyEntry, checkDocument, checkUnique, entryNotFound, type ApplyEntryResult, type EntryMode } from './entries.js';
+export {
+  applyEntry,
+  checkDocument,
+  checkUnique,
+  entryNotFound,
+  type ApplyEntryInput,
+  type ApplyEntryResult,
+  type AttributesDocument,
+  type Entry as DatatableEntry,
+  type EntryMode
+} from './entries.js';
 export { DATATABLE_COMMANDS, SYSTEM_COLUMNS } from './definitions.js';
 export { canonicalJson, entitySchema, MAX_ATTRIBUTES_BYTES } from './schema.js';
 

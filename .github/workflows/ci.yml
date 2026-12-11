@@ -35,6 +35,7 @@ jobs:
       - run: npm run type-check
       - run: npm run type-check:test
       - run: npm run lint
+      - run: npm run kernel-api:check
 
   test:
     runs-on: ubuntu-latest

@@ -133,4 +133,4 @@ Golden: Fineract savings interest (daily balance, monthly posting) for equivalen
 
 ## 14. Implementation status & outstanding gaps
 
-Not implemented. [A] Pettysave's BankOne product catalogue and interest/charge settings; CBN KYC tier limits in force; WHT treatment; dormancy/escheat periods; whether Giro's wallet ledger moves here (decision D9).
+Not implemented. The account kernel side is ready (P3, 2026-12-11): holds with reason, reference and expiry, and FR-SAV-06's available balance (ledger − holds − the engine's `holds.floor`: a minimum balance, or minus an overdraft limit), enforced on every debit of the held component (ADR-011, "Kernel API freeze"). [A] Pettysave's BankOne product catalogue and interest/charge settings; CBN KYC tier limits in force; WHT treatment; dormancy/escheat periods; whether Giro's wallet ledger moves here (decision D9).

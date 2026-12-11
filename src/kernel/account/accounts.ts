@@ -7,7 +7,8 @@
  *   records the initial status.
  * - `applyEvent` is how a capability changes an account: under a row lock, in the command's transaction,
  *   it takes the status transition, moves the balance components (never below zero unless the engine
- *   allows it, never below the active holds on the held component) and posts what the engine says. The
+ *   allows it; a debit on the held component never below its active holds plus the engine's floor) and posts
+ *   what the engine says. The
  *   components and the ledger therefore move together.
  * - Status transitions follow the engine's machine and are recorded in `account_status_history`.
  *
@@ -300,6 +301,13 @@ export interface AppliedEvent<Terms> {
   entries: PostedEntry[];
 }
 
+/** The engine's floor for the account (zero when it declares none), in the account's currency. */
+export function floorOf<Terms>(engine: ProductEngine<Terms>, account: Account<Terms>): Money {
+  const floor = engine.holds?.floor?.(account) ?? Money.zero(account.currency);
+  if (floor.currency.code !== account.currency) throw new Error(`${account.kind} ${account.ref.id}: a ${floor.currency.code} floor on a ${account.currency} account`);
+  return floor;
+}
+
 /**
  * Apply an event to an account: transition, movements and postings, together. The caller (a capability
  * command) decides the event; the kernel keeps the account, its components and the ledger consistent.
@@ -326,10 +334,11 @@ export async function applyEvent<Terms>(ctx: AccountContext, ref: AccountRef, ev
       }
       if (engine.holds?.component === component && delta.isNegative()) {
         const held = await heldTotal(tx, ref, before.currency, ctx.businessDate);
-        if (next.isLessThan(held)) {
+        const floor = floorOf(engine, before);
+        if (next.minus(held).isLessThan(floor)) {
           throw new DomainRuleError(
             `error.msg.${engine.resource}.insufficient.available.balance`,
-            `${engine.resource} ${ref.id}: ${held.toDb()} is on hold; the balance cannot go below it`,
+            `${engine.resource} ${ref.id}: ${held.toDb()} is on hold and ${floor.toDb()} must stay; the balance cannot go below ${held.plus(floor).toDb()}`,
             ref.id
           );
         }

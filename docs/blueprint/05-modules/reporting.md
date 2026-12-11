@@ -121,5 +121,19 @@ Read-only.
 
 ## 14. Status & gaps
 
-- Not implemented.
-- [A] **Blocking for compat:** the production SQL of `ActiveLoansSummary` and the production column list for `Aging Detail` (the stock definition may have been customised).
+**Built (P4, 2026-12-11): the two compat reports (FR-RPT-03/04), from the COB snapshot.**
+
+- `GET /runreports/Aging%20Detail?R_officeId=` (READ_AGINGDETAIL) and `GET /runreports/ActiveLoansSummary?R_officeId=&R_parType=&R_currencyId=&R_loanProductId=&R_loanOfficerId=&R_fundId=&R_loanPurposeId=` (READ_ACTIVELOANSSUMMARY; `-1` means all), served by the lending capability (`src/capabilities/lending/loans/snapshots.ts`, `src/api/fineract/loan-reports.ts`).
+- Both reproduce Fineract 1.9's stock SQL ("Aging Detail"; "Active Loans - Summary"): the office indented with `..` per level and filtered with its sub-offices (BR-RPT-03); the currency's display symbol; status 300 loans; values as strings at the database scale (BR-RPT-01); null overdue sums (and PAR) where no loan in the row is in arrears; the stock band labels with their spacing (§12); PAR types 1 to 4, including the stock SQL's penalties-overdue denominator for type 4.
+- The stock "Active Loans - Summary" columns line up with every position veend-tenant reads from `ActiveLoansSummary` (D2.2 §3: 6 to 12 and 14), so LendLot's custom report is probably a renamed copy of it.
+- **Source (BR-RPT-02):** the latest COB snapshot (`rpt_loan_snapshot`, cob-jobs §14); before the first COB run, the same figures computed live. `x-report-metadata` (FR-RPT-08) gives the source, the as-of date and the COB date.
+- Tests: `test/platform/capabilities/lending/report-snapshots.test.ts`.
+
+**Departures and gaps:**
+
+- [A version] Fineract's report permissions are `READ_<report name>` (`READ_Aging Detail`); ours are upper-case codes. ALL_FUNCTIONS_READ covers them, so SERVICE_LENDING (veend-tenant) has them.
+- [A version] Fineract's answer when a report parameter is missing is not pinned; ours is 400 `validation.msg.report.<param>.cannot.be.blank`.
+- Loans carry no officer, fund or purpose yet, so any value but `-1` for those filters matches no loan, as Fineract's `ifnull(x, -10) = value` would.
+- In Fineract the balance columns are live and only the arrears columns are nightly; here the whole row is as of the last COB, so a repayment shows the next morning.
+- Not built: the user's office scoping (`currentUserHierarchy`), which comes with sign-in for users; the rest of the catalogue (§3).
+- [A] **Blocking for compat:** the production SQL of `ActiveLoansSummary` and the production column list for `Aging Detail` (the stock definition may have been customised). The contract test is the full diff against LendLot on a seeded portfolio (§13).

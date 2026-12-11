@@ -457,7 +457,8 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     for (const path of paths) {
       for (const method of Object.keys(doc.paths[path]).filter((m) => ['get', 'post', 'put', 'delete'].includes(m))) {
         const operation = doc.paths[path][method] as { responses: Record<string, unknown> };
-        const url = `/fineract-provider${path.replace(/\{[^}]+\}/g, 'alpha')}`;
+        // encodeURI: a report name may hold a space (`/runreports/Aging Detail`).
+        const url = encodeURI(`/fineract-provider${path.replace(/\{[^}]+\}/g, 'alpha')}`);
         const res = await request(app)[method as 'get'](url);
         expect(res.status, `${method.toUpperCase()} ${path}`).to.not.equal(404);
         expect(Object.keys(operation.responses), `${method.toUpperCase()} ${path}`).to.include(String(res.status));

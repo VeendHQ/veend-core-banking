@@ -26,6 +26,7 @@
 
 import { COB_STEP_ORDER, cobRegistry, type CobItemContext } from '../../../platform/cob/index.js';
 import { classificationDateFor, classifyLoan } from '../delinquency/classify.js';
+import { snapshotLoans } from './snapshots.js';
 import { installmentOutstanding } from '../engine/arrears.js';
 import { Money } from '../../../platform/money/index.js';
 import { listAccountIds, productEngines } from '../../../kernel/account/contract.js';
@@ -141,4 +142,8 @@ if (!cobRegistry.target('LOAN')) {
 }
 if (!cobRegistry.tenantSteps().some((s) => s.name === 'INTEGRITY_HOLDS')) {
   cobRegistry.registerTenantStep({ name: 'INTEGRITY_HOLDS', order: 80, capability: 'lending', run: reportIntegrityHolds });
+}
+// FR-COB-04: the per-loan report snapshot, after the loans are closed and before the trial-balance check.
+if (!cobRegistry.tenantSteps().some((s) => s.name === 'REPORT_SNAPSHOTS')) {
+  cobRegistry.registerTenantStep({ name: 'REPORT_SNAPSHOTS', order: 85, capability: 'lending', run: snapshotLoans });
 }

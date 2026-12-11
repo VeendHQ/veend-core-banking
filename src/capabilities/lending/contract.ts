@@ -22,6 +22,7 @@ import type { Charge } from './charges/types.js';
 import { findProduct, listProducts, listVersions, type LoanProduct, type LoanProductVersion } from './products/store.js';
 import { findLoan, findTransactionByExternalId } from './loans/store.js';
 import { loanIdByExternalId, loanView, loanViews, type LoanView, type LoanViewOptions } from './loans/view.js';
+import { activeLoansSummary, agingDetail, type ActiveLoansSummaryParams, type ReportResult } from './loans/snapshots.js';
 import { findBucket, findRange, listBuckets, listRanges, tagHistory, type DelinquencyBucket, type DelinquencyRange, type DelinquencyTag } from './delinquency/store.js';
 
 export { chargeAmount, ChargeCalculationError, type ChargeBase, type ChargeTerms } from './charges/calculator.js';
@@ -134,6 +135,17 @@ export {
   type StoredInstallment
 } from './loans/store.js';
 export type { LoanView, LoanViewOptions } from './loans/view.js';
+export {
+  ACTIVE_LOANS_SUMMARY_COLUMNS,
+  AGING_DETAIL_COLUMNS,
+  daysInArrearsBand,
+  officeLabel,
+  SNAPSHOT_RETENTION_DAYS,
+  weeksInArrearsBand,
+  type ActiveLoansSummaryParams,
+  type ReportResult,
+  type ReportSource
+} from './loans/snapshots.js';
 export { isScheduleCharge, scheduleChargeFor, scheduleTermsFor, type LoanScheduleRequest } from './schedule/terms.js';
 
 const lendingRead = capabilityReader('lending');
@@ -186,3 +198,11 @@ export const readDelinquencyBucket = (tenantKey: string, id: number): Promise<De
 /** The loan's delinquency tag history, newest first; undefined when there is no such loan. */
 export const readLoanDelinquencyTags = (tenantKey: string, loanId: number): Promise<DelinquencyTag[] | undefined> =>
   lendingRead(tenantKey, async (tx) => ((await findLoan(tx, loanId)) ? tagHistory(tx, loanId) : undefined));
+
+/** `Aging Detail` (compat R3), from the latest COB snapshot (live before the first run). */
+export const readAgingDetail = (tenantKey: string, params: { officeId: number; businessDate: string }): Promise<ReportResult> =>
+  lendingRead(tenantKey, (tx) => agingDetail(tx, params));
+
+/** `ActiveLoansSummary` (compat R1/R2), from the latest COB snapshot (live before the first run). */
+export const readActiveLoansSummary = (tenantKey: string, params: ActiveLoansSummaryParams): Promise<ReportResult> =>
+  lendingRead(tenantKey, (tx) => activeLoansSummary(tx, params));

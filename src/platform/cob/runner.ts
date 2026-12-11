@@ -28,6 +28,9 @@ import { sqlStateOf, TxConflictError } from '../tx/errors.js';
 import { withCapability, withTenantTx, type TxHandle } from '../tx/index.js';
 import { cobRegistry, setInlineCob, type CobItemContext, type CobRegistry } from './registry.js';
 
+/** Statement timeout for the run's closing transaction, which runs the tenant steps (FR-COB-04). */
+export const COB_TENANT_STEP_TIMEOUT_MS = 600_000;
+
 export const COB_ACTOR_ID = 'system:cob';
 
 /** The principal COB runs as: a platform actor that may start and retry runs. */
@@ -368,7 +371,9 @@ export class CobRunner {
 
   /** Finish the run once no partition is open: FAILED if an item failed, else the tenant steps and SUCCEEDED. */
   private async finish(tenantKey: string, runId: number): Promise<CobRun> {
-    return withTenantTx(tenantKey, async (tx) => {
+    // The tenant steps work set-wise over the whole portfolio (report snapshots, the trial-balance check),
+    // so the closing transaction gets a longer statement timeout than a command's.
+    return withTenantTx({ tenant: tenantKey, statementTimeoutMs: COB_TENANT_STEP_TIMEOUT_MS }, async (tx) => {
       const [locked] = await tx.query<RunRow>(`SELECT ${RUN_COLUMNS} FROM cob_run WHERE id = $1 FOR UPDATE`, [runId]);
       const current = run(locked!);
       if (current.status !== 'RUNNING') return current;

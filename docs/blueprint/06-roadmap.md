@@ -173,7 +173,7 @@ gantt
 
 | Module | Feature | Sub-feature | Technical tasks | Depends on | Deliverables | Acceptance criteria | Testing | Prio |
 |---|---|---|---|---|---|---|---|---|
-| Reporting | Compat reports | ActiveLoansSummary, Aging Detail | Snapshot tables, adapters | P-D D3, COB | | Full diff vs LendLot on a seeded portfolio = 0 | Contract | **P0** |
+| Reporting | Compat reports | ActiveLoansSummary, Aging Detail | Snapshot tables, adapters | P-D D3, COB | | Full diff vs LendLot on a seeded portfolio = 0. [V] P4 2026-12-11: built from the COB snapshot (`rpt_loan_snapshot`, REPORT_SNAPSHOTS tenant step) as Fineract 1.9's stock SQL, whose columns match every position veend-tenant reads; `/jobs` (Loan COB) and `/runreports/COBRunStatus` built (cob-jobs §14, reporting §14). The diff against LendLot waits on production's report SQL (D2.2) | Contract | **P0** |
 | Reporting | Native catalogue | TB, GL, BS, IS, PAR, aging, registers, clearing recon | Report modules | Accounting | | Finance UAT pass | UAT | P1 |
 | Events | Webhooks | Subscriptions, signing, retries, DLQ, replay | Deliverer, APIs | Outbox | | 10k events with 1% failure injection: all eventually delivered once-or-more, in per-loan order | Chaos | P1 |
 | API | Completion (ADR-012) | Remaining Fineract endpoints in scope (§2 of api-design), error shapes, schema suite against the pinned OpenAPI, usage metrics per consumer | | All | API layer | 100% of the recorded corpus; schema suite green | Contract | P0 |

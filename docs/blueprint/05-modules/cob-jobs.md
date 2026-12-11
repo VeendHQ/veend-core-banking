@@ -198,7 +198,21 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - The item stamp is `cob_item (target, item_id, last_cob_date)`, not a column on `loan`, so any target can be stamped without touching its tables.
 - Pause, resume and retry are `?command=` verbs on `/cobruns`, not `/internal/cob`: they need the caller's permissions and the command log, which `/internal` callbacks don't have. A new top-level extension needs an architect review (api-design §3 rule 10).
 
-**Not built yet:** `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
+**Built (P4, 2026-12-11): the report snapshot (FR-COB-04), `/jobs` and `/runreports/COBRunStatus` (§6).**
+
+- **REPORT_SNAPSHOTS** (lending tenant step, order 85, after INTEGRITY_HOLDS and before the trial-balance check): one `rpt_loan_snapshot` row per active loan for the COB date, with the loan summary's figures, the arrears step's overdue amounts and days, and the office, client and account names as they were. A rerun replaces the date's rows. Dailies older than 31 days are pruned; month-ends are kept. The run's closing transaction now has a 10-minute statement timeout (the tenant steps work over the whole portfolio).
+- **The compat reports** `Aging Detail` and `ActiveLoansSummary` read the latest snapshot ([reporting §14](reporting.md#14-status--gaps)).
+- **`/jobs`** (Fineract): jobs are code (`src/platform/jobs`); Loan COB is job 1 (`LA_COB`). Its history is the finished `cob_run` rows (`cron` when the clock started them, `application` when a user did); a RUNNING run shows as `currentlyRunning`. `POST /jobs/1?command=executeJob` (EXECUTEJOB_SCHEDULER) starts the next due COB date as the caller and answers 202; the clock carries it on within a minute. Unknown job: Fineract's 404 `error.msg.sheduler.job.id.invalid` (sic).
+- **`/runreports/COBRunStatus`** [Extension]: the `/cobruns` list as a report (READ_COB).
+
+**Departures, for review:**
+
+- One per-loan snapshot table instead of §5's two (`rpt_aging_detail`, `rpt_active_loans_summary`): the summary's filters (product, and later officer, fund and purpose) and its distinct-client count cannot be answered from rows summed per office.
+- Not served: `PUT /jobs/{jobId}` (cron and active flag: jobs are fixed in code) and Fineract's `/scheduler` start/stop (pause COB through `/cobruns`).
+- executeJob refuses with 403 `error.msg.cob.run.failed` [Extension] while the last run is FAILED; Fineract would start the job and record a failure.
+- [A version] Job date-times are ISO-8601 UTC; runhistory `limit` is 1 to 1000 (default 200).
+
+**Not built yet:** the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
 
 - [A] Whether production LendLot runs COB or accrual jobs; if not, current GL accruals depend only on ACCRUAL_UPFRONT at disbursement.
 - [A] The arrears policy that veend-tenant's `sweepLoanDefaults` uses, so that CBA buckets match the business definition of "default".

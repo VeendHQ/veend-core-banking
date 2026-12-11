@@ -32,3 +32,4 @@ export {
 } from './runner.js';
 export { COB_COMMANDS, COB_PARTITION_SIZE, pauseCob, resumeCob, retryCob, startCob } from './commands.js';
 export { CobScheduler, type CatchUpResult } from './scheduler.js';
+export { LOAN_COB_JOB_ID, loanCobJob } from './job.js';

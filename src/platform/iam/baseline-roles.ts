@@ -34,6 +34,8 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       // Close of business (P4): retry a failed run, pause and resume COB.
       'EXECUTE_COB',
       'PAUSE_COB',
+      // Fineract's POST /jobs/{jobId}?command=executeJob (P4).
+      'EXECUTEJOB_SCHEDULER',
       // Delinquency ranges and buckets (P4, arrears).
       ...crud('DELINQUENCY_BUCKET', 'DELINQUENCY_RANGE')
     ]

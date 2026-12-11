@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.28.0-p4",
+    "version": "0.29.0-p4",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -9249,6 +9249,561 @@
           }
         }
       }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "tags": [
+          "Scheduler Jobs"
+        ],
+        "summary": "List the scheduler jobs (READ_SCHEDULER)",
+        "description": "Jobs are fixed in code: today Loan COB (job 1). PUT /jobs/{jobId} (cron, active) and /scheduler are not served; pause COB with POST /cobruns?command=pause.",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobDetailData"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "Scheduler Jobs"
+        ],
+        "summary": "One scheduler job (READ_SCHEDULER)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Fineract job id; 1 is Loan COB"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetailData"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Scheduler Jobs"
+        ],
+        "summary": "Run a job now (EXECUTEJOB_SCHEDULER)",
+        "description": "Loan COB: starts the next COB date that is due, as the caller; the clock carries it on (within a minute) and catches up any later dates. Nothing due, or a run in progress: no change. A FAILED run: 403 error.msg.cob.run.failed [Extension] (retry it through /cobruns). A paused tenant: 403 error.msg.cob.paused. Unknown job: 404 error.msg.sheduler.job.id.invalid (sic, Fineract's code). Answers 202 with no body, as Fineract; under maker-checker, the held command's result.",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Fineract job id; 1 is Loan COB"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "executeJob"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Started (or nothing to do); no body"
+          },
+          "200": {
+            "description": "Held for a checker (maker-checker)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{jobId}/runhistory": {
+      "get": {
+        "tags": [
+          "Scheduler Jobs"
+        ],
+        "summary": "A job's finished runs, newest first (READ_SCHEDULER)",
+        "description": "Loan COB: one entry per finished COB run; a run in progress is not history yet (see currentlyRunning). [A version] limit is 1 to 1000, default 200.",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Fineract job id; 1 is Loan COB"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Default 0"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "1 to 1000; default 200"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "totalFilteredRecords": {
+                      "type": "integer"
+                    },
+                    "pageItems": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/JobDetailHistoryData"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/runreports/Aging Detail": {
+      "get": {
+        "tags": [
+          "Run Reports"
+        ],
+        "summary": "Aging Detail (READ_AGINGDETAIL); compat R3",
+        "description": "Fineract 1.9's stock \"Aging Detail\", served from the latest COB snapshot (live before the first COB run). Path as sent: /runreports/Aging%20Detail. One row per active loan in arrears under the office, by office, currency, account number. Columns (positional, BR-RPT-01: values are strings): Office/Branch (\"..\" per level), Currency (display symbol), Client Account No., Client Name, Account Number, Loan Amount, Original Principal, Original Interest, Principal Paid, Interest Paid, Principal Overdue, Interest Overdue, Days in Arrears, Weeks In Arrears Band, Days in Arrears Band (the stock labels, e.g. \"0 - 30\"). [A version] Fineract's permission is READ_Aging Detail.",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "R_officeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "That office and the offices under it"
+          },
+          {
+            "name": "genericResultSet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "false: one object per row keyed by column name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GenericResultSet"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "x-report-metadata": {
+                "description": "[Extension] FR-RPT-08: {report, definition, source (snapshot|live), asOf, cobDate?, generatedAt} as JSON",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/runreports/ActiveLoansSummary": {
+      "get": {
+        "tags": [
+          "Run Reports"
+        ],
+        "summary": "ActiveLoansSummary (READ_ACTIVELOANSSUMMARY); compat R1/R2",
+        "description": "[A] LendLot's own report; until production's SQL is extracted (D2.2), Fineract 1.9's stock \"Active Loans - Summary\", whose columns match every position veend-tenant reads. Served from the latest COB snapshot (live before the first COB run). One row per office under R_officeId and currency, for active loans. Columns (positional, strings): Office/Branch, Currency, No. of Clients, No. Active Loans, No. of Loans in Arrears, Total Loans Disbursed, Principal Repaid, Principal Outstanding, Principal Overdue, Total Interest, Interest Repaid, Interest Outstanding, Interest Overdue, Total Fees, Fees Repaid, Fees Outstanding, Fees Overdue, Total Penalties, Penalties Repaid, Penalties Outstanding, Penalties Overdue, Portfolio at Risk %. The overdue sums are null where no loan in the row is in arrears, and so is the PAR; R_parType other than 1-4 gives 'invalid PAR Type'.",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "R_officeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "That office and the offices under it"
+          },
+          {
+            "name": "R_parType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "1 principal; 2 + interest; 3 + fees; 4 + penalties (overdue in the denominator, as the stock SQL)"
+          },
+          {
+            "name": "R_currencyId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A currency code, or -1 for all (default)"
+          },
+          {
+            "name": "R_loanProductId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "-1 for all (default)"
+          },
+          {
+            "name": "R_loanOfficerId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "-1 for all (default); loans carry no officer yet, so any other value matches none"
+          },
+          {
+            "name": "R_fundId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "-1 for all (default); as R_loanOfficerId"
+          },
+          {
+            "name": "R_loanPurposeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "-1 for all (default); as R_loanOfficerId"
+          },
+          {
+            "name": "genericResultSet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "false: one object per row keyed by column name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GenericResultSet"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "x-report-metadata": {
+                "description": "[Extension] FR-RPT-08: {report, definition, source (snapshot|live), asOf, cobDate?, generatedAt} as JSON",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/runreports/COBRunStatus": {
+      "get": {
+        "tags": [
+          "Run Reports"
+        ],
+        "summary": "[Extension] COB runs as a report (READ_COB)",
+        "x-fineract-mod-extension": true,
+        "description": "The rows of GET /cobruns, newest first (at most 400). Columns: id, cobDate, status, itemsTotal, itemsDone, itemsFailed, startedAt, finishedAt.",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "R_fromDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "yyyy-MM-dd"
+          },
+          {
+            "name": "R_toDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "yyyy-MM-dd"
+          },
+          {
+            "name": "genericResultSet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "false: one object per row keyed by column name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GenericResultSet"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "x-report-metadata": {
+                "description": "[Extension] FR-RPT-08: {report, definition, source (snapshot|live), asOf, cobDate?, generatedAt} as JSON",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -18283,6 +18838,80 @@
           "addedOnDate"
         ],
         "description": "A range the loan was in, and when"
+      },
+      "JobDetailHistoryData": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The run's sequence (Loan COB: the COB run's id)"
+          },
+          "jobRunStartTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "[A version] ISO-8601 UTC"
+          },
+          "jobRunEndTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "success",
+              "failed"
+            ]
+          },
+          "jobRunErrorMessage": {
+            "type": "string"
+          },
+          "triggerType": {
+            "type": "string",
+            "enum": [
+              "cron",
+              "application"
+            ],
+            "description": "cron: the scheduler started it; application: a user, with executeJob"
+          },
+          "jobRunErrorLog": {
+            "type": "string"
+          }
+        }
+      },
+      "JobDetailData": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "displayName": {
+            "type": "string",
+            "example": "Loan COB"
+          },
+          "shortName": {
+            "type": "string",
+            "example": "LA_COB"
+          },
+          "nextRunTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The tenant's next local midnight, when its business date rolls and COB follows"
+          },
+          "cronExpression": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "currentlyRunning": {
+            "type": "boolean"
+          },
+          "lastRunHistory": {
+            "$ref": "#/components/schemas/JobDetailHistoryData"
+          }
+        }
       }
     },
     "parameters": {

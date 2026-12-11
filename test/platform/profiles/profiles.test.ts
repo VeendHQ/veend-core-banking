@@ -95,11 +95,14 @@ describe('config/profiles (S12)', function () {
 
       it(`${name}: mounts the platform resources and only its capabilities' resources`, async function () {
         const app = appFor(profile);
-        const served = resourcesFor(profile, [...FINERACT_RESOURCES, ...PROBES]).map((r) => r.path);
+        const mounted = resourcesFor(profile, [...FINERACT_RESOURCES, ...PROBES]);
+        const served = mounted.map((r) => r.path);
+        // By entry, not path: two capabilities may serve one path (/runreports: the kernel's and lending's reports).
         for (const resource of FINERACT_RESOURCES) {
           const enabled = resource.capability === undefined || profile.capabilities.includes(resource.capability);
-          if (enabled) expect(served, resource.path).to.include(resource.path);
-          else expect(served, resource.path).to.not.include(resource.path);
+          const label = `${resource.path} (${resource.capability ?? 'platform'})`;
+          if (enabled) expect(mounted, label).to.include(resource);
+          else expect(mounted, label).to.not.include(resource);
         }
 
         for (const probe of PROBES) {

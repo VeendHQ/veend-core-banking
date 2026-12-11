@@ -37,6 +37,8 @@ import { LOAN_ROUTES } from './loans.js';
 import { GL_ACCOUNT_ROUTES } from './glaccounts.js';
 import { GL_CLOSURE_ROUTES } from './glclosures.js';
 import { JOURNAL_ENTRY_ROUTES } from './journalentries.js';
+import { JOB_ROUTES } from './jobs.js';
+import { LOAN_REPORT_ROUTES } from './loan-reports.js';
 import { RUNREPORT_ROUTES } from './runreports.js';
 
 export interface FineractResource {
@@ -74,6 +76,8 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/makercheckers', routes: MAKERCHECKER_ROUTES },
   // Close of business (P4): the runs the clock starts, their progress, pause/resume and retry.
   { path: '/cobruns', routes: COB_RUN_ROUTES, extension: true },
+  // Fineract's scheduler jobs (P4): Loan COB with its run history, and a manual run.
+  { path: '/jobs', routes: JOB_ROUTES },
   // Several requests in one call, optionally in one transaction (P3, composite booking FR-LN-07).
   { path: '/batches', routes: BATCH_ROUTES },
   // Users, roles and the audit trail (P1).
@@ -103,6 +107,8 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/loanproducts', routes: LOAN_PRODUCT_ROUTES, capability: 'lending' },
   { path: '/delinquency', routes: DELINQUENCY_ROUTES, capability: 'lending' },
   { path: '/loans', routes: LOAN_ROUTES, capability: 'lending' },
+  // The loan reports veend-tenant reads (R1-R3), served from the COB snapshot (P4, FR-COB-04).
+  { path: '/runreports', routes: LOAN_REPORT_ROUTES, capability: 'lending' },
   { path: '/tenants', routes: TENANT_ROUTES, extension: true, scope: 'platform' }
 ];
 

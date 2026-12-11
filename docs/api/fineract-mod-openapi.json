@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.26.0-p4",
+    "version": "0.27.0-p4",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -7981,7 +7981,7 @@
             "$ref": "#/components/responses/Conflict"
           }
         },
-        "description": "Compat T1 (repayment). The amount is allocated over the installments by the loan's strategy (mifos-standard: penalties, fees, interest, principal, oldest first), any excess held as overpayment. A repayment dated before others is allocated as if it had arrived first: the later repayments are re-allocated in (value date, id) order and only the difference is posted (loan-transactions.md FR-TXN-04). Refused (403 error.msg.loan.repayment.not.allowed) unless the loan is active or overpaid. Exactly once: OAuth2 callers send `Idempotency-Key`; for Basic callers a key is derived from the loan, date, amount, payment type, external id and note, valid 24 hours. `changes` carries, beyond Fineract's fields, the allocation (principalPortion, interestPortion, feeChargesPortion, penaltyChargesPortion, overpaymentPortion), outstandingLoanBalance, totalOutstanding and status [Extension]. A repayment dated more than `max-backdate-days` back is held for REPAYMENT_LOAN_CHECKER: the answer is `{commandId}` only. `command=waiveinterest` (FR-TXN-07): interest off the installments in due-date order as of the value date; only an active loan (403 error.msg.loan.waive.interest.not.allowed); posts WAIVE_INTEREST under accrual rules; a waiver that clears what is owed closes the loan. `command=creditBalanceRefund` (FR-TXN-06): pays back part or all of an overpaid loan's overpayment; only an overpaid loan (403 error.msg.loan.refund.not.allowed); refunding it all closes the loan (700 to 600). Waivers and refunds take their place in the value-date order with repayments, and never change amount: a backdated repayment or a reversal that would leave one waiving interest already paid, or refunding more than is held, is refused (403 error.msg.loan.transaction.conflicts.with.waiver / .conflicts.with.refund [Extension]); undo the waiver or refund first. `changes` of a waiver: totalOutstanding, status; of a refund: totalOverpaid, status [Extension]. `command=writeoff`: everything the loan owes comes off every installment and it closes as written off (601); only an active loan (403 error.msg.loan.writeoff.not.allowed). The loss posted is the principal plus only the interest, fees and penalties that were booked and are unpaid (what the loan's receivable accounts hold; decided 2026-12-11): under accrual-periodic, interest not yet accrued is dropped without a posting; under accrual-upfront all of it was booked; under cash only principal posts. `changes`: writtenOffAmount, lossPosted, notBooked, status [Extension]. A written-off loan takes no repayments and its transactions cannot be undone. `command=undowriteoff`: reverses the write-off's entries; the loan owes again and is active (403 error.msg.loan.undo.writeoff.not.allowed unless written off); it always waits for a checker (UNDOWRITEOFF_LOAN_CHECKER; BR-WO-03) unless the caller holds CHECKER_SUPER_USER. `command=recoverypayment` (FR-WO-03): money collected on a written-off loan, posted Dr fund source (or the rail's clearing account) / Cr income from recovery; the loan stays written off (601). It takes the repayment body; 400 error.msg.loan.account.is.not.written.off on any other loan; 403 error.msg.loan.transaction.cannot.be.greater.than.total.written.off past the write-off less what was recovered; 403 error.msg.loan.recovery.date.cannot.be.before.writeoff.date [A version]. Exactly once like a repayment; one dated more than `max-backdate-days` back waits for RECOVERYPAYMENT_LOAN_CHECKER. `changes.totalRecovered` [Extension]. A recovery can be undone (`POST /loans/{id}/transactions/{txId}?command=undo`, amount 0), not adjusted. While one stands the write-off cannot be undone (403 error.msg.loan.undo.writeoff.not.allowed.recovery.exists [A version]). With the `route-repayments-to-recovery` setting on (the default, BR-WO-02), `command=repayment` on a written-off loan is booked as a recovery and answers `changes.routedToRecovery: true` [Extension]; off, it is refused (403 error.msg.loan.repayment.not.allowed)."
+        "description": "Compat T1 (repayment). The amount is allocated over the installments by the loan's strategy (mifos-standard: penalties, fees, interest, principal, oldest first), any excess held as overpayment. A repayment dated before others is allocated as if it had arrived first: the later repayments are re-allocated in (value date, id) order and only the difference is posted (loan-transactions.md FR-TXN-04). Refused (403 error.msg.loan.repayment.not.allowed) unless the loan is active or overpaid. Exactly once: OAuth2 callers send `Idempotency-Key`; for Basic callers a key is derived from the loan, date, amount, payment type, external id and note, valid 24 hours. `changes` carries, beyond Fineract's fields, the allocation (principalPortion, interestPortion, feeChargesPortion, penaltyChargesPortion, overpaymentPortion), outstandingLoanBalance, totalOutstanding and status [Extension]. A repayment dated more than `max-backdate-days` back is held for REPAYMENT_LOAN_CHECKER: the answer is `{commandId}` only. `command=waiveinterest` (FR-TXN-07): interest off the installments in due-date order as of the value date; only an active loan (403 error.msg.loan.waive.interest.not.allowed); posts WAIVE_INTEREST under accrual rules; a waiver that clears what is owed closes the loan. `command=creditBalanceRefund` (FR-TXN-06): pays back part or all of an overpaid loan's overpayment; only an overpaid loan (403 error.msg.loan.refund.not.allowed); refunding it all closes the loan (700 to 600). Waivers and refunds take their place in the value-date order with repayments, and never change amount: a backdated repayment or a reversal that would leave one waiving interest already paid, or refunding more than is held, is refused (403 error.msg.loan.transaction.conflicts.with.waiver / .conflicts.with.refund [Extension]); undo the waiver or refund first. `changes` of a waiver: totalOutstanding, status; of a refund: totalOverpaid, status [Extension]. `command=writeoff`: everything the loan owes comes off every installment and it closes as written off (601); only an active loan (403 error.msg.loan.writeoff.not.allowed). The loss posted is the principal plus only the interest, fees and penalties that were booked and are unpaid (what the loan's receivable accounts hold; decided 2026-12-11): under accrual-periodic, interest not yet accrued is dropped without a posting; under accrual-upfront all of it was booked; under cash only principal posts. Interest held in suspense on a non-performing loan comes off the receivable against the suspense account (neither income nor a loss). `changes`: writtenOffAmount, lossPosted, notBooked, interestFromSuspense, status [Extension]. A written-off loan takes no repayments and its transactions cannot be undone. `command=undowriteoff`: reverses the write-off's entries; the loan owes again and is active (403 error.msg.loan.undo.writeoff.not.allowed unless written off); it always waits for a checker (UNDOWRITEOFF_LOAN_CHECKER; BR-WO-03) unless the caller holds CHECKER_SUPER_USER. `command=recoverypayment` (FR-WO-03): money collected on a written-off loan, posted Dr fund source (or the rail's clearing account) / Cr income from recovery; the loan stays written off (601). It takes the repayment body; 400 error.msg.loan.account.is.not.written.off on any other loan; 403 error.msg.loan.transaction.cannot.be.greater.than.total.written.off past the write-off less what was recovered; 403 error.msg.loan.recovery.date.cannot.be.before.writeoff.date [A version]. Exactly once like a repayment; one dated more than `max-backdate-days` back waits for RECOVERYPAYMENT_LOAN_CHECKER. `changes.totalRecovered` [Extension]. A recovery can be undone (`POST /loans/{id}/transactions/{txId}?command=undo`, amount 0), not adjusted. While one stands the write-off cannot be undone (403 error.msg.loan.undo.writeoff.not.allowed.recovery.exists [A version]). With the `route-repayments-to-recovery` setting on (the default, BR-WO-02), `command=repayment` on a written-off loan is booked as a recovery and answers `changes.routedToRecovery: true` [Extension]; off, it is refused (403 error.msg.loan.repayment.not.allowed)."
       }
     },
     "/api/v1/loans/{loanId}/transactions/{transactionId}": {
@@ -12433,6 +12433,9 @@
           },
           "receivablePenaltyAccount": {
             "$ref": "#/components/schemas/GlAccountRef"
+          },
+          "interestInSuspenseAccount": {
+            "$ref": "#/components/schemas/GlAccountRef"
           }
         },
         "description": "The default account per role; the receivables only under accrual rules"
@@ -13426,7 +13429,7 @@
                 "pattern": "^[0-9]+$"
               }
             ],
-            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`). Close of business flags a loan non-performing (`isNPA`) while its oldest overdue instalment is more than this many days past due; unset, the product's loans are never NPA (Fineract).",
             "nullable": true
           },
           "accountingRule": {
@@ -13639,6 +13642,12 @@
             "format": "int64",
             "nullable": true,
             "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "interestInSuspenseAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "[Extension] GL account id of the interest in suspense (liability; writeoff-provisioning BR-WO-04c). Mandatory with an accrual accounting rule when overdueDaysForNPA is set: while a loan is non-performing its booked, unpaid interest is held there instead of income."
           },
           "locale": {
             "type": "string"
@@ -14156,7 +14165,7 @@
                 "pattern": "^[0-9]+$"
               }
             ],
-            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`)",
+            "description": "An integer, or its digits as a string (veend-tenant sends `digitsAfterDecimal: '2'`). Close of business flags a loan non-performing (`isNPA`) while its oldest overdue instalment is more than this many days past due; unset, the product's loans are never NPA (Fineract).",
             "nullable": true
           },
           "accountingRule": {
@@ -14369,6 +14378,12 @@
             "format": "int64",
             "nullable": true,
             "description": "GL account id [A] checked against the chart of accounts from P3"
+          },
+          "interestInSuspenseAccountId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "[Extension] GL account id of the interest in suspense (liability; writeoff-provisioning BR-WO-04c). Mandatory with an accrual accounting rule when overdueDaysForNPA is set: while a loan is non-performing its booked, unpaid interest is held there instead of income."
           },
           "locale": {
             "type": "string"
@@ -17117,7 +17132,8 @@
             "description": "delinquent.delinquentDays > 0: past due beyond the tolerance and the grace days"
           },
           "isNPA": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Non-performing: set by close of business while the oldest overdue instalment is more than the product's overdueDaysForNPA days past due (cob-jobs BR-COB-04)."
           },
           "repaymentSchedule": {
             "$ref": "#/components/schemas/LoanRepaymentScheduleData",

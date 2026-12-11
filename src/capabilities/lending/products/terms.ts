@@ -246,9 +246,10 @@ export function fromTerms(t: LoanProductTerms): ProductTermFields {
 
 /**
  * GL account roles (BR-LP-03) and Fineract's parameter for each. The first nine are required by every
- * accounting rule but NONE; the receivables by the accrual rules too.
+ * accounting rule but NONE; the receivables by the accrual rules too. INTEREST_IN_SUSPENSE [Extension]
+ * (writeoff-provisioning BR-WO-04c) by the accrual rules on a product with `overdueDaysForNPA`.
  */
-export const GL_ROLES: ReadonlyArray<{ role: string; param: string; mappingKey: string; accrualOnly: boolean }> = Object.freeze([
+export const GL_ROLES: ReadonlyArray<{ role: string; param: string; mappingKey: string; accrualOnly: boolean; npaOnly?: boolean }> = Object.freeze([
   { role: 'FUND_SOURCE', param: 'fundSourceAccountId', mappingKey: 'fundSourceAccount', accrualOnly: false },
   { role: 'LOAN_PORTFOLIO', param: 'loanPortfolioAccountId', mappingKey: 'loanPortfolioAccount', accrualOnly: false },
   { role: 'TRANSFERS_SUSPENSE', param: 'transfersInSuspenseAccountId', mappingKey: 'transfersInSuspenseAccount', accrualOnly: false },
@@ -260,14 +261,15 @@ export const GL_ROLES: ReadonlyArray<{ role: string; param: string; mappingKey: 
   { role: 'OVERPAYMENT', param: 'overpaymentLiabilityAccountId', mappingKey: 'overpaymentLiabilityAccount', accrualOnly: false },
   { role: 'INTEREST_RECEIVABLE', param: 'receivableInterestAccountId', mappingKey: 'receivableInterestAccount', accrualOnly: true },
   { role: 'FEES_RECEIVABLE', param: 'receivableFeeAccountId', mappingKey: 'receivableFeeAccount', accrualOnly: true },
-  { role: 'PENALTIES_RECEIVABLE', param: 'receivablePenaltyAccountId', mappingKey: 'receivablePenaltyAccount', accrualOnly: true }
+  { role: 'PENALTIES_RECEIVABLE', param: 'receivablePenaltyAccountId', mappingKey: 'receivablePenaltyAccount', accrualOnly: true },
+  { role: 'INTEREST_IN_SUSPENSE', param: 'interestInSuspenseAccountId', mappingKey: 'interestInSuspenseAccount', accrualOnly: true, npaOnly: true }
 ]);
 
-/** The roles an accounting rule needs mapped (BR-LP-03). */
-export function requiredRoles(rule: AccountingRule): string[] {
+/** The roles an accounting rule needs mapped (BR-LP-03); `npa`: the product sets `overdueDaysForNPA`. */
+export function requiredRoles(rule: AccountingRule, npa = false): string[] {
   if (rule === 'NONE') return [];
   const accrual = rule === 'ACCRUAL_PERIODIC' || rule === 'ACCRUAL_UPFRONT';
-  return GL_ROLES.filter((r) => accrual || !r.accrualOnly).map((r) => r.role);
+  return GL_ROLES.filter((r) => (accrual || !r.accrualOnly) && (npa || !r.npaOnly)).map((r) => r.role);
 }
 
 export const accountingRuleOf = (id: number): AccountingRule => RULE[id as 1 | 2 | 3 | 4];

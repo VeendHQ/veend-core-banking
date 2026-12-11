@@ -228,7 +228,7 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       LoanProductAccountingMappings: Object.fromEntries(
         ['fundSourceAccount', 'loanPortfolioAccount', 'transfersInSuspenseAccount', 'interestOnLoanAccount', 'incomeFromFeeAccount',
          'incomeFromPenaltyAccount', 'incomeFromRecoveryAccount', 'writeOffAccount', 'overpaymentLiabilityAccount',
-         'receivableInterestAccount', 'receivableFeeAccount', 'receivablePenaltyAccount'].map((k) => [k, { id: 1 }])
+         'receivableInterestAccount', 'receivableFeeAccount', 'receivablePenaltyAccount', 'interestInSuspenseAccount'].map((k) => [k, { id: 1 }])
       ),
       LoanChargeTemplateData: loanChargeTemplateData(fee, currencyLookup([NGN])),
       LoanTemplateData: template,

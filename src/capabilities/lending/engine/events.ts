@@ -41,7 +41,8 @@ export const LOAN_EVENT_TYPES = [
   'REPAYMENT_REALLOCATED',
   'REALLOCATION',
   'SETTLEMENT',
-  'CHARGE_APPLIED'
+  'CHARGE_APPLIED',
+  'INTEREST_SUSPENSE'
 ] as const;
 export type LoanEventType = (typeof LOAN_EVENT_TYPES)[number];
 
@@ -318,6 +319,16 @@ export function overdueChargeEvent(account: LoanAccount, input: { readonly amoun
   return { type: 'CHARGE_APPLIED', valueDate: input.date, source: input.source, movements: { PENALTY: input.amount }, data: { PENALTY: input.amount.toDb() } };
 }
 
+/**
+ * Interest in suspense (writeoff-provisioning BR-WO-04c): `change` more (positive) or less (negative)
+ * booked interest held in INTEREST_IN_SUSPENSE instead of income. The borrower owes the same, so nothing
+ * moves; only the accrual rules post it.
+ */
+export function interestSuspenseEvent(input: { readonly change: Money; readonly date: string; readonly source: Source }): AccountEvent {
+  if (input.change.isZero()) throw new LoanEventError('error.msg.loan.interest.suspense.no.change', 'The interest in suspense does not change');
+  return { type: 'INTEREST_SUSPENSE', valueDate: input.date, source: input.source, data: { INTEREST: input.change.toDb() } };
+}
+
 /** Interest waiver (FR-TXN-07): the borrower no longer owes `amount` of interest. */
 export function waiveInterestEvent(
   account: LoanAccount,
@@ -348,6 +359,8 @@ export function writeOffEvent(
     readonly date: string;
     readonly source: Source;
     readonly booked?: Readonly<Partial<Record<'INTEREST' | 'FEE' | 'PENALTY', Money>>>;
+    /** Booked interest held in suspense (BR-WO-04c): taken off the receivable against the suspense, not a loss. */
+    readonly suspended?: Money;
   }
 ): AccountEvent {
   if (account.status !== LOAN_STATUS.ACTIVE) throw new LoanEventError('error.msg.loan.writeoff.not.allowed', 'Only an active loan can be written off');
@@ -360,10 +373,21 @@ export function writeOffEvent(
             const owed = balanceOf(account, input.balances, c);
             const booked = input.booked![c] ?? zeroOf(account);
             // Never more than is owed, never below zero (a receivable can only hold what was booked).
-            return [c, Money.max(Money.min(booked, owed), zeroOf(account)).toDb()];
+            return [c, Money.max(Money.min(booked, owed), zeroOf(account))];
           })
         );
-  return { type: 'WRITEOFF', valueDate: input.date, source: input.source, transition: 'writeOff', movements, ...(data ? { data: { posted: data } } : {}) };
+  // Suspended interest is part of what was booked; only the rest of the booked interest is a loss.
+  const suspended = data ? Money.max(Money.min(input.suspended ?? zeroOf(account), data.INTEREST!), zeroOf(account)) : zeroOf(account);
+  if (data) data.INTEREST = data.INTEREST!.minus(suspended);
+  const posted = data ? Object.fromEntries(Object.entries(data).map(([c, m]) => [c, m.toDb()])) : undefined;
+  return {
+    type: 'WRITEOFF',
+    valueDate: input.date,
+    source: input.source,
+    transition: 'writeOff',
+    movements,
+    ...(posted ? { data: { posted, ...(suspended.isPositive() ? { suspended: suspended.toDb() } : {}) } } : {})
+  };
 }
 
 /**

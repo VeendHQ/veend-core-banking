@@ -504,7 +504,9 @@ export const undoDisburseLoan = defineCommand({
       // BR-LN-09: reverse the repayments first. [A version]
       throw new DomainRuleError('error.msg.loan.transaction.exists.after.disbursement', `Loan ${loan.id} has transactions after its disbursement; reverse them first.`, loan.id);
     }
-    // The disbursement's entries, and those of any accrual COB booked since (newest first).
+    // The disbursement's entries, and those of any accrual COB booked since (newest first), and any interest
+    // moved to suspense while the loan was non-performing (loans/npa.ts).
+    await reverseSourceEntries(accountContext(ctx), { type: 'LOAN_INTEREST_SUSPENSE', id: loan.id }, { comments: 'Undo disbursal' });
     for (const t of [...transactions].reverse()) {
       if (t.type === LOAN_TRANSACTION_TYPE.DISBURSEMENT || t.type === LOAN_TRANSACTION_TYPE.ACCRUAL) {
         await reverseSourceEntries(accountContext(ctx), source(t.id), { comments: 'Undo disbursal' });
@@ -520,7 +522,7 @@ export const undoDisburseLoan = defineCommand({
     await saveSchedule(tx, loan.id, await engine(async () => loanSchedule(loan.account.terms, undefined, await scheduleOptions(tx))));
     // Its overdue penalties go with the schedule (loans/penalties.ts).
     await tx.execute('UPDATE loan_overdue_charge SET active = false WHERE loan_id = $1 AND active', [loan.id]);
-    await tx.execute('UPDATE loan SET disbursed_on = NULL, disbursed_by = NULL, disbursed_principal = NULL, updated_at = now() WHERE id = $1', [loan.id]);
+    await tx.execute('UPDATE loan SET disbursed_on = NULL, disbursed_by = NULL, disbursed_principal = NULL, npa = false, npa_since = NULL, updated_at = now() WHERE id = $1', [loan.id]);
     audit({ entity: 'loan', entityId: loan.id, before: { status: loan.account.status, actualDisbursementDate: loan.disbursedOn }, after: { status: after.status } });
     loanEvent(ctx, 'loan.disbursement_undone', loan, { reversedTransactions: transactions.map((t) => t.id) });
     return { result: loanResult(loan, { status: statusData(after.status), ...(p.note ? { note: p.note } : {}) }), entity: 'loan', entityId: loan.id };

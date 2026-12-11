@@ -190,8 +190,9 @@ describe('kernel/accounting posting engine (P3)', function () {
   describe('rules and role resolution (FR-ACC-03, BR-ACC-04)', function () {
     it('seeds the posting matrix for the three accounting rules', async function () {
       const rows = await owner((tx) => tx.query<{ accounting_rule: string; n: string }>('SELECT accounting_rule, count(*) AS n FROM posting_rule GROUP BY 1 ORDER BY 1'));
-      // Kernel migration 0008 adds REPAYMENT_ADJUSTMENT, the mirror of REPAYMENT's five parts, to each.
-      expect(rows.map((r) => `${r.accounting_rule}:${r.n}`)).to.deep.equal(['ACCRUAL_PERIODIC:27', 'ACCRUAL_UPFRONT:27', 'CASH:15']);
+      // Kernel migration 0008 adds REPAYMENT_ADJUSTMENT, the mirror of REPAYMENT's five parts, to each; 0011 the four
+      // interest-in-suspense events to the accrual rules.
+      expect(rows.map((r) => `${r.accounting_rule}:${r.n}`)).to.deep.equal(['ACCRUAL_PERIODIC:31', 'ACCRUAL_UPFRONT:31', 'CASH:15']);
       const mirrored = await owner((tx) =>
         tx.query<{ n: string }>(
           `SELECT count(*) AS n FROM posting_rule a JOIN posting_rule r

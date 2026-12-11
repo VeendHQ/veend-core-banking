@@ -61,6 +61,7 @@ export {
 export { LENDING_COMMANDS } from './register.js';
 export { arrearsOf, installmentOutstanding, overlaps, rangeFor, type Arrears, type ArrearsSettings, type DelinquencyRangeBand } from './engine/arrears.js';
 export type { DelinquencyBucket, DelinquencyRange, DelinquencyTag } from './delinquency/store.js';
+export { isNonPerforming } from './loans/npa.js';
 export {
   installmentHolding,
   nextOccurrence,

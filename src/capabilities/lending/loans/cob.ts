@@ -33,6 +33,7 @@ import type { LoanTerms } from '../engine/terms.js';
 import { LOAN_STATUS } from '../engine/status.js';
 import { applyEvent } from '../../../kernel/account/contract.js';
 import { actorOf } from './commands.js';
+import { classifyNpa } from './npa.js';
 import { applyOverduePenalties, loanOverdueCharges, markOverdueChargesAccrued, PENALTY_SETTINGS, withoutOverdueCharges } from './penalties.js';
 import { getLoan, insertTransaction, LOAN_TRANSACTION_TYPE, loanInstallments, loanTransactions } from './store.js';
 
@@ -66,7 +67,8 @@ export async function accrueLoan(ctx: CobItemContext): Promise<void> {
     type: 'ACCRUAL',
     valueDate: cobDate,
     source: { type: 'LOAN_ACCRUAL', id: loan.id },
-    data: Object.fromEntries(Object.entries(parts).map(([k, m]) => [k, m.toDb()]))
+    // On an NPA loan the interest goes to suspense, not income (loans/npa.ts).
+    data: { ...Object.fromEntries(Object.entries(parts).map(([k, m]) => [k, m.toDb()])), ...(loan.npa ? { suspended: true } : {}) }
   };
   const amount = Money.sum(Object.values(parts), currency);
   const outstanding = Money.sum([...loan.balances.entries()].filter(([c]) => c !== 'OVERPAYMENT').map(([, m]) => m), currency);
@@ -131,4 +133,5 @@ if (!cobRegistry.target('LOAN')) {
     run: applyOverduePenalties
   });
   cobRegistry.registerStep({ target: 'LOAN', name: 'ACCRUAL', order: COB_STEP_ORDER.ACCRUAL, capability: 'lending', run: accrueLoan });
+  cobRegistry.registerStep({ target: 'LOAN', name: 'NPA', order: COB_STEP_ORDER.NPA, capability: 'lending', run: classifyNpa });
 }

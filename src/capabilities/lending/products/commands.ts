@@ -299,13 +299,14 @@ function mergeMappings(current: GlMapping[], input: Input, rule: ReturnType<type
   return [...next.sort((a, b) => roleOrder(a.role) - roleOrder(b.role)), ...byPayment, ...byCharge];
 }
 
-function mappingIssues(mappings: GlMapping[], rule: ReturnType<typeof accountingRuleOf>): ZodIssue[] {
+function mappingIssues(mappings: GlMapping[], rule: ReturnType<typeof accountingRuleOf>, npa: boolean): ZodIssue[] {
   const mapped = new Set(mappings.filter((m) => m.paymentTypeId === undefined && m.chargeId === undefined).map((m) => m.role));
-  return requiredRoles(rule)
+  return requiredRoles(rule, npa)
     .filter((role) => !mapped.has(role))
     .map((role) => {
       const param = GL_ROLES.find((r) => r.role === role)!.param;
-      return custom(param, `validation.msg.${RESOURCE}.${param}.cannot.be.blank`, `The parameter \`${param}\` is mandatory for accounting rule ${rule}.`);
+      const why = GL_ROLES.find((r) => r.role === role)!.npaOnly ? `accounting rule ${rule} with overdueDaysForNPA` : `accounting rule ${rule}`;
+      return custom(param, `validation.msg.${RESOURCE}.${param}.cannot.be.blank`, `The parameter \`${param}\` is mandatory for ${why}.`);
     });
 }
 
@@ -316,7 +317,7 @@ const sameMappings = (a: GlMapping[], b: GlMapping[]) => a.length === b.length &
 // ------------------------------------------------------------------------------------------- checks
 
 async function checkProduct(tx: TxHandle, f: ProductTermFields, identity: Identity, mappings: GlMapping[]): Promise<void> {
-  const issues = [...rangeIssues(f), ...identityIssues(identity), ...mappingIssues(mappings, accountingRuleOf(f.accountingRule))];
+  const issues = [...rangeIssues(f), ...identityIssues(identity), ...mappingIssues(mappings, accountingRuleOf(f.accountingRule), f.overdueDaysForNPA !== undefined && f.overdueDaysForNPA !== null)];
   if (issues.length) throw new CommandValidationError(RESOURCE, new ZodError(issues));
 
   const currency = await findCurrency(tx, f.currencyCode);
@@ -405,6 +406,7 @@ function expectedTypes(m: GlMapping): GlAccountTypeName[] {
     case 'FUND_SOURCE':
       return ['ASSET', 'LIABILITY'];
     case 'OVERPAYMENT':
+    case 'INTEREST_IN_SUSPENSE':
       return ['LIABILITY'];
     case 'LOSSES_WRITTEN_OFF':
       return ['EXPENSE'];

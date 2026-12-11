@@ -18,7 +18,11 @@
 
 import { Money } from '../../../platform/money/index.js';
 import type { PostingPart } from '../../../kernel/accounting/contract.js';
-import type { AccountEvent, EnginePosting, ProductEngine } from '../../../kernel/account/contract.js';
+import type {
+  AccountEvent,
+  EnginePosting,
+  ProductEngine,
+} from '../../../kernel/account/contract.js';
 import { allocateRepayment, SCHEDULE_COMPONENTS } from './allocation.js';
 import { arrearsOf } from './arrears.js';
 import { accrualEvent, type DisbursementData, type LoanAccount } from './events.js';
@@ -32,7 +36,11 @@ type Part = PostingPart['part'];
 function parts(entries: readonly [Part, Money, number?][]): PostingPart[] {
   return entries
     .filter(([, amount]) => !amount.isZero())
-    .map(([part, amount, chargeId]) => ({ part, amount, ...(chargeId !== undefined ? { chargeId } : {}) }));
+    .map(([part, amount, chargeId]) => ({
+      part,
+      amount,
+      ...(chargeId !== undefined ? { chargeId } : {}),
+    }));
 }
 
 /** The money a movement took off a component, as a positive amount. */
@@ -45,32 +53,58 @@ function disbursementPostings(account: LoanAccount, event: AccountEvent): Engine
   const rule = account.terms.accountingRule;
   const data = event.data as unknown as DisbursementData;
   const money = (v: string) => Money.of(v, account.currency);
-  const postings: EnginePosting[] = [{ event: 'DISBURSEMENT', accountingRule: rule, parts: parts([['PRINCIPAL', money(data.principal)]]) }];
-  const fees = parts(data.disbursementFees.map((f) => ['FEE', money(f.amount), f.chargeId] as [Part, Money, number]));
+  const postings: EnginePosting[] = [
+    {
+      event: 'DISBURSEMENT',
+      accountingRule: rule,
+      parts: parts([['PRINCIPAL', money(data.principal)]]),
+    },
+  ];
+  const fees = parts(
+    data.disbursementFees.map(f => ['FEE', money(f.amount), f.chargeId] as [Part, Money, number])
+  );
   if (fees.length > 0) {
-    if (rule === 'ACCRUAL_PERIODIC') postings.push({ event: 'ACCRUAL', accountingRule: rule, parts: fees });
+    if (rule === 'ACCRUAL_PERIODIC')
+      postings.push({ event: 'ACCRUAL', accountingRule: rule, parts: fees });
     postings.push({ event: 'FEE_AT_DISBURSEMENT', accountingRule: rule, parts: fees });
   }
   if (rule === 'ACCRUAL_UPFRONT') {
     const upfront = parts([
       ['INTEREST', money(data.upfront.INTEREST)],
       ['FEE', money(data.upfront.FEE)],
-      ['PENALTY', money(data.upfront.PENALTY)]
+      ['PENALTY', money(data.upfront.PENALTY)],
     ]);
-    if (upfront.length > 0) postings.push({ event: 'ACCRUAL', accountingRule: rule, parts: upfront });
+    if (upfront.length > 0)
+      postings.push({ event: 'ACCRUAL', accountingRule: rule, parts: upfront });
   }
   return postings;
 }
 
 function accrualPostings(account: LoanAccount, event: AccountEvent): EnginePosting[] {
   const rule = account.terms.accountingRule;
-  const data = event.data as Readonly<Record<'INTEREST' | 'FEE' | 'PENALTY', string>>;
-  const entries = (['INTEREST', 'FEE', 'PENALTY'] as const).map((c) => [c, Money.of(data[c], account.currency)] as const);
-  const accrue = parts(entries.filter(([, m]) => m.isPositive()).map(([c, m]) => [c, m]));
+  const data = event.data as Readonly<
+    Record<'INTEREST' | 'FEE' | 'PENALTY', string> & { suspended?: boolean }
+  >;
+  const entries = (['INTEREST', 'FEE', 'PENALTY'] as const).map(
+    c => [c, Money.of(data[c], account.currency)] as const
+  );
+  // On a non-performing loan, accrued interest goes to suspense, not income (BR-WO-04c); fees and penalties do not.
+  const intoSuspense = (c: string) => data.suspended === true && c === 'INTEREST';
+  const accrue = parts(
+    entries.filter(([c, m]) => m.isPositive() && !intoSuspense(c)).map(([c, m]) => [c, m])
+  );
+  const suspend = parts(
+    entries.filter(([c, m]) => m.isPositive() && intoSuspense(c)).map(([c, m]) => [c, m])
+  );
   const adjust = parts(entries.filter(([, m]) => m.isNegative()).map(([c, m]) => [c, m.negated()]));
   return [
     ...(accrue.length > 0 ? [{ event: 'ACCRUAL', accountingRule: rule, parts: accrue }] : []),
-    ...(adjust.length > 0 ? [{ event: 'ACCRUAL_ADJUSTMENT', accountingRule: rule, parts: adjust }] : [])
+    ...(suspend.length > 0
+      ? [{ event: 'ACCRUAL_SUSPENDED', accountingRule: rule, parts: suspend }]
+      : []),
+    ...(adjust.length > 0
+      ? [{ event: 'ACCRUAL_ADJUSTMENT', accountingRule: rule, parts: adjust }]
+      : []),
   ];
 }
 
@@ -80,7 +114,8 @@ export function loanPostings(account: LoanAccount, event: AccountEvent): EngineP
   if (rule === 'NONE') return [];
   const accrualBased = rule === 'ACCRUAL_PERIODIC' || rule === 'ACCRUAL_UPFRONT';
   const off = (component: string) => reduction(event, component, account.currency);
-  const one = (postingEvent: string, ps: PostingPart[]): EnginePosting[] => (ps.length > 0 ? [{ event: postingEvent, accountingRule: rule, parts: ps }] : []);
+  const one = (postingEvent: string, ps: PostingPart[]): EnginePosting[] =>
+    ps.length > 0 ? [{ event: postingEvent, accountingRule: rule, parts: ps }] : [];
   switch (event.type) {
     case 'DISBURSEMENT':
       return disbursementPostings(account, event);
@@ -92,49 +127,83 @@ export function loanPostings(account: LoanAccount, event: AccountEvent): EngineP
           ['INTEREST', off('INTEREST')],
           ['FEE', off('FEE')],
           ['PENALTY', off('PENALTY')],
-          ['OVERPAYMENT', off('OVERPAYMENT').negated()]
+          ['OVERPAYMENT', off('OVERPAYMENT').negated()],
         ])
       );
     case 'REPAYMENT_REALLOCATED': {
       const data = event.data as Readonly<Partial<Record<Part, string>>>;
       const entries = (['PRINCIPAL', 'INTEREST', 'FEE', 'PENALTY', 'OVERPAYMENT'] as const)
-        .filter((p) => data[p] !== undefined)
-        .map((p) => [p, Money.of(data[p]!, account.currency)] as const);
+        .filter(p => data[p] !== undefined)
+        .map(p => [p, Money.of(data[p]!, account.currency)] as const);
       return [
-        ...one('REPAYMENT', parts(entries.filter(([, m]) => m.isPositive()).map(([p, m]) => [p, m]))),
-        ...one('REPAYMENT_ADJUSTMENT', parts(entries.filter(([, m]) => m.isNegative()).map(([p, m]) => [p, m.negated()])))
+        ...one(
+          'REPAYMENT',
+          parts(entries.filter(([, m]) => m.isPositive()).map(([p, m]) => [p, m]))
+        ),
+        ...one(
+          'REPAYMENT_ADJUSTMENT',
+          parts(entries.filter(([, m]) => m.isNegative()).map(([p, m]) => [p, m.negated()]))
+        ),
       ];
     }
     case 'ACCRUAL':
       return accrualBased ? accrualPostings(account, event) : [];
     case 'CHARGE_APPLIED':
       // Upfront accrual books an applied penalty at once; periodic accrual books it with the day's accrual.
-      return rule === 'ACCRUAL_UPFRONT' ? one('ACCRUAL', parts([['PENALTY', Money.of((event.data as { PENALTY: string }).PENALTY, account.currency)]])) : [];
+      return rule === 'ACCRUAL_UPFRONT'
+        ? one(
+            'ACCRUAL',
+            parts([
+              ['PENALTY', Money.of((event.data as { PENALTY: string }).PENALTY, account.currency)],
+            ])
+          )
+        : [];
     case 'WAIVE_INTEREST':
       return accrualBased ? one('WAIVE_INTEREST', parts([['INTEREST', off('INTEREST')]])) : [];
     case 'WRITEOFF': {
       // Interest, fees and penalties post only as far as they were booked (`data.posted`, decided
       // 2026-12-11): what was never income is not a loss.
-      const posted = (event.data as { posted?: Readonly<Record<string, string>> } | undefined)?.posted;
-      const booked = (c: 'INTEREST' | 'FEE' | 'PENALTY') => (posted ? Money.of(posted[c] ?? '0', account.currency) : off(c));
-      return one(
-        'WRITEOFF',
-        parts(
-          accrualBased
-            ? [
-                ['PRINCIPAL', off('PRINCIPAL')],
-                ['INTEREST', booked('INTEREST')],
-                ['FEE', booked('FEE')],
-                ['PENALTY', booked('PENALTY')]
-              ]
-            : [['PRINCIPAL', off('PRINCIPAL')]]
-        )
-      );
+      const { posted, suspended } = (event.data ?? {}) as {
+        posted?: Readonly<Record<string, string>>;
+        suspended?: string;
+      };
+      const booked = (c: 'INTEREST' | 'FEE' | 'PENALTY') =>
+        posted ? Money.of(posted[c] ?? '0', account.currency) : off(c);
+      const fromSuspense =
+        accrualBased && suspended !== undefined
+          ? one('WRITEOFF_SUSPENDED', parts([['INTEREST', Money.of(suspended, account.currency)]]))
+          : [];
+      return [
+        ...fromSuspense,
+        ...one(
+          'WRITEOFF',
+          parts(
+            accrualBased
+              ? [
+                  ['PRINCIPAL', off('PRINCIPAL')],
+                  ['INTEREST', booked('INTEREST')],
+                  ['FEE', booked('FEE')],
+                  ['PENALTY', booked('PENALTY')],
+                ]
+              : [['PRINCIPAL', off('PRINCIPAL')]]
+          )
+        ),
+      ];
+    }
+    case 'INTEREST_SUSPENSE': {
+      if (!accrualBased) return [];
+      const change = Money.of((event.data as { INTEREST: string }).INTEREST, account.currency);
+      return change.isPositive()
+        ? one('INTEREST_SUSPENDED', parts([['INTEREST', change]]))
+        : one('INTEREST_SUSPENSE_RELEASED', parts([['INTEREST', change.negated()]]));
     }
     case 'REFUND':
       return one('REFUND', parts([['OVERPAYMENT', off('OVERPAYMENT')]]));
     case 'RECOVERY':
-      return one('RECOVERY', parts([['TOTAL', Money.of((event.data as { amount: string }).amount, account.currency)]]));
+      return one(
+        'RECOVERY',
+        parts([['TOTAL', Money.of((event.data as { amount: string }).amount, account.currency)]])
+      );
     default:
       // APPROVE, UNDO_APPROVAL, REJECT, WITHDRAW and SETTLEMENT move no money. UNDO_DISBURSAL's,
       // UNDO_WRITEOFF's and REVERSAL's entries are reversed by the lifecycle; REALLOCATION's postings are made per
@@ -147,28 +216,33 @@ export const loanEngine: ProductEngine<LoanTerms> = {
   kind: 'LOAN' as const,
   resource: 'loan',
   validateTerms: validateLoanTerms,
-  openingComponents: () => LOAN_COMPONENTS.map((name) => ({ name })),
+  openingComponents: () => LOAN_COMPONENTS.map(name => ({ name })),
   statusTransitions: LOAN_STATUS_MACHINE,
   statement: { roles: ['LOAN_PORTFOLIO'], normal: 'DEBIT' as const, components: ['PRINCIPAL'] },
-  schedule: (ctx) => installmentsOf(loanSchedule(ctx.account.terms, { date: ctx.startDate }), ctx.account.currency),
+  schedule: ctx =>
+    installmentsOf(loanSchedule(ctx.account.terms, { date: ctx.startDate }), ctx.account.currency),
   accrue(ctx) {
     const event = accrualEvent(ctx.account, {
       installments: ctx.installments ?? [],
       from: ctx.from,
       to: ctx.to,
-      source: { type: 'LOAN_ACCRUAL', id: ctx.account.ref.id }
+      source: { type: 'LOAN_ACCRUAL', id: ctx.account.ref.id },
     });
     return event ? { event } : {};
   },
-  allocate: (ctx) => allocateRepayment(ctx.account.terms.strategy, ctx.installments ?? [], ctx.amount),
+  allocate: ctx =>
+    allocateRepayment(ctx.account.terms.strategy, ctx.installments ?? [], ctx.amount),
   postingRequests: loanPostings,
   /**
    * Days past due as of a business date (BR-COB-01), before the product's arrears grace and tolerance,
    * which the arrears step applies with the delinquency bucket (lending's `delinquency/`).
    */
   classify(ctx) {
-    const a = arrearsOf(ctx.installments ?? [], ctx.asOf, ctx.account.currency, { tolerance: Money.zero(ctx.account.currency), graceDays: 0 });
+    const a = arrearsOf(ctx.installments ?? [], ctx.asOf, ctx.account.currency, {
+      tolerance: Money.zero(ctx.account.currency),
+      graceDays: 0,
+    });
     return { code: a.pastDueDays > 0 ? 'OVERDUE' : 'CURRENT', daysPastDue: a.pastDueDays };
-  }
+  },
 };
 Object.freeze(loanEngine);

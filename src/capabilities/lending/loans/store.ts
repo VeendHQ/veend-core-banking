@@ -57,6 +57,9 @@ export interface LoanRecord {
   writeoffReasonId?: number;
   /** FR-WO-03: what recovery payments have brought in since the write-off, when anything. */
   totalRecovered?: string;
+  /** BR-COB-04: close of business found it non-performing, since `npaSince` (lending migration 0009). */
+  npa: boolean;
+  npaSince?: string;
   attributes: Record<string, unknown>;
 }
 
@@ -121,6 +124,8 @@ interface LoanRow {
   disbursed_principal: string | null;
   writeoff_reason_id: string | null;
   total_recovered: string;
+  npa: boolean;
+  npa_since: string | null;
   attributes: Record<string, unknown>;
 }
 
@@ -144,6 +149,8 @@ const LOAN_COLUMNS = [
   'disbursed_principal::text AS disbursed_principal',
   'writeoff_reason_id',
   `(SELECT coalesce(sum(t.amount), 0)::text FROM loan_transaction t WHERE t.loan_id = loan.id AND t.type = 8 AND NOT t.reversed) AS total_recovered`,
+  'npa',
+  `to_char(npa_since, 'YYYY-MM-DD') AS npa_since`,
   'attributes'
 ].join(', ');
 
@@ -163,6 +170,8 @@ function record(r: LoanRow): LoanRecord {
     ...(r.disbursed_on !== null ? { disbursedOn: r.disbursed_on, disbursedBy: r.disbursed_by!, disbursedPrincipal: r.disbursed_principal! } : {}),
     ...(r.writeoff_reason_id !== null ? { writeoffReasonId: Number(r.writeoff_reason_id) } : {}),
     ...(Number(r.total_recovered) !== 0 ? { totalRecovered: r.total_recovered } : {}),
+    npa: r.npa,
+    ...(r.npa_since !== null ? { npaSince: r.npa_since } : {}),
     attributes: r.attributes ?? {}
   };
 }

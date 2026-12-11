@@ -130,5 +130,12 @@ Golden: write-off and recovery journals versus Fineract. Provisioning delta prop
 
 ## 14. Status & gaps
 
-- Not implemented. veend-tenant uses local flags only ([V] DF-04).
+- **Built (P3, 2026-12-11):** write-off, undo write-off and recovery payments (FR-WO-01–03, BR-WO-01–03); see [loan-transactions](loan-transactions.md) §14.
+- **Built (P4, 2026-12-11): interest in suspense (BR-WO-04c), on Fineract's NPA flag** (`src/capabilities/lending/loans/npa.ts`; migrations `capability/lending/0009_npa.sql`, `capability/kernel/0011_interest_in_suspense.sql`; tests `test/platform/capabilities/lending/npa.test.ts`).
+  - When suspension starts: the COB NPA step flags a loan non-performing while its oldest overdue instalment is more than the product's `overdueDaysForNPA` days past due (Fineract 1.9's rule). A product without it never suspends.
+  - What is suspended: every bit of interest the loan owes that was booked (its INTEREST_RECEIVABLE balance) is held in INTEREST_IN_SUSPENSE (a liability), under both accrual rules. Under accrual-upfront that reclassifies the interest recognised at disbursement (Dr interest income, Cr suspense); under accrual-periodic, later accruals post Dr receivable, Cr suspense. Fees and penalties are not suspended. Cash loans book no interest before it is paid, so there is nothing to suspend.
+  - Release: collected interest goes back to income straight after the repayment; all of it when the loan stops being NPA. A write-off takes the suspense off the receivable (WRITEOFF_SUSPENDED), so suspended interest is neither income nor a loss (`changes.interestFromSuspense` [Extension]). Undoing the disbursement reverses the suspense entries.
+  - GL: accrual products with `overdueDaysForNPA` must map `interestInSuspenseAccountId` [Extension] to a liability (the default chart has 36, "Interest in suspense", 21300).
+- Not built yet: provisioning (FR-WO-04+, BR-WO-04/04a/04b/05/06), charge-off, bulk write-off.
+- veend-tenant uses local flags only ([V] DF-04).
 - [A] Finance policies: unearned-interest treatment under upfront accrual; write-off against allowance; provisioning percentages; charge-off usage.

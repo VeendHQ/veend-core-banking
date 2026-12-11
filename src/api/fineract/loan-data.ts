@@ -406,7 +406,7 @@ export function loanAccountData(view: LoanView, currencyBase: CurrencyData, busi
     inArrears: delinquent.delinquentDays > 0,
     delinquent,
     ...(view.delinquencyRange ? { delinquencyRange: delinquencyRangeData(view.delinquencyRange) } : {}),
-    isNPA: false,
+    isNPA: loan.npa,
     ...(associations.has('repaymentSchedule') ? { repaymentSchedule: scheduleData(view, s, currency, businessDate) } : {}),
     ...(associations.has('transactions') && view.transactions ? { transactions: view.transactions.map((x) => loanTransactionData(x, view, currency)) } : {})
   };

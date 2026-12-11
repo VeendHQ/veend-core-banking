@@ -38,6 +38,7 @@ import { portionsDelta, REPLAY_PARTS, replayTransactions, repaymentMovements, ty
 import { LOAN_STATUS } from '../engine/status.js';
 import { entityId, text } from '../shared.js';
 import { accountContext, actorOf, apply, engine, loanEvent, lockLoan, source, statusData, type LoanWriteContext } from './commands.js';
+import { syncInterestSuspense } from './npa.js';
 import {
   findLoanTransaction,
   findTransactionByExternalId,
@@ -306,6 +307,9 @@ async function rebook(ctx: LoanWriteContext, loan: Loan, change: { reverse?: Loa
     await apply(ctx, after, settlement);
     after = await getLoan(tx, loan.id);
   }
+  // 5. An NPA loan's interest in suspense follows what it still owes: collected interest goes back to income
+  //    (loans/npa.ts). A plain replay (close of business) leaves it to the NPA step.
+  if ((change.add || change.reverse) && after.npa) await syncInterestSuspense(ctx, loan.id, businessDate);
   return {
     ...(added ? { added } : {}),
     reallocated,
@@ -835,6 +839,8 @@ export const writeOffLoan = defineCommand({
     const total = (c: Component) => owedBy.reduce((sum, i) => sum.plus(i.parts[c]), zero(currency));
     const ledger = await loanRoleBalances(tx, loan.id, currency);
     const booked = Object.fromEntries((['INTEREST', 'FEE', 'PENALTY'] as const).map((c) => [c, ledger.get(RECEIVABLE[c]) ?? zero(currency)]));
+    // Interest held in suspense (a credit balance) was booked but is not a loss (BR-WO-04c).
+    const suspended = (ledger.get('INTEREST_IN_SUSPENSE') ?? zero(currency)).negated();
 
     const id = await insertTransaction(tx, {
       loanId: loan.id,
@@ -853,16 +859,17 @@ export const writeOffLoan = defineCommand({
       if (uniqueViolation(err) === 'loan_transaction_external_id') throw duplicateExternalId(p.externalId ?? undefined);
       throw err;
     });
-    const event = await engine(() => writeOffEvent(loan.account, { balances: loan.balances, date: on, source: source(id), booked }));
+    const event = await engine(() => writeOffEvent(loan.account, { balances: loan.balances, date: on, source: source(id), booked, suspended }));
     const { account: after, entries } = await apply(ctx, loan, event);
     await saveWrittenOff(tx, loan.id, owedBy);
     await tx.execute('UPDATE loan SET writeoff_reason_id = $2, updated_at = now() WHERE id = $1', [loan.id, p.writeoffReasonId ?? null]);
 
     const loss = entries.reduce((sum, e) => sum.plus(e.lines.filter((l) => l.role === 'LOSSES_WRITTEN_OFF' && l.side === 'DEBIT').reduce((s2, l) => s2.plus(l.amount), zero(currency))), zero(currency));
-    const dropped = (['INTEREST', 'FEE', 'PENALTY'] as const).reduce(
-      (sum, c) => sum.plus(total(c)).minus(Money.of((event.data as { posted?: Record<string, string> } | undefined)?.posted?.[c] ?? total(c).toDb(), currency)),
-      zero(currency)
-    );
+    const written = event.data as { posted?: Record<string, string>; suspended?: string } | undefined;
+    const fromSuspense = Money.of(written?.suspended ?? '0', currency);
+    const dropped = (['INTEREST', 'FEE', 'PENALTY'] as const)
+      .reduce((sum, c) => sum.plus(total(c)).minus(Money.of(written?.posted?.[c] ?? total(c).toDb(), currency)), zero(currency))
+      .minus(fromSuspense);
     audit({ entity: 'loan', entityId: loan.id, before: { status: loan.account.status }, after: { status: after.status, writtenOffOn: on, transactionId: id, loss: loss.toDb() } });
     loanEvent(ctx, 'loan.written_off', loan, {
       transactionId: id,
@@ -872,7 +879,8 @@ export const writeOffLoan = defineCommand({
       fees: total('FEE').toDb(),
       penalties: total('PENALTY').toDb(),
       loss: loss.toDb(),
-      notBooked: dropped.toDb()
+      notBooked: dropped.toDb(),
+      fromSuspense: fromSuspense.toDb()
     });
     return {
       result: transactionResult(loan, id, {
@@ -883,6 +891,7 @@ export const writeOffLoan = defineCommand({
         writtenOffAmount: COMPONENTS.reduce((sum, c) => sum.plus(total(c)), zero(currency)).toApiNumber(),
         lossPosted: loss.toApiNumber(),
         notBooked: dropped.toApiNumber(),
+        interestFromSuspense: fromSuspense.toApiNumber(),
         status: statusData(after.status)
       }),
       entity: 'loan',

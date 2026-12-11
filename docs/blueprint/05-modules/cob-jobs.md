@@ -159,6 +159,18 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - Steps read tenant settings through the step's `settings` list: the runner reads them under the owner role before the steps run, because capability roles cannot read the configuration table.
 - Accrual-periodic loans book penalties in the ACCRUAL step (slot 40) the day they are applied; the schedule-based accrual leaves them out so they are not counted twice.
 
+**Built (P4, 2026-12-11): the NPA flag and interest in suspense (BR-COB-04, FR-COB-09).**
+
+- The NPA step (slot 60) flags an active loan non-performing while its oldest overdue instalment, as the arrears step classified it for the COB date + 1, is more than the product's `overdueDaysForNPA` days past due (Fineract 1.9's "Update Non Performing Assets" rule), and clears the flag when it no longer is. `GET /loans/{id}` shows `isNPA`; event `loan.npa_changed`.
+- Interest in suspense follows [writeoff-provisioning BR-WO-04c](writeoff-provisioning.md): while NPA, the loan's booked, unpaid interest is held in INTEREST_IN_SUSPENSE instead of income, reconciled by the NPA step and after every repayment, reversal, waiver or refund; the periodic accrual of an NPA loan books into suspense directly (ACCRUAL_SUSPENDED). Details: writeoff-provisioning §14.
+
+**NPA departures, for review:**
+
+- BR-COB-04 says to stop accruing NPA interest and track it off-balance (Fineract skips NPA loans in its accrual job). The built step follows BR-WO-04c and FR-COB-09 instead: accrual continues into a liability, so the receivable shows what the borrower owes and the GL shows what is suspended.
+- BR-COB-04's default of 90 days is not applied: as in Fineract, a product without `overdueDaysForNPA` has no NPA loans. Onboarding sets it per product.
+- Fineract's `accountMovesOutOfNPAOnlyOnArrearsCompletion` is not offered (only `false` is accepted): a loan leaves NPA as soon as it is no longer more than the NPA days past due.
+- [A version] Entering or leaving NPA is decided at close of business only, as Fineract's job; a repayment releases collected interest at once but the flag changes at the next run.
+
 **Delinquency departures from Fineract, for review:**
 
 - [A version] The arrears tolerance applies to classification; Fineract 1.9's classification ignores it and uses it only for arrears ageing. With the default tolerance of 0 they agree.
@@ -173,7 +185,7 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - The item stamp is `cob_item (target, item_id, last_cob_date)`, not a column on `loan`, so any target can be stamped without touching its tables.
 - Pause, resume and retry are `?command=` verbs on `/cobruns`, not `/internal/cob`: they need the caller's permissions and the command log, which `/internal` callbacks don't have. A new top-level extension needs an architect review (api-design §3 rule 10).
 
-**Not built yet:** the NPA and invariant steps (next P4 rows), `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
+**Not built yet:** the invariant step (next P4 row), `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
 
 - [A] Whether production LendLot runs COB or accrual jobs; if not, current GL accruals depend only on ACCRUAL_UPFRONT at disbursement.
 - [A] The arrears policy that veend-tenant's `sweepLoanDefaults` uses, so that CBA buckets match the business definition of "default".

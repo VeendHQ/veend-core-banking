@@ -35,6 +35,7 @@ import { loanScheduleData } from '../../../src/api/fineract/loan-schedule.js';
 import { glAccountData, templateOptions } from '../../../src/api/fineract/glaccounts.js';
 import { glClosureData } from '../../../src/api/fineract/glclosures.js';
 import { journalEntryData } from '../../../src/api/fineract/journalentries.js';
+import { cobRunData } from '../../../src/api/fineract/cobruns.js';
 import { configurationData } from '../../../src/api/fineract/configurations.js';
 import { generateSchedule } from '../../../src/kernel/schedule/contract.js';
 import { toTerms, type Charge, type LoanProduct } from '../../../src/capabilities/lending/contract.js';
@@ -395,6 +396,15 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     };
     const NGN = { code: 'NGN', name: 'Nigerian Naira', decimalPlaces: 2, inMultiplesOf: 0, displaySymbol: '₦', enabled: true };
     it('JournalEntryData', () => expect(props('JournalEntryData')).to.deep.equal(keys(journalEntryData(line, currencyLookup([NGN])))));
+  });
+
+  describe('COB run schemas list exactly the fields /cobruns returns', () => {
+    const run = { id: 3, cobDate: '2026-12-10', status: 'SUCCEEDED' as const, commandId: 9, startedAt: '2026-12-11T00:01:00Z', finishedAt: '2026-12-11T00:02:00Z', itemsTotal: 2, itemsDone: 2, itemsFailed: 0, stats: {} };
+    it('CobRunData', () => expect(props('CobRunData')).to.deep.equal(keys(cobRunData(run))));
+    it('CobPartitionData and CobItemFailureData', () => {
+      expect(props('CobPartitionData')).to.deep.equal(keys({ runId: 1, target: 'LOAN', idx: 0, fromId: 1, toId: 2, items: 2, status: 'SUCCEEDED', attempts: 1 }));
+      expect(props('CobItemFailureData')).to.deep.equal(keys({ target: 'LOAN', itemId: 1, step: 'ACCRUAL', code: 'x', message: 'x', attempts: 1 }));
+    });
   });
 
   describe('DataTables schemas list exactly the fields the serializers emit', () => {

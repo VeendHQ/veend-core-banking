@@ -8,6 +8,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import log from '../../services/logger/index.js';
 import { TxConflictError, TxTimeoutError } from '../../platform/tx/errors.js';
+import { CobItemLockedError } from '../../platform/cob/runner.js';
 import { AuthThrottledError } from '../../platform/iam/throttle.js';
 import {
   CommandInProgressError,
@@ -33,6 +34,7 @@ import {
   idempotentCommandInProgress,
   FineractApiError,
   invalidJson,
+  loanIsLocked,
   notFound,
   payloadTooLarge,
   resourceNotServed,
@@ -83,6 +85,7 @@ export function toFineractError(err: unknown, resource = 'request'): FineractApi
   if (err instanceof ZodError) return validationErrors(fromZodError(resource, err));
   const command = commandError(err);
   if (command) return command;
+  if (err instanceof CobItemLockedError && err.target === 'LOAN') return loanIsLocked(err.itemId);
   if (err instanceof TxConflictError) return conflict('unknown', err.reason);
   if (err instanceof AuthThrottledError) return tooManyRequests();
   if (err instanceof TxTimeoutError) {
@@ -102,6 +105,8 @@ export function fineractErrorHandler(err: unknown, req: Request, res: Response, 
   }
   const error = toFineractError(err, (res.locals[RESOURCE_LOCAL] as string | undefined) ?? 'request');
   if (err instanceof AuthThrottledError) res.set('Retry-After', String(err.retryAfterSeconds));
+  // BR-COB-09: a loan locked by COB is free again once its item closes, usually within seconds.
+  if (err instanceof CobItemLockedError) res.set('Retry-After', '5');
   const requestId = (req as Request & { requestId?: string }).requestId;
   if (error.status >= 500) {
     log.error('Fineract API error', { requestId, status: error.status, code: error.body.userMessageGlobalisationCode, err });

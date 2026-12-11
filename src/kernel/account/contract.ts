@@ -49,6 +49,7 @@ export {
   applyEvent,
   findAccount,
   heldTotal,
+  listAccountIds,
   openAccount,
   statusHistory,
   updateTerms,

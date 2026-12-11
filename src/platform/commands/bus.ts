@@ -75,6 +75,7 @@ import { claimFor, claimKey, storeResponse, type IdempotencyClaim } from './idem
 import { checkTransactionLimits } from './limits.js';
 import { addOutboxEvents, checkEvent, type OutboxEventInput } from '../outbox/events.js';
 import { commandProcessingResult } from './result.js';
+import { inlineCob } from '../cob/registry.js';
 
 export const IN_FLIGHT_WAIT_MS = 5_000;
 
@@ -257,6 +258,16 @@ export class CommandBus {
         }
         const changes: EntityChange[] = [];
         const events: OutboxEventInput[] = [];
+        const emit = (event: OutboxEventInput) => {
+          checkEvent(event);
+          events.push(event);
+        };
+        // Inline COB (FR-COB-05): a lagging item is closed first, under this command.
+        const inline = definition.cob ? inlineCob() : undefined;
+        const cobItem = inline ? definition.cob!.itemId(prepared.payload) : undefined;
+        if (inline && cobItem !== undefined) {
+          await inline({ tx, tenantKey, target: definition.cob!.target, itemId: cobItem, businessDate, commandId, principal, emit });
+        }
         // The handler sees only its capability's schemas; the writes below run as the tenant role again.
         const scoped = <T>(fn: (tx: TxHandle) => Promise<T>): Promise<T> =>
           definition.capability ? withCapability(definition.capability, fn) : fn(tx);
@@ -274,10 +285,7 @@ export class CommandBus {
           audit: (change) => {
             changes.push(change);
           },
-          emit: (event) => {
-            checkEvent(event);
-            events.push(event);
-          }
+          emit
         }));
         const { approval } = prepared;
         // An approval answers with the audit id, as Fineract's approve does.

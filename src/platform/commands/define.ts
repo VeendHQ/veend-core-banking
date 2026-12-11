@@ -116,6 +116,11 @@ export interface CommandDefinition<S extends ZodTypeAny = ZodTypeAny> {
   readonly requiresChecker?: (tx: TxHandle, payload: z.output<S>, businessDate: string) => Promise<boolean>;
   /** The tenant settings the handler reads (`ctx.settings`), by name. */
   readonly settings?: readonly string[];
+  /**
+   * The close-of-business item the command acts on (FR-COB-05): before the handler, the bus closes it for
+   * the latest started COB date if it lags behind (inline COB), in the command's transaction.
+   */
+  readonly cob?: { readonly target: string; readonly itemId: (payload: z.output<S>) => number | undefined };
   readonly handle: (ctx: CommandContext<z.output<S>>) => Promise<CommandOutput>;
 }
 

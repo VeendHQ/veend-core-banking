@@ -44,6 +44,11 @@ export interface BusinessDateClockOptions {
   tenants?: () => Promise<Pick<TenantRecord, 'key' | 'timezone'>[]>;
   /** Connection for the leader lock; defaults to DATABASE_URL. */
   lockUrl?: string;
+  /**
+   * Called on the leader after each roll, with the tenants it serves: the close-of-business scheduler
+   * hangs off this (P4) without the business date knowing about COB. Errors are logged, not retried here.
+   */
+  afterTick?: (tenants: readonly string[]) => void | Promise<void>;
 }
 
 export interface RollResult {
@@ -62,6 +67,7 @@ export class BusinessDateClock {
   private readonly now: () => Date;
   private readonly tenants: () => Promise<Pick<TenantRecord, 'key' | 'timezone'>[]>;
   private readonly lockUrl: string;
+  private readonly afterTick?: (tenants: readonly string[]) => void | Promise<void>;
   private lockClient?: pg.Client;
   private timer?: NodeJS.Timeout;
   private ticking?: Promise<unknown>;
@@ -73,6 +79,7 @@ export class BusinessDateClock {
     this.now = options.now ?? (() => new Date());
     this.tenants = options.tenants ?? servingTenants;
     this.lockUrl = options.lockUrl ?? config.database.url;
+    this.afterTick = options.afterTick;
   }
 
   get isLeader(): boolean {
@@ -160,6 +167,13 @@ export class BusinessDateClock {
         if (await this.acquireLeadership()) {
           await this.rollAll();
           await this.expireHeldCommands();
+          const afterTick = this.afterTick;
+          if (afterTick) {
+            const tenants = (await this.tenants()).map((t) => t.key);
+            await Promise.resolve()
+              .then(() => afterTick(tenants))
+              .catch((err: unknown) => log.error('Business date clock follow-up failed', { err }));
+          }
         }
       })()
         .catch((err: unknown) => log.error('Business date clock tick failed', { err }))

@@ -30,7 +30,10 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       'UPDATE_CONFIGURATION',
       'UPDATE_MAKERCHECKER',
       // Fineract's PUT /permissions: which commands need a checker (maker-checker, P1).
-      'UPDATE_PERMISSION'
+      'UPDATE_PERMISSION',
+      // Close of business (P4): retry a failed run, pause and resume COB.
+      'EXECUTE_COB',
+      'PAUSE_COB'
     ]
   },
   { name: 'AUDITOR', description: 'Reads everything, including the audit log; changes nothing', permissions: ['ALL_FUNCTIONS_READ'] },

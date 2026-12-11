@@ -12,17 +12,18 @@ The kernel API is frozen since gate G3 (ADR-011, "Kernel API freeze"). CI runs `
   and the next minor version.
 - Either way: regenerate this report in the same change, bump the version below and add a changelog line.
 
-**Version:** 1.0.0
+**Version:** 1.1.0
 
 ## Changelog
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1.0 | 2026-12-11 | Additive (P4): `listAccountIds` (account), the populations close of business walks |
 | 1.0.0 | 2026-12-11 | Frozen at G3: account, interest, accounting, schedule, organisation, clients, attributes |
 
 ## account (`src/kernel/account/contract.ts`)
 
-53 exports.
+54 exports.
 
 ```ts
 // Account from src/kernel/account/engine.ts
@@ -192,6 +193,9 @@ interface Installment {
     components: Readonly<Record<string, Money>>;
     paid?: Readonly<Record<string, Money>>;
 }
+
+// listAccountIds from src/kernel/account/accounts.ts
+function listAccountIds(tx: TxHandle, filter: { kind: AccountKind; statuses: readonly number[]; activatedBy?: string; fromId?: number; toId?: number; }): Promise<number[]>;
 
 // listHolds from src/kernel/account/holds.ts
 function listHolds(tx: TxHandle, ref: AccountRef, options?: { activeOn?: string; }): Promise<Hold[]>;

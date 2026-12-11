@@ -301,6 +301,27 @@ export interface AppliedEvent<Terms> {
   entries: PostedEntry[];
 }
 
+/**
+ * The ids of a kind's accounts in the given statuses, ascending (kernel API 1.1.0, for close of business:
+ * FR-COB-02). `activatedBy` keeps those activated on or before that date; `fromId`/`toId` bound the range.
+ */
+export async function listAccountIds(
+  tx: TxHandle,
+  filter: { kind: AccountKind; statuses: readonly number[]; activatedBy?: string; fromId?: number; toId?: number }
+): Promise<number[]> {
+  return withCapability('kernel', async () => {
+    const rows = await tx.query<{ id: string }>(
+      `SELECT id FROM financial_account
+        WHERE kind = $1 AND status = ANY($2::smallint[])
+          AND ($3::date IS NULL OR activated_on <= $3::date)
+          AND ($4::bigint IS NULL OR id >= $4) AND ($5::bigint IS NULL OR id <= $5)
+        ORDER BY id`,
+      [filter.kind, [...filter.statuses], filter.activatedBy ?? null, filter.fromId ?? null, filter.toId ?? null]
+    );
+    return rows.map((r) => Number(r.id));
+  });
+}
+
 /** The engine's floor for the account (zero when it declares none), in the account's currency. */
 export function floorOf<Terms>(engine: ProductEngine<Terms>, account: Account<Terms>): Money {
   const floor = engine.holds?.floor?.(account) ?? Money.zero(account.currency);

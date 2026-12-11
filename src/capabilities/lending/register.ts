@@ -5,7 +5,7 @@
  * engine registry (ADR-011).
  */
 
-import { commandRegistry } from '../../platform/commands/define.js';
+import { commandRegistry, type AnyCommandDefinition } from '../../platform/commands/define.js';
 import { registerGlAccountUser, registerGlMappingSource } from '../../kernel/accounting/contract.js';
 import { productEngines } from '../../kernel/account/contract.js';
 import { loanEngine } from './engine/engine.js';
@@ -14,8 +14,17 @@ import { LOAN_PRODUCT_COMMANDS } from './products/commands.js';
 import { LOAN_COMMANDS } from './loans/commands.js';
 import { LOAN_TRANSACTION_COMMANDS } from './loans/transactions.js';
 import { LOAN_DATATABLE_COMMANDS } from './loans/datatables.js';
+import { LOAN_COB } from './loans/cob.js';
 
-export const LENDING_COMMANDS = [...CHARGE_COMMANDS, ...LOAN_PRODUCT_COMMANDS, ...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS, ...LOAN_DATATABLE_COMMANDS];
+/** A loan command closes its loan's lagging COB dates first (inline COB, FR-COB-05). */
+const withLoanCob = (command: AnyCommandDefinition): AnyCommandDefinition => Object.freeze({ ...command, cob: LOAN_COB });
+
+export const LENDING_COMMANDS = [
+  ...CHARGE_COMMANDS,
+  ...LOAN_PRODUCT_COMMANDS,
+  ...[...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS].map(withLoanCob),
+  ...LOAN_DATATABLE_COMMANDS
+];
 
 for (const command of LENDING_COMMANDS) {
   if (!commandRegistry.has(command.type)) commandRegistry.register(command);

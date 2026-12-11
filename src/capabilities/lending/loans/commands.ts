@@ -501,8 +501,12 @@ export const undoDisburseLoan = defineCommand({
       // BR-LN-09: reverse the repayments first. [A version]
       throw new DomainRuleError('error.msg.loan.transaction.exists.after.disbursement', `Loan ${loan.id} has transactions after its disbursement; reverse them first.`, loan.id);
     }
-    const disbursement = transactions.find((t) => t.type === LOAN_TRANSACTION_TYPE.DISBURSEMENT);
-    if (disbursement) await reverseSourceEntries(accountContext(ctx), source(disbursement.id), { comments: 'Undo disbursal' });
+    // The disbursement's entries, and those of any accrual COB booked since (newest first).
+    for (const t of [...transactions].reverse()) {
+      if (t.type === LOAN_TRANSACTION_TYPE.DISBURSEMENT || t.type === LOAN_TRANSACTION_TYPE.ACCRUAL) {
+        await reverseSourceEntries(accountContext(ctx), source(t.id), { comments: 'Undo disbursal' });
+      }
+    }
     await reverseTransactions(
       tx,
       transactions.map((t) => t.id),

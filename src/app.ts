@@ -50,6 +50,8 @@ async function startServer(): Promise<void> {
     }
 
     const router = await import('./routes/index.js').then((m) => m.default);
+    // Commands on a COB target (a loan) first close it for the latest COB date (inline COB, P4).
+    await import('./jobs/cob.js').then((m) => m.installCob());
     app.use('/', router);
 
     if (config.env === 'production' && cluster.worker) {

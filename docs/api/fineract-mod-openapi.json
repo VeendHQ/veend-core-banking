@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.23.0-p3",
+    "version": "0.24.0-p4",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -8355,6 +8355,275 @@
           }
         },
         "description": "[A version] Fineract's trial balance is a Pentaho report, so this name and its columns are ours until D12. One row per detail account with a balance; its closing balance on the debit or credit side, so the two columns add up to the same total per currency (BR-ACC-08). Columns: glAccountId, glCode, glAccountName, glAccountType, currencyCode, debit, credit."
+      }
+    },
+    "/api/v1/cobruns": {
+      "get": {
+        "tags": [
+          "COB Runs"
+        ],
+        "summary": "[Extension] List close-of-business runs (READ_COB)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "x-fineract-mod-extension": true,
+        "description": "The clock starts one run per COB date, in order (BR-COB-08); a run closes each item (a loan) in its own transaction. Runs are never started from the API.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "COB dates on or after; read with dateFormat and locale"
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "COB dates on or before"
+          },
+          {
+            "name": "dateFormat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "e.g. yyyy-MM-dd"
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "e.g. en"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CobRunList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "COB Runs"
+        ],
+        "summary": "[Extension] Pause or resume close of business (PAUSE_COB)",
+        "description": "While paused no run starts (403 error.msg.cob.paused); a run in progress finishes. Resuming lets the clock catch up date by date.",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume"
+              ]
+            }
+          }
+        ],
+        "x-fineract-mod-extension": true,
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/cobruns/{runId}": {
+      "get": {
+        "tags": [
+          "COB Runs"
+        ],
+        "summary": "[Extension] One run with its partitions and failed items (READ_COB)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "x-fineract-mod-extension": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The run's id, or its COB date as yyyy-MM-dd"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CobRunDetailData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "COB Runs"
+        ],
+        "summary": "[Extension] Retry a FAILED run (EXECUTE_COB)",
+        "description": "Puts the failed partitions back; the clock reprocesses them, closing only items not yet closed. 403 error.msg.cob.run.not.failed for a run that is not FAILED.",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The run's id, or its COB date as yyyy-MM-dd"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "retry"
+              ]
+            }
+          }
+        ],
+        "x-fineract-mod-extension": true,
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
       }
     }
   },
@@ -16862,6 +17131,212 @@
             "format": "int64"
           }
         }
+      },
+      "CobRunData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cobDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "The business day the run closed"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "100 cobRunStatus.running, 200 cobRunStatus.succeeded, 300 cobRunStatus.failed"
+          },
+          "commandId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The START_COB command; the run's postings carry it"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "itemsTotal": {
+            "type": "integer"
+          },
+          "itemsDone": {
+            "type": "integer"
+          },
+          "itemsFailed": {
+            "type": "integer"
+          },
+          "stats": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "items: per target at start; trialBalance: BALANCED, or the off totals per currency, after the tenant steps"
+          }
+        },
+        "required": [
+          "id",
+          "cobDate",
+          "status",
+          "commandId",
+          "startedAt",
+          "itemsTotal",
+          "itemsDone",
+          "itemsFailed",
+          "stats"
+        ],
+        "description": "[Extension] One close-of-business run",
+        "x-fineract-mod-extension": true
+      },
+      "CobPartitionData": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "target": {
+            "type": "string",
+            "example": "LOAN"
+          },
+          "idx": {
+            "type": "integer"
+          },
+          "fromId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "toId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED"
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "target",
+          "idx",
+          "fromId",
+          "toId",
+          "items",
+          "status",
+          "attempts"
+        ],
+        "description": "[Extension] Up to 500 items of a run, claimed by one process at a time",
+        "x-fineract-mod-extension": true
+      },
+      "CobItemFailureData": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "itemId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "step": {
+            "type": "string",
+            "example": "ACCRUAL"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "attempts": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target",
+          "itemId",
+          "message",
+          "attempts"
+        ],
+        "description": "[Extension] An item whose steps failed in the run; cleared when it closes on retry",
+        "x-fineract-mod-extension": true
+      },
+      "CobRunDetailData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CobRunData"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "partitions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CobPartitionData"
+                }
+              },
+              "failures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CobItemFailureData"
+                }
+              }
+            },
+            "required": [
+              "partitions",
+              "failures"
+            ]
+          }
+        ],
+        "description": "[Extension] A run with its partitions and failed items",
+        "x-fineract-mod-extension": true
+      },
+      "CobRunList": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "description": "Whether close of business is paused for the tenant"
+          },
+          "totalFilteredRecords": {
+            "type": "integer"
+          },
+          "pageItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CobRunData"
+            }
+          }
+        },
+        "required": [
+          "paused",
+          "totalFilteredRecords",
+          "pageItems"
+        ],
+        "description": "[Extension] Runs, newest first, at most 400",
+        "x-fineract-mod-extension": true
       }
     },
     "parameters": {

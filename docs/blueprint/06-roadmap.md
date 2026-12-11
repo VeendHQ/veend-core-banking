@@ -158,12 +158,12 @@ gantt
 
 | Module | Feature | Sub-feature | Technical tasks | Depends on | Deliverables | Acceptance criteria | Testing | Prio |
 |---|---|---|---|---|---|---|---|---|
-| COB | Orchestrator | Runs, partitions, resumability | `cob_run`, `cob_partition`, Bull jobs, per-loan txn | P3 | Module | Kill-anywhere chaos test gives an identical end state | Chaos | P0 |
+| COB | Orchestrator | Runs, partitions, resumability | `cob_run`, `cob_partition`, Bull jobs, per-loan txn | P3 | Module | Kill-anywhere chaos test gives an identical end state. [V] P4 2026-12-11: built. Partitions claimed from the database (no Bull), per-item transactions and stamps, retry, pause, trial-balance tenant step, `/cobruns` [Extension]; the chaos test passes (cob-jobs §14) | Chaos | P0 |
 | COB | Arrears + delinquency | DPD, buckets, history, events | Classifier | Orchestrator | | 400-day time-travel equals Fineract golden | Golden | P0 |
 | COB | Penalties | Overdue charges, idempotent | `PenaltyApplier` | Charges | | One penalty per occurrence on re-run | Integration | P1 |
-| COB | Periodic accrual + NPA | Accrual, suspension | `AccrualCalculator` | Posting | | Golden accrual journals | Golden | P1 |
+| COB | Periodic accrual + NPA | Accrual, suspension | `AccrualCalculator` | Posting | | Golden accrual journals. [V] P4 2026-12-11: daily accrual step built (BR-COB-05); NPA suspension and golden journals not yet | Golden | P1 |
 | COB | Invariants | Summary vs schedule vs GL | `InvariantChecker`, integrity hold | Posting | | Injected drift is detected and the loan held | Fault injection | P0 |
-| COB | Inline COB | Catch-up before a command | Hook in the command bus | Orchestrator | | Lagging loan is caught up transparently | Integration | P0 |
+| COB | Inline COB | Catch-up before a command | Hook in the command bus | Orchestrator | | Lagging loan is caught up transparently. [V] P4 2026-12-11: built; a locked loan answers 409 `error.msg.loan.locked` | Integration | P0 |
 | Credit risk | Write-off / undo / recovery | Commands, routing of repayments to recovery | Commands + postings | P3 | Module + compat commands | Golden journals; maker-checker enforced. [V] P3 2026-12-11: `WRITEOFF_LOAN` and `UNDOWRITEOFF_LOAN`; the loss is only what was booked and is unpaid (decided 2026-12-11, option (a)); backdated write-offs held for a checker and every undo held (BR-WO-03); `writeoffReasonId` stored. Recovery payments (`?command=recoverypayment`) and routing repayments on written-off loans to recovery (`route-repayments-to-recovery`, on) built. The golden journals (D12) remain | Golden | **P0** |
 | Credit risk | Provisioning | Criteria, monthly run, delta posting | Calculator, commands | COB DPD | | Σ deltas = required; maker-checker | Property | P1 |
 | Credit risk | Bulk write-off | Batch API | | Write-off | | 500 loans idempotent | Integration | P1 |

@@ -4,6 +4,7 @@ import { commandRegistry } from '../../platform/commands/define.js';
 import { CLOSURE_COMMANDS } from './closures.js';
 import { createGlAccount, deleteGlAccount, updateGlAccount } from './gl-accounts.js';
 import { JOURNAL_ENTRY_COMMANDS } from './journal.js';
+import './cob.js';
 
 export const ACCOUNTING_COMMANDS = [createGlAccount, updateGlAccount, deleteGlAccount, ...CLOSURE_COMMANDS, ...JOURNAL_ENTRY_COMMANDS];
 

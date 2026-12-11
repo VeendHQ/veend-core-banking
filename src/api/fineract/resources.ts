@@ -13,6 +13,7 @@ import { AUTHENTICATION_ROUTES, USERDETAILS_ROUTES } from './authentication.js';
 import { TENANT_ROUTES } from './tenants.js';
 import { BATCH_ROUTES } from './batches.js';
 import { BUSINESS_DATE_ROUTES } from './businessdate.js';
+import { COB_RUN_ROUTES } from './cobruns.js';
 import { CONFIGURATION_ROUTES } from './configurations.js';
 import { PERMISSION_ROUTES } from './permissions.js';
 import { MAKERCHECKER_ROUTES } from './makercheckers.js';
@@ -70,6 +71,8 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/configurations', routes: CONFIGURATION_ROUTES },
   { path: '/permissions', routes: PERMISSION_ROUTES },
   { path: '/makercheckers', routes: MAKERCHECKER_ROUTES },
+  // Close of business (P4): the runs the clock starts, their progress, pause/resume and retry.
+  { path: '/cobruns', routes: COB_RUN_ROUTES, extension: true },
   // Several requests in one call, optionally in one transaction (P3, composite booking FR-LN-07).
   { path: '/batches', routes: BATCH_ROUTES },
   // Users, roles and the audit trail (P1).

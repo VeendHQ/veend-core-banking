@@ -310,6 +310,26 @@ describe('platform/business-date (S10)', function () {
         await blocker.releaseLeadership();
       }
     });
+
+    it('hands the tenants to its follow-up after each tick as leader (close of business hangs off this)', async function () {
+      const seen: string[][] = [];
+      const clock = new BusinessDateClock({
+        bus,
+        intervalMs: 50,
+        tenants: async () => [lagos],
+        afterTick: (tenants) => {
+          seen.push([...tenants]);
+          if (seen.length === 1) throw new Error('a failing follow-up does not stop the clock');
+        }
+      });
+      clock.start();
+      try {
+        for (let i = 0; i < 40 && seen.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+        expect(seen.slice(0, 2)).to.deep.equal([[lagos.key], [lagos.key]]);
+      } finally {
+        await clock.stop();
+      }
+    });
   });
 
   describe('the one-day limit on manual moves (decided 2026-12-09)', function () {

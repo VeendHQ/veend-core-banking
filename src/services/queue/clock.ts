@@ -4,6 +4,7 @@ import Model from './Model.js';
 import { getQueue, createJob } from './bull.js';
 import config from '../../config/index.js';
 import { BusinessDateClock } from '../../platform/business-date/index.js';
+import { cobScheduler } from '../../jobs/cob.js';
 import { onShutdown, setupShutdownHandlers } from '../shutdown.js';
 
 /** CronJob expects timeZone to be a string; omit when missing or non-string to avoid .toLowerCase() errors. */
@@ -104,8 +105,14 @@ if (config.cleanUpFailedJobs === 'yes') {
 
 // Business-date roll (FR-PLT-08, S10): every tenant's business date follows its local midnight. Any
 // number of clock processes may run; one leader (a PostgreSQL advisory lock) rolls.
-const businessDateClock = new BusinessDateClock();
-onShutdown(() => businessDateClock.stop());
+// Close of business (P4): after each tick the leader catches every tenant up to its COB date, one run
+// per date in order (BR-COB-08); the runs proceed in the background between ticks.
+const scheduler = await cobScheduler();
+const businessDateClock = new BusinessDateClock({ afterTick: (tenants) => scheduler.kick(tenants) });
+onShutdown(async () => {
+  await businessDateClock.stop();
+  await scheduler.stop();
+});
 setupShutdownHandlers();
 businessDateClock.start();
-log.info('Business date clock started');
+log.info('Business date clock started, with close of business');

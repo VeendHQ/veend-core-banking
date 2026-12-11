@@ -133,6 +133,23 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 
 ## 14. Status & gaps
 
-- Not implemented.
+**Built (P4, 2026-12-11): the orchestrator, inline COB and the periodic-accrual step.**
+
+- **Runs** (`src/platform/cob/`, migration `tenant/0019_cob.sql`): `START_COB` creates the run for a date and its partitions of up to 500 items per target. BR-COB-08 is enforced: one run per date, after D−1 succeeded, never past the COB date, not while paused (403 `error.msg.cob.previous.date.not.closed`, `.date.already.closed`, `.date.not.closed`, `.paused`). Starting a date again returns its run.
+- **Processing:** processes claim partitions with `SKIP LOCKED` and a lease (15 min), so a dead process's partition is taken over. Each item closes in its own transaction under an advisory lock and is stamped in `cob_item.last_cob_date`, so a rerun or a takeover skips it. A failing item is recorded in `cob_item_failure`; the run ends FAILED and the scheduler stops for the tenant until `RETRY_COB`. A succeeded run runs the tenant steps (the kernel's trial-balance check, FR-COB-04, into `stats.trialBalance`) and emits `cob.completed`.
+- **Scheduling (FR-COB-01):** the clock leader catches each tenant up after every tick, one date at a time, in the background (`src/jobs/cob.ts`). Shutdown hands partitions back as PENDING.
+- **Step slots:** capabilities register targets, steps (slots: due 10, arrears 20, penalties 30, accrual 40, classification 50, NPA 60, invariants 90) and tenant steps in `cobRegistry`. Lending registers the LOAN target (statuses 300, 700, 601, activated on or before the date) and the ACCRUAL step (BR-COB-05, one type-10 transaction per loan per date, unique index). Undoing a disbursement reverses the accruals too.
+- **Inline COB (FR-COB-05):** every loan command names its loan; the command bus first closes it for the latest run's date, in the command's transaction. A loan COB holds answers Fineract's 409 `error.msg.loan.locked` with `Retry-After: 5` after the 3 s lock timeout (BR-COB-09).
+- **API [Extension]:** `GET /cobruns`, `GET /cobruns/{id or date}` (with partitions and failed items), `POST /cobruns?command=pause|resume` (PAUSE_COB), `POST /cobruns/{id or date}?command=retry` (EXECUTE_COB).
+- **Tests:** `test/platform/cob/cob.test.ts`, including the kill-anywhere test: processes die at a different item on each date and one item fails once mid-transaction; the end state (transactions, ledger, stamps, runs) equals a clean run on an identical tenant.
+
+**Departures from §5–§7, for review:**
+
+- Partitions are claimed from the database by the clock process, not Bull jobs; extra worker processes can join by claiming the same way, without a queue. A partition names its target, so deposits (P5-D) get their own.
+- The item stamp is `cob_item (target, item_id, last_cob_date)`, not a column on `loan`, so any target can be stamped without touching its tables.
+- Pause, resume and retry are `?command=` verbs on `/cobruns`, not `/internal/cob`: they need the caller's permissions and the command log, which `/internal` callbacks don't have. A new top-level extension needs an architect review (api-design §3 rule 10).
+
+**Not built yet:** the due, arrears/delinquency, penalty, classification, NPA and invariant steps (next P4 rows), `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
+
 - [A] Whether production LendLot runs COB or accrual jobs; if not, current GL accruals depend only on ACCRUAL_UPFRONT at disbursement.
 - [A] The arrears policy that veend-tenant's `sweepLoanDefaults` uses, so that CBA buckets match the business definition of "default".

@@ -12,9 +12,10 @@ import { loanEngine } from './engine/engine.js';
 import { CHARGE_COMMANDS } from './charges/commands.js';
 import { LOAN_PRODUCT_COMMANDS } from './products/commands.js';
 import { LOAN_COMMANDS } from './loans/commands.js';
+import { LOAN_TRANSACTION_COMMANDS } from './loans/transactions.js';
 import { LOAN_DATATABLE_COMMANDS } from './loans/datatables.js';
 
-export const LENDING_COMMANDS = [...CHARGE_COMMANDS, ...LOAN_PRODUCT_COMMANDS, ...LOAN_COMMANDS, ...LOAN_DATATABLE_COMMANDS];
+export const LENDING_COMMANDS = [...CHARGE_COMMANDS, ...LOAN_PRODUCT_COMMANDS, ...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS, ...LOAN_DATATABLE_COMMANDS];
 
 for (const command of LENDING_COMMANDS) {
   if (!commandRegistry.has(command.type)) commandRegistry.register(command);

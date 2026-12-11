@@ -11,6 +11,13 @@
  *   GET  /loans/{id}[?associations=all|repaymentSchedule|transactions]   (./loan-data.ts; L8, L9)
  *   GET  /loans/external-id/{externalId}[?associations=..]
  *   GET  /loans?[clientId=..][&externalId=..][&offset=..][&limit=..]  a page, newest first
+ *   POST /loans/{id}/transactions?command=repayment                  a repayment (REPAYMENT_LOAN), T1
+ *   POST /loans/{id}/transactions?command=waiveinterest              (WAIVEINTERESTPORTION_LOAN)
+ *   POST /loans/{id}/transactions?command=creditBalanceRefund        refund an overpayment (CREDITBALANCEREFUND_LOAN)
+ *   POST /loans/{id}/transactions?command=writeoff | undowriteoff    (WRITEOFF_LOAN, UNDOWRITEOFF_LOAN)
+ *   POST /loans/{id}/transactions/{txId}[?command=undo]             undo (transactionAmount 0) or adjust
+ *        a repayment (ADJUST_LOAN), T2; also /transactions/external-id/{externalId}
+ *   GET  /loans/{id}/transactions/{txId}                            one transaction with its allocation
  *
  * The template without `productId`: the client and the product options. With it: the product's resolved
  * defaults (terms and charges, as a new loan would get them), which veend-tenant sends back when it
@@ -26,6 +33,9 @@
  *   problem), plus `datatables` (`loandata`: loanReason, channel); the command then checks the client,
  *   the product's version and status, and the dates. `?strict=true` from OAuth2 callers refuses unknown
  *   datatable columns (BR-EXT-01).
+ * - Transactions: repayment, waiveinterest, creditBalanceRefund, writeoff and undowriteoff are served on
+ *   /transactions; recovery payments follow (loan-transactions.md). Fineract's payment detail fields
+ *   (accountNumber, checkNumber, routingCode, receiptNumber, bankNumber) are accepted and logged.
  * - Not served yet: `PUT /loans/{id}` (modify an application), `editDisbursements` (multi-tranche),
  *   top-ups, `undolastdisbursal`, `disburseToSavings` and loan officer assignment.
  * Reads need READ_LOAN; each command checks its own permission.
@@ -50,6 +60,7 @@ import {
   readLoan,
   readLoanIdByExternalId,
   readLoanProducts,
+  readLoanTransactionIdByExternalId,
   readLoans,
   REPAYMENT_FREQUENCY_TYPES,
   TERM_FREQUENCY_TYPES,
@@ -68,7 +79,7 @@ import { datatablesInput, strictRequested } from './datatables.js';
 import { IDEMPOTENCY_KEY_HEADER } from './error-handler.js';
 import { notFound, parameterError, parameterErrorWithValue, unAuthenticated, unAuthorized, validationErrors } from './errors.js';
 import { badCommand, commandInput, idParam, queryText, tenantKeyOf } from './inputs.js';
-import { loanAccountData, type LoanAssociation } from './loan-data.js';
+import { loanAccountData, loanTransactionData, type LoanAssociation } from './loan-data.js';
 import { calculateLoanSchedule, readLoanApplication } from './loan-schedule.js';
 import { annualRate, productLookups, type ProductLookups } from './loanproducts.js';
 import { apiDecimal, fineractDate, type ApiDecimal, type EnumOption } from './serializers.js';
@@ -168,6 +179,24 @@ function queryId(req: Request, name: string, missing: (raw: string) => Error): n
 
 const loanNotFound = (id: string | number) => notFound('error.msg.loan.id.invalid', `Loan with identifier ${id} does not exist`, id);
 const loanId = (req: Request) => idParam(req, 'loanId', loanNotFound);
+const transactionNotFound = (loan: number | string) => (id: string | number) =>
+  notFound('error.msg.loan.transaction.id.invalid', `Transaction with identifier ${id} does not exist for loan ${loan}`, id);
+
+const TRANSACTION_FIELDS = ['transactionDate', 'transactionAmount', 'paymentTypeId', 'externalId', 'note', 'accountNumber', 'checkNumber', 'routingCode', 'receiptNumber', 'bankNumber'];
+const transactionInput = (req: Request, extra: Record<string, unknown>) =>
+  commandInput(req, { supported: TRANSACTION_FIELDS, dates: ['transactionDate'], decimals: ['transactionAmount'], extra });
+
+/** `POST /loans/{id}/transactions/{txId}`: Fineract adjusts with no command or `undo`; an amount of 0 undoes. */
+async function adjustTransaction(req: Request, res: Parameters<RouteSpec['handler']>[1], transactionId: number): Promise<void> {
+  if (!req.principal) throw unAuthenticated();
+  const command = queryText(req, 'command');
+  if (command !== undefined && command.toLowerCase() !== 'undo') throw badCommand('loan.transaction', command, ['undo']);
+  const outcome = await commandBus.execute('ADJUST_LOAN', transactionInput(req, { loanId: loanId(req), transactionId }), {
+    principal: req.principal,
+    idempotencyKey: req.get(IDEMPOTENCY_KEY_HEADER)
+  });
+  sendCommandOutcome(res, outcome);
+}
 
 /** `associations`: `all`, or a comma list of `repaymentSchedule`, `transactions` (others, e.g. `charges`, are not served yet and ignored). */
 function associationsOf(req: Request): Set<LoanAssociation> {
@@ -323,6 +352,59 @@ export const LOAN_ROUTES: readonly RouteSpec[] = [
     access: { permission: 'READ_LOAN' },
     handler: async (req, res) => {
       res.json(await readOne(req, loanId(req)));
+    }
+  },
+  commandDispatchRoute({
+    method: 'post',
+    path: '/:loanId/transactions',
+    resource: 'loan.transaction',
+    ignoreCase: true,
+    verbs: {
+      repayment: { command: 'REPAYMENT_LOAN', input: (req) => transactionInput(req, { loanId: loanId(req) }) },
+      waiveinterest: {
+        command: 'WAIVEINTERESTPORTION_LOAN',
+        input: (req) => commandInput(req, { supported: ['transactionDate', 'transactionAmount', 'externalId', 'note'], dates: ['transactionDate'], decimals: ['transactionAmount'], extra: { loanId: loanId(req) } })
+      },
+      creditBalanceRefund: { command: 'CREDITBALANCEREFUND_LOAN', input: (req) => transactionInput(req, { loanId: loanId(req) }) },
+      writeoff: {
+        command: 'WRITEOFF_LOAN',
+        input: (req) => commandInput(req, { supported: ['transactionDate', 'externalId', 'writeoffReasonId', 'note'], dates: ['transactionDate'], extra: { loanId: loanId(req) } })
+      },
+      undowriteoff: { command: 'UNDOWRITEOFF_LOAN', input: (req) => commandInput(req, { supported: ['note'], extra: { loanId: loanId(req) } }) }
+    }
+  }),
+  {
+    method: 'post',
+    path: '/:loanId/transactions/external-id/:externalId',
+    access: 'authenticated',
+    handler: async (req, res) => {
+      const id = loanId(req);
+      const transactionId = await readLoanTransactionIdByExternalId(tenantKeyOf(req), id, req.params.externalId ?? '');
+      if (transactionId === undefined) throw transactionNotFound(id)(req.params.externalId ?? '');
+      await adjustTransaction(req, res, transactionId);
+    }
+  },
+  {
+    method: 'post',
+    path: '/:loanId/transactions/:transactionId',
+    access: 'authenticated',
+    handler: async (req, res) => {
+      await adjustTransaction(req, res, idParam(req, 'transactionId', transactionNotFound(req.params.loanId ?? '')));
+    }
+  },
+  {
+    method: 'get',
+    path: '/:loanId/transactions/:transactionId',
+    access: { permission: 'READ_LOAN' },
+    handler: async (req, res) => {
+      const id = loanId(req);
+      const transactionId = idParam(req, 'transactionId', transactionNotFound(id));
+      const view = await readLoan(tenantKeyOf(req), id, { transactions: true });
+      if (!view) throw loanNotFound(id);
+      const t = view.transactions?.find((x) => x.id === transactionId);
+      if (!t) throw transactionNotFound(id)(transactionId);
+      const lookups = await productLookups(tenantKeyOf(req));
+      res.json(loanTransactionData(t, view, currencyLookup(lookups.currencies)(view.loan.account.currency)));
     }
   },
   commandDispatchRoute({

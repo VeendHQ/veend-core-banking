@@ -82,6 +82,7 @@ function transactionTypeData(type: number) {
     accrual: type === LOAN_TRANSACTION_TYPE.ACCRUAL,
     writeOff: type === LOAN_TRANSACTION_TYPE.WRITEOFF,
     recoveryRepayment: false,
+    creditBalanceRefund: type === LOAN_TRANSACTION_TYPE.CREDIT_BALANCE_REFUND,
     contra: false
   };
 }

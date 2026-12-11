@@ -15,6 +15,7 @@ import type { Account, AccountEvent, Allocation, Installment } from '../../../ke
 import type { LoanSchedule, ScheduleOptions } from '../../../kernel/schedule/contract.js';
 import { accrualBetween } from './accrual.js';
 import { allocateRepayment, SCHEDULE_COMPONENTS, type ScheduleComponent } from './allocation.js';
+import { REPLAY_PARTS, transactionMovements, type Portions, type ReplayKind, type ReplayPart } from './replay.js';
 import { LOAN_STATUS } from './status.js';
 import { installmentsOf, loanSchedule, type LoanTerms } from './terms.js';
 
@@ -33,7 +34,12 @@ export const LOAN_EVENT_TYPES = [
   'ACCRUAL',
   'WAIVE_INTEREST',
   'WRITEOFF',
-  'REFUND'
+  'UNDO_WRITEOFF',
+  'REFUND',
+  'REVERSAL',
+  'REPAYMENT_REALLOCATED',
+  'REALLOCATION',
+  'SETTLEMENT'
 ] as const;
 export type LoanEventType = (typeof LOAN_EVENT_TYPES)[number];
 
@@ -79,7 +85,9 @@ export function statusMoveAfter(account: LoanAccount, after: Balances): string |
       if (!owed.isZero()) return 'reopen';
       return overpaid.isZero() ? 'settleOverpayment' : undefined;
     case LOAN_STATUS.CLOSED:
-      return owed.isZero() && overpaid.isZero() ? undefined : 'reopen';
+      if (!owed.isZero()) return 'reopen';
+      // An undone refund: the overpayment is held again.
+      return overpaid.isZero() ? undefined : 'reopenOverpaid';
     default:
       return undefined;
   }
@@ -202,6 +210,85 @@ export function repaymentEvent(
   return { event, allocation };
 }
 
+/**
+ * A repayment, interest waiver or overpayment refund as the replay worked it out (FR-TXN-04, -06, -07):
+ * moves the balances and posts the portions (REPAYMENT, WAIVE_INTEREST or REFUND postings). The status
+ * move, if any, comes after every replayed change (`settlementEvent`). The command checks the loan may take
+ * it (BR-TXN-03): an adjustment books a repayment on a closed loan its reversal reopens.
+ */
+export function allocatedTransactionEvent(input: {
+  readonly kind: ReplayKind;
+  readonly portions: Portions;
+  readonly date: string;
+  readonly paymentTypeId?: number;
+  readonly source: Source;
+}): AccountEvent {
+  return {
+    type: input.kind,
+    valueDate: input.date,
+    source: input.source,
+    movements: transactionMovements(input.kind, input.portions),
+    ...(input.paymentTypeId !== undefined ? { paymentTypeId: input.paymentTypeId } : {})
+  };
+}
+
+/**
+ * A transaction reversed (FR-TXN-05): what it did is undone on the balances. Posts nothing: the lifecycle
+ * reverses the transaction's journal entries, its adjustments included, so the reversal mirrors exactly
+ * what was posted.
+ */
+export function transactionReversalEvent(input: { readonly kind: ReplayKind; readonly portions: Portions; readonly date: string; readonly source: Source }): AccountEvent {
+  const movements = Object.fromEntries(Object.entries(transactionMovements(input.kind, input.portions)).map(([c, m]) => [c, m.negated()]));
+  return { type: 'REVERSAL', valueDate: input.date, source: input.source, movements };
+}
+
+/**
+ * The difference a replay made to one repayment's allocation, as postings only (processing §2 step 3):
+ * the parts that grew post as REPAYMENT, the parts that shrank as REPAYMENT_ADJUSTMENT. Dated on the
+ * repayment and sourced to it, so reversing the repayment reverses the adjustment too. The balances move
+ * once for all repayments (`reallocationEvent`).
+ */
+export function reallocatedRepaymentEvent(input: {
+  readonly delta: Partial<Record<ReplayPart, Money>>;
+  readonly date: string;
+  readonly paymentTypeId?: number;
+  readonly source: Source;
+}): AccountEvent {
+  const data = Object.fromEntries(REPLAY_PARTS.filter((p) => input.delta[p] !== undefined).map((p) => [p, input.delta[p]!.toDb()]));
+  return {
+    type: 'REPAYMENT_REALLOCATED',
+    valueDate: input.date,
+    source: input.source,
+    data,
+    ...(input.paymentTypeId !== undefined ? { paymentTypeId: input.paymentTypeId } : {})
+  };
+}
+
+/** The balances' net move from re-allocated repayments (their postings are `reallocatedRepaymentEvent`). */
+export function reallocationEvent(input: { readonly movements: Readonly<Record<string, Money>>; readonly date: string; readonly source: Source }): AccountEvent {
+  return { type: 'REALLOCATION', valueDate: input.date, source: input.source, movements: withoutZeros({ ...input.movements }) };
+}
+
+/**
+ * The status move the balances now call for (close, overpay, reopen, settle or restore the overpayment),
+ * or undefined. Dated on the transaction that brought it about (BR-TXN-08): a close on the one from which
+ * nothing was owed or held (`closedOn`), an overpayment on the one that settled what was owed
+ * (`settledOn`); a reopen on `date`.
+ */
+export function settlementEvent(
+  account: LoanAccount,
+  input: { readonly balances: Balances; readonly settledOn?: string; readonly closedOn?: string; readonly date: string; readonly source: Source }
+): AccountEvent | undefined {
+  const transition = statusMoveAfter(account, input.balances);
+  if (transition === undefined) return undefined;
+  const on: Record<string, string | undefined> = {
+    close: input.closedOn ?? input.settledOn,
+    settleOverpayment: input.closedOn,
+    overpay: input.settledOn
+  };
+  return { type: 'SETTLEMENT', valueDate: on[transition] ?? input.date, source: input.source, transition };
+}
+
 /** Periodic accrual for (from, to] under ACCRUAL_PERIODIC; undefined when there is nothing to accrue. */
 export function accrualEvent(
   account: LoanAccount,
@@ -233,10 +320,50 @@ export function waiveInterestEvent(
   return { type: 'WAIVE_INTEREST', valueDate: input.date, source: input.source, movements, ...(transition !== undefined ? { transition } : {}) };
 }
 
-/** Write-off: everything outstanding is written off and the loan closes as written off (601). */
-export function writeOffEvent(account: LoanAccount, input: { readonly balances: Balances; readonly date: string; readonly source: Source }): AccountEvent {
+/**
+ * Write-off (FR-TXN; decided 2026-12-11, option (a)): the loan owes nothing more and closes as written off
+ * (601). Everything outstanding comes off the balances; the loss posted is the principal plus only the
+ * interest, fees and penalties that were booked and are unpaid (`booked`: what the loan's receivable roles
+ * hold). Under ACCRUAL_PERIODIC, interest not yet accrued was never income, so it is dropped without a
+ * posting; under ACCRUAL_UPFRONT all of it was booked at disbursement; under CASH only principal posts.
+ * Without `booked`, everything outstanding is posted (accrual-upfront books, where the two are equal).
+ */
+export function writeOffEvent(
+  account: LoanAccount,
+  input: {
+    readonly balances: Balances;
+    readonly date: string;
+    readonly source: Source;
+    readonly booked?: Readonly<Partial<Record<'INTEREST' | 'FEE' | 'PENALTY', Money>>>;
+  }
+): AccountEvent {
+  if (account.status !== LOAN_STATUS.ACTIVE) throw new LoanEventError('error.msg.loan.writeoff.not.allowed', 'Only an active loan can be written off');
   const movements = withoutZeros(Object.fromEntries(SCHEDULE_COMPONENTS.map((c) => [c, balanceOf(account, input.balances, c).negated()])));
-  return { type: 'WRITEOFF', valueDate: input.date, source: input.source, transition: 'writeOff', movements };
+  const data =
+    input.booked === undefined
+      ? undefined
+      : Object.fromEntries(
+          (['INTEREST', 'FEE', 'PENALTY'] as const).map((c) => {
+            const owed = balanceOf(account, input.balances, c);
+            const booked = input.booked![c] ?? zeroOf(account);
+            // Never more than is owed, never below zero (a receivable can only hold what was booked).
+            return [c, Money.max(Money.min(booked, owed), zeroOf(account)).toDb()];
+          })
+        );
+  return { type: 'WRITEOFF', valueDate: input.date, source: input.source, transition: 'writeOff', movements, ...(data ? { data: { posted: data } } : {}) };
+}
+
+/**
+ * Undo a write-off: the loan owes again what the write-off took off, and is active. Posts nothing: the
+ * lifecycle reverses the write-off's journal entries.
+ */
+export function undoWriteOffEvent(input: { readonly writtenOff: Readonly<Partial<Record<ScheduleComponent, Money>>>; readonly date: string; readonly source: Source }): AccountEvent {
+  const movements: Record<string, Money> = {};
+  for (const c of SCHEDULE_COMPONENTS) {
+    const m = input.writtenOff[c];
+    if (m !== undefined && !m.isZero()) movements[c] = m;
+  }
+  return { type: 'UNDO_WRITEOFF', valueDate: input.date, source: input.source, transition: 'undoWriteOff', movements };
 }
 
 /** Refund of an overpayment (FR-TXN-06): pays `amount` back; refunding all of it closes the loan. */

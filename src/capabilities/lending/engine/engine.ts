@@ -93,28 +93,45 @@ export function loanPostings(account: LoanAccount, event: AccountEvent): EngineP
           ['OVERPAYMENT', off('OVERPAYMENT').negated()]
         ])
       );
+    case 'REPAYMENT_REALLOCATED': {
+      const data = event.data as Readonly<Partial<Record<Part, string>>>;
+      const entries = (['PRINCIPAL', 'INTEREST', 'FEE', 'PENALTY', 'OVERPAYMENT'] as const)
+        .filter((p) => data[p] !== undefined)
+        .map((p) => [p, Money.of(data[p]!, account.currency)] as const);
+      return [
+        ...one('REPAYMENT', parts(entries.filter(([, m]) => m.isPositive()).map(([p, m]) => [p, m]))),
+        ...one('REPAYMENT_ADJUSTMENT', parts(entries.filter(([, m]) => m.isNegative()).map(([p, m]) => [p, m.negated()])))
+      ];
+    }
     case 'ACCRUAL':
       return accrualBased ? accrualPostings(account, event) : [];
     case 'WAIVE_INTEREST':
       return accrualBased ? one('WAIVE_INTEREST', parts([['INTEREST', off('INTEREST')]])) : [];
-    case 'WRITEOFF':
+    case 'WRITEOFF': {
+      // Interest, fees and penalties post only as far as they were booked (`data.posted`, decided
+      // 2026-12-11): what was never income is not a loss.
+      const posted = (event.data as { posted?: Readonly<Record<string, string>> } | undefined)?.posted;
+      const booked = (c: 'INTEREST' | 'FEE' | 'PENALTY') => (posted ? Money.of(posted[c] ?? '0', account.currency) : off(c));
       return one(
         'WRITEOFF',
         parts(
           accrualBased
             ? [
                 ['PRINCIPAL', off('PRINCIPAL')],
-                ['INTEREST', off('INTEREST')],
-                ['FEE', off('FEE')],
-                ['PENALTY', off('PENALTY')]
+                ['INTEREST', booked('INTEREST')],
+                ['FEE', booked('FEE')],
+                ['PENALTY', booked('PENALTY')]
               ]
             : [['PRINCIPAL', off('PRINCIPAL')]]
         )
       );
+    }
     case 'REFUND':
       return one('REFUND', parts([['OVERPAYMENT', off('OVERPAYMENT')]]));
     default:
-      // APPROVE, UNDO_APPROVAL, REJECT, WITHDRAW move no money; UNDO_DISBURSAL's entries are reversed by the lifecycle.
+      // APPROVE, UNDO_APPROVAL, REJECT, WITHDRAW and SETTLEMENT move no money. UNDO_DISBURSAL's,
+      // UNDO_WRITEOFF's and REVERSAL's entries are reversed by the lifecycle; REALLOCATION's postings are made per
+      // repayment by REPAYMENT_REALLOCATED.
       return [];
   }
 }

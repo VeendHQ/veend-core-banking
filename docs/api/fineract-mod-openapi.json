@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.18.0-p3",
+    "version": "0.21.0-p3",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -7464,7 +7464,7 @@
             "$ref": "#/components/responses/Forbidden"
           }
         },
-        "description": "Settings so far: `max-backdate-days` [Extension] (BR-LN-04): a loan disbursement dated more than `value` days before the business date waits for a checker with DISBURSE_LOAN_CHECKER, whatever DISBURSE_LOAN's maker-checker setting; seeded enabled with 3. Disabled: no limit."
+        "description": "Settings so far: `max-backdate-days` [Extension] (BR-LN-04): a loan disbursement dated more than `value` days before the business date waits for a checker with DISBURSE_LOAN_CHECKER, whatever DISBURSE_LOAN's maker-checker setting; seeded enabled with 3. Disabled: no limit. `max-backdate-days` limits repayments too (REPAYMENT_LOAN_CHECKER). `reversal-window-days` [Extension] (id 2; BR-TXN-07): undoing or adjusting a loan repayment dated more than `value` days back waits for ADJUST_LOAN_CHECKER; seeded enabled with 30. Disabled: no window."
       }
     },
     "/api/v1/configurations/{configId}": {
@@ -7735,6 +7735,361 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
+      }
+    },
+    "/api/v1/loans/{loanId}/transactions": {
+      "post": {
+        "tags": [
+          "Loan Transactions"
+        ],
+        "summary": "Make a repayment (REPAYMENT_LOAN), waive interest (WAIVEINTERESTPORTION_LOAN), refund an overpayment (CREDITBALANCEREFUND_LOAN), write off (WRITEOFF_LOAN) or undo a write-off (UNDOWRITEOFF_LOAN)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "loanId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan id (404 error.msg.loan.id.invalid when unknown)"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "repayment",
+                "waiveinterest",
+                "creditBalanceRefund",
+                "writeoff",
+                "undowriteoff"
+              ]
+            },
+            "description": "The transaction to make (case ignored); others get 400"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LoanRepaymentRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanWaiveInterestRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanCreditBalanceRefundRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanWriteOffRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanUndoWriteOffRequest"
+                  }
+                ],
+                "description": "By `command`: repayment, waiveinterest, creditBalanceRefund, writeoff or undowriteoff"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Compat T1 (repayment). The amount is allocated over the installments by the loan's strategy (mifos-standard: penalties, fees, interest, principal, oldest first), any excess held as overpayment. A repayment dated before others is allocated as if it had arrived first: the later repayments are re-allocated in (value date, id) order and only the difference is posted (loan-transactions.md FR-TXN-04). Refused (403 error.msg.loan.repayment.not.allowed) unless the loan is active or overpaid. Exactly once: OAuth2 callers send `Idempotency-Key`; for Basic callers a key is derived from the loan, date, amount, payment type, external id and note, valid 24 hours. `changes` carries, beyond Fineract's fields, the allocation (principalPortion, interestPortion, feeChargesPortion, penaltyChargesPortion, overpaymentPortion), outstandingLoanBalance, totalOutstanding and status [Extension]. A repayment dated more than `max-backdate-days` back is held for REPAYMENT_LOAN_CHECKER: the answer is `{commandId}` only. `command=waiveinterest` (FR-TXN-07): interest off the installments in due-date order as of the value date; only an active loan (403 error.msg.loan.waive.interest.not.allowed); posts WAIVE_INTEREST under accrual rules; a waiver that clears what is owed closes the loan. `command=creditBalanceRefund` (FR-TXN-06): pays back part or all of an overpaid loan's overpayment; only an overpaid loan (403 error.msg.loan.refund.not.allowed); refunding it all closes the loan (700 to 600). Waivers and refunds take their place in the value-date order with repayments, and never change amount: a backdated repayment or a reversal that would leave one waiving interest already paid, or refunding more than is held, is refused (403 error.msg.loan.transaction.conflicts.with.waiver / .conflicts.with.refund [Extension]); undo the waiver or refund first. `changes` of a waiver: totalOutstanding, status; of a refund: totalOverpaid, status [Extension]. `command=writeoff`: everything the loan owes comes off every installment and it closes as written off (601); only an active loan (403 error.msg.loan.writeoff.not.allowed). The loss posted is the principal plus only the interest, fees and penalties that were booked and are unpaid (what the loan's receivable accounts hold; decided 2026-12-11): under accrual-periodic, interest not yet accrued is dropped without a posting; under accrual-upfront all of it was booked; under cash only principal posts. `changes`: writtenOffAmount, lossPosted, notBooked, status [Extension]. A written-off loan takes no repayments and its transactions cannot be undone. `command=undowriteoff`: reverses the write-off's entries; the loan owes again and is active (403 error.msg.loan.undo.writeoff.not.allowed unless written off); it always waits for a checker (UNDOWRITEOFF_LOAN_CHECKER; BR-WO-03) unless the caller holds CHECKER_SUPER_USER."
+      }
+    },
+    "/api/v1/loans/{loanId}/transactions/{transactionId}": {
+      "get": {
+        "tags": [
+          "Loan Transactions"
+        ],
+        "summary": "A loan transaction with its allocation (READ_LOAN)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "loanId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan id (404 error.msg.loan.id.invalid when unknown)"
+          },
+          {
+            "name": "transactionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan transaction id (404 error.msg.loan.transaction.id.invalid when unknown or on another loan)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanTransactionData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Loan Transactions"
+        ],
+        "summary": "Undo or adjust a repayment, or undo a waiver or refund (ADJUST_LOAN)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "loanId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan id (404 error.msg.loan.id.invalid when unknown)"
+          },
+          {
+            "name": "transactionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan transaction id (404 error.msg.loan.transaction.id.invalid when unknown or on another loan)"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "undo"
+              ]
+            },
+            "description": "Absent or `undo`"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanTransactionAdjustRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Compat T2. `transactionAmount: 0` undoes a repayment: it is marked reversed, its journal entries (with any adjustments) are reversed, the later repayments are re-allocated, and a closed or overpaid loan reopens if it owes again. A non-zero amount reverses it and books a repayment of that amount in its place (the answer's resourceId is the new transaction). `command` may be absent or `undo`. Only repayments can be undone here (403 error.msg.loan.transaction.update.not.allowed; a disbursement uses ?command=undodisbursal); a reversed one is refused (403 error.msg.loan.transaction.is.reversed). Held for ADJUST_LOAN_CHECKER (answer `{commandId}`) when the transaction is dated more than `reversal-window-days` back, or came by REMITA or IPPIS. `changes.reversedTransactionId` [Extension]. A waiver or a refund can be undone (amount 0) but not adjusted (403 error.msg.loan.transaction.update.not.allowed); undoing a refund of a closed loan holds the overpayment again (600 to 700)."
+      }
+    },
+    "/api/v1/loans/{loanId}/transactions/external-id/{externalTransactionId}": {
+      "post": {
+        "tags": [
+          "Loan Transactions"
+        ],
+        "summary": "Undo or adjust a repayment, or undo a waiver or refund by its external id (ADJUST_LOAN)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "loanId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan id (404 error.msg.loan.id.invalid when unknown)"
+          },
+          {
+            "name": "externalTransactionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The repayment's externalId (404 error.msg.loan.transaction.id.invalid when no transaction of this loan has it)"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "undo"
+              ]
+            },
+            "description": "Absent or `undo`"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanTransactionAdjustRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Compat T2. `transactionAmount: 0` undoes a repayment: it is marked reversed, its journal entries (with any adjustments) are reversed, the later repayments are re-allocated, and a closed or overpaid loan reopens if it owes again. A non-zero amount reverses it and books a repayment of that amount in its place (the answer's resourceId is the new transaction). `command` may be absent or `undo`. Only repayments can be undone here (403 error.msg.loan.transaction.update.not.allowed; a disbursement uses ?command=undodisbursal); a reversed one is refused (403 error.msg.loan.transaction.is.reversed). Held for ADJUST_LOAN_CHECKER (answer `{commandId}`) when the transaction is dated more than `reversal-window-days` back, or came by REMITA or IPPIS. `changes.reversedTransactionId` [Extension]. A waiver or a refund can be undone (amount 0) but not adjusted (403 error.msg.loan.transaction.update.not.allowed); undoing a refund of a closed loan holds the overpayment again (600 to 700)."
       }
     }
   },
@@ -15271,6 +15626,9 @@
           },
           "contra": {
             "type": "boolean"
+          },
+          "creditBalanceRefund": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -15693,7 +16051,7 @@
           "value": {
             "type": "integer",
             "format": "int64",
-            "description": "Whole number; `max-backdate-days` takes 0 to 3650 (403 validation.msg.globalConfiguration.value.out.of.range otherwise)"
+            "description": "Whole number; `max-backdate-days` and `reversal-window-days` take 0 to 3650 (403 validation.msg.globalConfiguration.value.out.of.range otherwise)"
           },
           "dateValue": {
             "type": "string",
@@ -15809,6 +16167,301 @@
           "headers",
           "body"
         ]
+      },
+      "LoanRepaymentRequest": {
+        "type": "object",
+        "properties": {
+          "transactionDate": {
+            "type": "string",
+            "description": "Value date: not after the business date, not before the disbursement (403), not in a closed GL period (403). More than `max-backdate-days` back waits for REPAYMENT_LOAN_CHECKER"
+          },
+          "transactionAmount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Greater than 0, in whole minor units of the loan's currency (400 otherwise)"
+          },
+          "paymentTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The payment rail (404 error.msg.payment.type.invalid when unknown); its clearing account takes the money"
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The caller's reference, unique per tenant for good: the same reference again on the same loan answers with the original transaction (`changes.duplicate: true`), on another loan 403 error.msg.loan.transaction.duplicate.externalId"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "accountNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "checkNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "routingCode": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "receiptNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "bankNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "transactionDate",
+          "transactionAmount"
+        ]
+      },
+      "LoanTransactionAdjustRequest": {
+        "type": "object",
+        "properties": {
+          "transactionDate": {
+            "type": "string",
+            "description": "For an adjustment, the replacement's value date (checked as a repayment's)"
+          },
+          "transactionAmount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "0 undoes the transaction; more than 0 reverses it and books a repayment of this amount in its place"
+          },
+          "paymentTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The replacement's rail; defaults to the original's"
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The replacement's reference"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "accountNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "checkNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "routingCode": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "receiptNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "bankNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "transactionDate",
+          "transactionAmount"
+        ]
+      },
+      "LoanWaiveInterestRequest": {
+        "type": "object",
+        "properties": {
+          "transactionDate": {
+            "type": "string",
+            "description": "Value date, checked as a repayment's; more than `max-backdate-days` back waits for WAIVEINTERESTPORTION_LOAN_CHECKER"
+          },
+          "transactionAmount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Interest to waive: greater than 0, in whole minor units, not more than the interest outstanding on the value date (403 error.msg.loan.waive.interest.amount.exceeds.outstanding)"
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "transactionDate",
+          "transactionAmount"
+        ]
+      },
+      "LoanCreditBalanceRefundRequest": {
+        "type": "object",
+        "properties": {
+          "transactionDate": {
+            "type": "string",
+            "description": "Value date, checked as a repayment's; more than `max-backdate-days` back waits for CREDITBALANCEREFUND_LOAN_CHECKER"
+          },
+          "transactionAmount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Greater than 0, in whole minor units, not more than the overpayment held on the value date (403 error.msg.loan.refund.amount.exceeds.overpaid)"
+          },
+          "paymentTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The rail the refund goes out by; its clearing account pays it"
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The caller's reference, unique per tenant for good: the same reference again on the same loan answers with the original transaction (`changes.duplicate: true`), on another loan 403 error.msg.loan.transaction.duplicate.externalId"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "accountNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "checkNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "routingCode": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "receiptNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "bankNumber": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Fineract payment detail: accepted and kept in the command log"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "transactionDate",
+          "transactionAmount"
+        ]
+      },
+      "LoanWriteOffRequest": {
+        "type": "object",
+        "properties": {
+          "transactionDate": {
+            "type": "string",
+            "description": "Not after the business date, not before the disbursement nor the last repayment, waiver or refund (403); more than `max-backdate-days` back waits for WRITEOFF_LOAN_CHECKER"
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          },
+          "writeoffReasonId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "A code value id (FR-WO-01), stored for the write-off register; not checked until the codes module lands [A version]"
+          }
+        },
+        "required": [
+          "transactionDate"
+        ]
+      },
+      "LoanUndoWriteOffRequest": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
       }
     },
     "parameters": {

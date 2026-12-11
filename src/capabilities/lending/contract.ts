@@ -20,7 +20,7 @@ import { queryEntries, type Datatable, type QueriedEntry } from '../../kernel/at
 import { findCharge, listCharges } from './charges/store.js';
 import type { Charge } from './charges/types.js';
 import { findProduct, listProducts, listVersions, type LoanProduct, type LoanProductVersion } from './products/store.js';
-import { findLoan } from './loans/store.js';
+import { findLoan, findTransactionByExternalId } from './loans/store.js';
 import { loanIdByExternalId, loanView, loanViews, type LoanView, type LoanViewOptions } from './loans/view.js';
 
 export { chargeAmount, ChargeCalculationError, type ChargeBase, type ChargeTerms } from './charges/calculator.js';
@@ -63,21 +63,43 @@ export { allocateRepayment, COMPONENT_ORDER, outstandingOf, SCHEDULE_COMPONENTS,
 export { LOAN_COMPONENTS, loanEngine, loanPostings } from './engine/engine.js';
 export {
   accrualEvent,
+  allocatedTransactionEvent,
   disbursementEvent,
   LOAN_EVENT_TYPES,
   LoanEventError,
+  reallocatedRepaymentEvent,
+  reallocationEvent,
   refundEvent,
   repaymentEvent,
+  transactionReversalEvent,
+  settlementEvent,
   statusMoveAfter,
   totalOutstanding,
   transitionEvent,
   undoDisbursalEvent,
   waiveInterestEvent,
+  undoWriteOffEvent,
   writeOffEvent,
   type DisbursementData,
   type LoanAccount,
   type LoanEventType
 } from './engine/events.js';
+export {
+  portionsDelta,
+  REPLAY_PARTS,
+  REPLAY_KINDS,
+  replayOrder,
+  replayRepayments,
+  replayTransactions,
+  repaymentMovements,
+  transactionMovements,
+  type Portions,
+  type Replay,
+  type ReplayedTransaction,
+  type ReplayKind,
+  type ReplayPart,
+  type ReplayTransaction
+} from './engine/replay.js';
 export { LOAN_STATUS, LOAN_STATUS_ENUM, LOAN_STATUS_MACHINE, REPAYABLE_STATUSES, type LoanStatusCode } from './engine/status.js';
 export {
   ALLOCATION_STRATEGY_CODES,
@@ -118,6 +140,13 @@ export const readLoan = (tenantKey: string, id: number, options: LoanViewOptions
 
 export const readLoanIdByExternalId = (tenantKey: string, externalId: string): Promise<number | undefined> =>
   lendingRead(tenantKey, (tx) => loanIdByExternalId(tx, externalId));
+
+/** The transaction with this external id: on this loan, or undefined (compat: reversal by reference, FR-TXN-05). */
+export const readLoanTransactionIdByExternalId = (tenantKey: string, loanId: number, externalId: string): Promise<number | undefined> =>
+  lendingRead(tenantKey, async (tx) => {
+    const found = await findTransactionByExternalId(tx, externalId);
+    return found && found.loanId === loanId ? found.id : undefined;
+  });
 
 export const readLoans = (
   tenantKey: string,

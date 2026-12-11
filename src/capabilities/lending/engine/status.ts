@@ -52,6 +52,8 @@ export const LOAN_STATUS_MACHINE: StatusMachine = Object.freeze({
     settleOverpayment: { from: [OVERPAID], to: CLOSED, closes: true },
     /** A reversal leaves something owed again. */
     reopen: { from: [CLOSED, OVERPAID], to: ACTIVE, reopens: true },
+    /** An overpayment refund undone: nothing is owed, but the overpayment is held again. */
+    reopenOverpaid: { from: [CLOSED], to: OVERPAID, reopens: true },
     writeOff: { from: [ACTIVE], to: WRITTEN_OFF, closes: true, refusal: 'error.msg.loan.writeoff.not.allowed' },
     undoWriteOff: { from: [WRITTEN_OFF], to: ACTIVE, reopens: true }
   })

@@ -190,7 +190,16 @@ describe('kernel/accounting posting engine (P3)', function () {
   describe('rules and role resolution (FR-ACC-03, BR-ACC-04)', function () {
     it('seeds the posting matrix for the three accounting rules', async function () {
       const rows = await owner((tx) => tx.query<{ accounting_rule: string; n: string }>('SELECT accounting_rule, count(*) AS n FROM posting_rule GROUP BY 1 ORDER BY 1'));
-      expect(rows.map((r) => `${r.accounting_rule}:${r.n}`)).to.deep.equal(['ACCRUAL_PERIODIC:22', 'ACCRUAL_UPFRONT:22', 'CASH:10']);
+      // Kernel migration 0008 adds REPAYMENT_ADJUSTMENT, the mirror of REPAYMENT's five parts, to each.
+      expect(rows.map((r) => `${r.accounting_rule}:${r.n}`)).to.deep.equal(['ACCRUAL_PERIODIC:27', 'ACCRUAL_UPFRONT:27', 'CASH:15']);
+      const mirrored = await owner((tx) =>
+        tx.query<{ n: string }>(
+          `SELECT count(*) AS n FROM posting_rule a JOIN posting_rule r
+              ON r.accounting_rule = a.accounting_rule AND r.part = a.part AND r.event = 'REPAYMENT'
+           WHERE a.event = 'REPAYMENT_ADJUSTMENT' AND a.debit_role = r.credit_role AND a.credit_role = r.debit_role`
+        )
+      );
+      expect(Number(mirrored[0]!.n)).to.equal(15);
     });
 
     it('books a disbursement to the loan portfolio from the fund source', async function () {

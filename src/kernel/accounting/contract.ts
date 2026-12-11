@@ -49,6 +49,7 @@ export {
 } from './gl-accounts.js';
 export { ACCOUNTING_COMMANDS } from './register.js';
 export { closureNotFound, type GlClosure } from './closures.js';
+export { loanRoleBalances } from './ledger.js';
 export { JOURNAL_ORDER_BY, type JournalLine, type JournalOrderBy, type JournalPage, type JournalQuery, type JournalSide, type TrialBalanceRow } from './ledger.js';
 export {
   closedUntil,

@@ -63,6 +63,8 @@ This follows Fineract's approach ([V] `LoanAccountDomainServiceJpa.makeRepayment
 
 [R] Limit: a backdate further than `max_backdate_days` (tenant config, default 31) requires maker-checker.
 
+[V] Built P3 2026-12-11 (`src/capabilities/lending/engine/replay.ts`, `loans/transactions.ts`). The replay runs from the first repayment, which gives the same result as running from D. A re-allocated transaction keeps its id; its allocation is versioned, with every earlier version kept (`loan_transaction_reallocation`). The delta posts as REPAYMENT (parts that grew) and REPAYMENT_ADJUSTMENT (the mirror of REPAYMENT, for parts that shrank), both sourced to the transaction, so undoing it later reverses its adjustments too. The limit is the tenant setting `max-backdate-days`, default 3 (decided 2026-12-11), shared with disbursements.
+
 ## 3. Accounting engine
 
 ```mermaid

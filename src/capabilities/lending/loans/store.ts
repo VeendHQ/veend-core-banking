@@ -18,7 +18,8 @@ export const LOAN_TRANSACTION_TYPE = Object.freeze({
   WAIVE_INTEREST: 4,
   REPAYMENT_AT_DISBURSEMENT: 5,
   WRITEOFF: 6,
-  ACCRUAL: 10
+  ACCRUAL: 10,
+  CREDIT_BALANCE_REFUND: 20
 } as const);
 
 /** Fineract's `LoanTransactionEnumData` per type: [code suffix, value]. [A version] the display values. */
@@ -28,7 +29,8 @@ export const LOAN_TRANSACTION_TYPES: Readonly<Record<number, { code: string; val
   4: { code: 'loanTransactionType.waiver', value: 'Waive interest' },
   5: { code: 'loanTransactionType.repaymentAtDisbursement', value: 'Repayment (at time of disbursement)' },
   6: { code: 'loanTransactionType.writeOff', value: 'Write-Off' },
-  10: { code: 'loanTransactionType.accrual', value: 'Accrual' }
+  10: { code: 'loanTransactionType.accrual', value: 'Accrual' },
+  20: { code: 'loanTransactionType.creditBalanceRefund', value: 'Credit Balance Refund' }
 });
 
 export interface LoanRecord {
@@ -80,6 +82,8 @@ export interface LoanTransaction {
   externalId?: string;
   reversed: boolean;
   reversedOn?: string;
+  /** 1 as booked; each replay that changed the allocation adds one (lending migration 0004). */
+  allocationVersion: number;
   createdBy: string;
   createdAt: Date;
 }
@@ -287,19 +291,37 @@ interface TransactionRow {
   external_id: string | null;
   reversed: boolean;
   reversed_on: string | null;
+  allocation_version: number;
   created_by: string;
   created_at: Date;
 }
 
 /** The loan's transactions in Fineract's order: by date, then as they were made. */
 export async function loanTransactions(tx: TxHandle, loanId: number, currency: string): Promise<LoanTransaction[]> {
+  return selectTransactions(tx, 'loan_id = $1', [loanId], currency);
+}
+
+/** One transaction of a loan; `lock` takes its row for the rest of the transaction. */
+export async function findLoanTransaction(tx: TxHandle, loanId: number, id: number, currency: string, options: { lock?: boolean } = {}): Promise<LoanTransaction | undefined> {
+  if (options.lock) await tx.query('SELECT id FROM loan_transaction WHERE id = $1 AND loan_id = $2 FOR UPDATE', [id, loanId]);
+  const [t] = await selectTransactions(tx, 'id = $1 AND loan_id = $2', [id, loanId], currency);
+  return t;
+}
+
+/** The transaction with this external id, on any loan (BR-TXN-01: external ids are unique per tenant). */
+export async function findTransactionByExternalId(tx: TxHandle, externalId: string): Promise<{ id: number; loanId: number; type: number } | undefined> {
+  const [row] = await tx.query<{ id: string; loan_id: string; type: number }>('SELECT id, loan_id, type FROM loan_transaction WHERE external_id = $1', [externalId]);
+  return row ? { id: Number(row.id), loanId: Number(row.loan_id), type: row.type } : undefined;
+}
+
+async function selectTransactions(tx: TxHandle, where: string, params: BindValue[], currency: string): Promise<LoanTransaction[]> {
   const rows = await tx.query<TransactionRow>(
     `SELECT id, loan_id, type, ${DATE('transaction_date')}, amount::text AS amount, principal_portion::text AS principal_portion,
             interest_portion::text AS interest_portion, fee_portion::text AS fee_portion, penalty_portion::text AS penalty_portion,
             overpayment_portion::text AS overpayment_portion, outstanding_after::text AS outstanding_after, payment_type_id, external_id,
-            reversed, ${DATE('reversed_on')}, created_by, created_at
-       FROM loan_transaction WHERE loan_id = $1 ORDER BY transaction_date, id`,
-    [loanId]
+            reversed, ${DATE('reversed_on')}, allocation_version, created_by, created_at
+       FROM loan_transaction WHERE ${where} ORDER BY transaction_date, id`,
+    params
   );
   const money = (v: string) => Money.fromDb(v, currency);
   return rows.map((r) => ({
@@ -318,6 +340,7 @@ export async function loanTransactions(tx: TxHandle, loanId: number, currency: s
     ...(r.external_id !== null ? { externalId: r.external_id } : {}),
     reversed: r.reversed,
     ...(r.reversed_on !== null ? { reversedOn: r.reversed_on } : {}),
+    allocationVersion: r.allocation_version,
     createdBy: r.created_by,
     createdAt: r.created_at
   }));
@@ -331,4 +354,98 @@ export async function reverseTransactions(tx: TxHandle, ids: readonly number[], 
     onDate,
     commandId
   ]);
+}
+
+/**
+ * A replay's new allocation for a transaction (lending migration 0004): the next allocation version, by
+ * this command. The trigger keeps the allocation it replaces.
+ */
+export async function reallocateTransaction(
+  tx: TxHandle,
+  t: Pick<LoanTransaction, 'id' | 'allocationVersion'>,
+  allocation: { principal: Money; interest: Money; fee: Money; penalty: Money; overpayment: Money; outstandingAfter: Money },
+  commandId: number
+): Promise<void> {
+  const changed = await tx.execute(
+    `UPDATE loan_transaction
+        SET principal_portion = $3, interest_portion = $4, fee_portion = $5, penalty_portion = $6, overpayment_portion = $7,
+            outstanding_after = $8, allocation_version = allocation_version + 1, reallocated_by_command = $9
+      WHERE id = $1 AND allocation_version = $2 AND NOT reversed`,
+    [
+      t.id,
+      t.allocationVersion,
+      allocation.principal.toDb(),
+      allocation.interest.toDb(),
+      allocation.fee.toDb(),
+      allocation.penalty.toDb(),
+      allocation.overpayment.toDb(),
+      allocation.outstandingAfter.toDb(),
+      commandId
+    ]
+  );
+  if (changed !== 1) throw new Error(`Loan transaction ${t.id} changed while it was being re-allocated`);
+}
+
+/** What repayments paid and waivers waived on each installment, and when each was settled (BR-TXN-08). */
+export async function saveInstallmentPayments(
+  tx: TxHandle,
+  loanId: number,
+  installments: readonly {
+    number: number;
+    paid: Readonly<Record<'PRINCIPAL' | 'INTEREST' | 'FEE' | 'PENALTY', Money>>;
+    waived: Readonly<Record<'PRINCIPAL' | 'INTEREST' | 'FEE' | 'PENALTY', Money>>;
+    completedOn?: string | null;
+  }[]
+): Promise<void> {
+  for (const i of installments) {
+    if (!i.waived.PRINCIPAL.isZero()) throw new Error(`Installment ${i.number}: principal cannot be waived`);
+    await tx.execute(
+      `UPDATE loan_installment
+          SET principal_paid = $3, interest_paid = $4, fee_paid = $5, penalty_paid = $6,
+              interest_waived = $7, fee_waived = $8, penalty_waived = $9,
+              completed_on = CASE WHEN $10::boolean THEN $11::date ELSE completed_on END
+        WHERE loan_id = $1 AND number = $2`,
+      [
+        loanId,
+        i.number,
+        i.paid.PRINCIPAL.toDb(),
+        i.paid.INTEREST.toDb(),
+        i.paid.FEE.toDb(),
+        i.paid.PENALTY.toDb(),
+        i.waived.INTEREST.toDb(),
+        i.waived.FEE.toDb(),
+        i.waived.PENALTY.toDb(),
+        i.completedOn !== undefined,
+        i.completedOn ?? null
+      ]
+    );
+  }
+}
+
+/**
+ * Write off what each installment still owes (`amounts` by installment number), or with `undo` put back
+ * what a write-off took (each installment's written-off amounts back to zero: a write-off is the only
+ * writer of those columns, and a loan is written off at most once at a time).
+ */
+export async function saveWrittenOff(
+  tx: TxHandle,
+  loanId: number,
+  amounts: readonly { number: number; parts: Readonly<Record<'PRINCIPAL' | 'INTEREST' | 'FEE' | 'PENALTY', Money>> }[] | 'undo'
+): Promise<void> {
+  if (amounts === 'undo') {
+    await tx.execute(
+      'UPDATE loan_installment SET principal_written_off = 0, interest_written_off = 0, fee_written_off = 0, penalty_written_off = 0 WHERE loan_id = $1',
+      [loanId]
+    );
+    return;
+  }
+  for (const i of amounts) {
+    await tx.execute(
+      `UPDATE loan_installment
+          SET principal_written_off = principal_written_off + $3, interest_written_off = interest_written_off + $4,
+              fee_written_off = fee_written_off + $5, penalty_written_off = penalty_written_off + $6
+        WHERE loan_id = $1 AND number = $2`,
+      [loanId, i.number, i.parts.PRINCIPAL.toDb(), i.parts.INTEREST.toDb(), i.parts.FEE.toDb(), i.parts.PENALTY.toDb()]
+    );
+  }
 }

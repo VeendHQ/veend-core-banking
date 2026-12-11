@@ -520,3 +520,6 @@ export const undoDisburseLoan = defineCommand({
 
 export const LOAN_COMMANDS = [createLoan, approveLoan, undoApproveLoan, rejectLoan, withdrawLoan, disburseLoan, undoDisburseLoan];
 
+/** For the loan transaction commands (transactions.ts). */
+export { apply, engine, loanEvent, loanResult, lockLoan, notBefore, notFuture, source, statusData };
+

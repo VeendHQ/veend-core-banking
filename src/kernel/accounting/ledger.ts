@@ -10,6 +10,7 @@
  * - Balances come from `gl_balance` (stripes summed); the trial balance as of a date sums the lines.
  */
 
+import { Money } from '../../platform/money/index.js';
 import type { TxHandle } from '../../platform/tx/index.js';
 
 /** A query parameter these queries bind. */
@@ -311,4 +312,17 @@ function subtract(a: string, b: string): string {
   const negative = diff < 0n;
   const digits = (negative ? -diff : diff).toString().padStart(7, '0');
   return `${negative ? '-' : ''}${digits.slice(0, -6)}.${digits.slice(-6)}`;
+}
+
+/**
+ * A loan's ledger by posting role: the net debit of its lines on each role (`journal_line.loan_id`), in its
+ * currency. What a receivable role holds is what was booked and not yet settled, e.g. INTEREST_RECEIVABLE
+ * is interest accrued and unpaid. Runs in the caller's transaction (any capability can read the ledger).
+ */
+export async function loanRoleBalances(tx: TxHandle, loanId: number, currency: string): Promise<Map<string, Money>> {
+  const rows = await tx.query<{ role: string; net: string }>(
+    'SELECT role, sum(debit - credit)::text AS net FROM journal_line WHERE loan_id = $1 AND role IS NOT NULL GROUP BY role',
+    [loanId]
+  );
+  return new Map(rows.map((r) => [r.role, Money.fromDb(r.net, currency)]));
 }

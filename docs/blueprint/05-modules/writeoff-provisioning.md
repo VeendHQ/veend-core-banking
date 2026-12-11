@@ -1,6 +1,6 @@
 # Module: Write-off, Recovery, Charge-off and Provisioning
 
-> Phase: P4 · Priority: P0 (fixes DF-04) · Status: Spec draft
+> Phase: P4 · Priority: P0 (fixes DF-04) · Status: Write-off and undo built in P3 (2026-12-11; see [loan-transactions](loan-transactions.md) §14); recovery, charge-off and provisioning to come
 > Capability: **Credit risk (owns the single classification engine for loans and overdrafts, provisioning and ECL)** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `LoanTransactionsApiResource` commands `writeoff`, `undowriteoff`, `recoverypayment`, `chargeOff`, `undoChargeOff` ([V] `:592-610`); `ChargeOffLoanCommandHandler`; `AccrualBasedAccountingProcessorForLoan.createJournalEntriesForWriteOffs` (`:1379`), `createJournalEntriesForRecoveryRepayments` (`:1983`); `ProvisioningCriteria`, `ProvisioningCategory` (seed: STANDARD, SUB-STANDARD, DOUBTFUL, LOSS; [V] `0002_initial_data.xml:10141-10156`), `ProvisioningEntry`
 > veend-tenant touchpoints: `jobs.writeOffLoan` (local flag only), `jobs.insuranceClaimed` (local only), `markLoanDefaulted` ([V] D2.3 F7)
@@ -17,7 +17,7 @@ This module recognises credit losses correctly in the books. It covers:
 
 | ID | Requirement |
 |---|---|
-| FR-WO-01 | **Write-off** a loan (status 300 → 601) as of a date, with a reason code and note. All outstanding principal, interest, fees and penalties are written off |
+| FR-WO-01 | **Write-off** a loan (status 300 → 601) as of a date, with a reason code and note. All outstanding principal, interest, fees and penalties are written off. Decided 2026-12-11: the loss *posted* is only what was booked and is unpaid; interest never accrued (ACCRUAL_PERIODIC) is dropped without a posting |
 | FR-WO-02 | **Undo write-off** (the latest one, if no recoveries posted after it) |
 | FR-WO-03 | **Recovery repayment** on a 601 loan: amount, value date, payment type (incl. `INSURANCE`), external ref. Income goes to INCOME_FROM_RECOVERY. Idempotent like repayments |
 | FR-WO-04 | **Charge-off** (status stays 300, flag `charged_off`), with GL reclassification per Fineract's charge-off accounts. Optional in MVP (enabled per tenant) [A] |

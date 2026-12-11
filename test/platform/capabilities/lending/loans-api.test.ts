@@ -35,6 +35,7 @@ type Txn = { id: number; type: { code: string; disbursement: boolean; repaymentA
 
 const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const asArray = (iso: string) => iso.split('-').map(Number);
+const kobo = (n: number) => Math.round(n * 100);
 
 describe('capabilities/lending loans over HTTP (P3)', function () {
   function testAuthenticator(req: Request, _res: Response, next: NextFunction): void {
@@ -576,6 +577,515 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
       ]).expect(400);
       const codes = (res.body as ErrorBody).errors!.map((e) => e.userMessageGlobalisationCode);
       expect(codes).to.include.members(['validation.msg.batch.requestId.duplicate', 'validation.msg.batch.method.invalid', 'validation.msg.batch.relativeUrl.cannot.be.blank', 'validation.msg.batch.reference.invalid']);
+    });
+  });
+
+  describe('repayments (T1, T2; loan-transactions.md)', function () {
+    const ops = as('READ_CONFIGURATION,UPDATE_CONFIGURATION', 'BEARER', 'ops');
+    type Portion = { principalPortion: number; interestPortion: number; feeChargesPortion: number; penaltyChargesPortion: number; overpaymentPortion: number; amount: number; manuallyReversed: boolean; outstandingLoanBalance: number };
+    const lending = <T>(fn: (tx: TxHandle) => Promise<T>) => withTenantTx(TENANT, () => withCapability('lending', fn));
+
+    /** An active loan: submitted, approved and disbursed two days ago. */
+    const active = async (externalId?: string) => {
+      const id = await create(externalId ? { externalId } : {});
+      await approve(id).expect(200);
+      await disburse(id, { paymentTypeId: 1 }).expect(200);
+      return id;
+    };
+    const repay = (id: number, amount: number, body: object = {}, who = veend) =>
+      who.post(`/loans/${id}/transactions?command=repayment`, { transactionDate: businessDate, transactionAmount: amount, paymentTypeId: 1, ...dated, ...body });
+    const undo = (id: number, txId: number | string, body: object = {}, who = veend) =>
+      who.post(`/loans/${id}/transactions/${txId}?command=undo`, { transactionDate: businessDate, transactionAmount: 0, ...dated, ...body });
+    const txn = async (id: number, txId: number) => (await reader.get(`/loans/${id}/transactions/${txId}`).expect(200)).body as Portion;
+    /** What the ledger holds for one loan transaction, by role (credit positive): its entries and adjustments, net. */
+    const sourced = (txId: number) =>
+      owner(async (tx) => {
+        const rows = await tx.query<{ role: string; net: string }>(
+          `SELECT l.role, sum(l.credit - l.debit)::numeric(19,2)::text AS net FROM journal_line l JOIN journal_entry e ON e.id = l.entry_id
+            WHERE e.source_type = 'LOAN_TRANSACTION' AND e.source_id = $1 GROUP BY l.role HAVING sum(l.credit - l.debit) <> 0 ORDER BY 1`,
+          [txId]
+        );
+        return Object.fromEntries(rows.map((r) => [r.role, Number(r.net)]));
+      });
+
+    before(async function () {
+      await ops.put('/configurations/1', { enabled: true, value: 3 }).expect(200);
+    });
+
+    it('takes a repayment: allocated fees, interest, principal; Fineract\'s answer; ledger balanced (T1)', async function () {
+      const id = await active();
+      const res = await repay(id, 10000, { note: 'payoff part' }).expect(200);
+      expect(res.body).to.include({ loanId: id, clientId, officeId: 1 });
+      expect(res.body.resourceId).to.be.a('number');
+      expect(res.body.changes).to.include({ transactionAmount: 10000, interestPortion: 5000, overpaymentPortion: 0, note: 'payoff part' });
+      expect(res.body.changes.transactionDate).to.equal(businessDate);
+      const fee = res.body.changes.feeChargesPortion as number;
+      expect(kobo(fee + 5000 + res.body.changes.principalPortion)).to.equal(kobo(10000));
+
+      const t = await txn(id, res.body.resourceId);
+      expect(t).to.include({ amount: 10000, interestPortion: 5000, feeChargesPortion: fee, manuallyReversed: false });
+      expect((t as unknown as { type: { code: string } }).type.code).to.equal('loanTransactionType.repayment');
+      const l = await loan(id);
+      expect(l.summary).to.include({ totalRepayment: 10500, interestPaid: 5000 });
+      expect(kobo(l.summary.totalOutstanding)).to.equal(kobo(107000.01));
+      expect(l.repaymentSchedule.periods[1]).to.include({ interestPaid: 5000, feeChargesPaid: fee });
+
+      expect(await sourced(res.body.resourceId)).to.deep.equal({
+        FEES_RECEIVABLE: fee,
+        FUND_SOURCE: -10000,
+        INTEREST_RECEIVABLE: 5000,
+        LOAN_PORTFOLIO: Number((10000 - 5000 - fee).toFixed(2))
+      });
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('books the same request once, and an external id once for good (FR-TXN-02, BR-TXN-01)', async function () {
+      const id = await active();
+      const first = await repay(id, 1234).expect(200);
+      const again = await repay(id, 1234).expect(200);
+      expect(again.headers['x-served-from-cache']).to.equal('true');
+      expect(again.body.resourceId).to.equal(first.body.resourceId);
+
+      const ref = await repay(id, 2000, { externalId: 'RRR-100' }).expect(200);
+      const dup = await repay(id, 2500, { externalId: 'RRR-100' }).expect(200);
+      expect(dup.body.resourceId).to.equal(ref.body.resourceId);
+      expect(dup.body.changes).to.include({ duplicate: true, transactionAmount: 2000 });
+      const repayments = ((await loan(id)).transactions as Txn[]).filter((t) => t.type.code === 'loanTransactionType.repayment');
+      expect(repayments).to.have.length(2);
+
+      const other = await active();
+      expect(firstCode(await repay(other, 2000, { externalId: 'RRR-100' }).expect(403))).to.equal('error.msg.loan.transaction.duplicate.externalId');
+      // OAuth2 callers send an Idempotency-Key.
+      expect(firstCode(await repay(other, 10, {}, admin).expect(400))).to.equal('error.msg.idempotency.key.required');
+      await repay(other, 10, {}, admin).set('Idempotency-Key', 'pay-other-10').expect(200);
+    });
+
+    it('refuses a loan not active, a future date, a date before disbursement, a bad amount or payment type (BR-TXN-02, -03, -05)', async function () {
+      const pending = await create();
+      expect(firstCode(await repay(pending, 100).expect(403))).to.equal('error.msg.loan.repayment.not.allowed');
+      const id = await active();
+      expect(firstCode(await repay(id, 101, { transactionDate: addDays(businessDate, 1) }).expect(403))).to.equal('error.msg.loan.transaction.cannot.be.a.future.date');
+      expect(firstCode(await repay(id, 102, { transactionDate: addDays(bookedOn, -1) }).expect(403))).to.equal('error.msg.loan.transaction.cannot.be.before.disbursement.date');
+      expect(firstCode(await repay(id, 0).expect(400))).to.equal('validation.msg.loan.transaction.transactionAmount.not.greater.than.zero');
+      expect(firstCode(await repay(id, 10.005).expect(400))).to.equal('validation.msg.loan.transaction.transactionAmount.not.in.currency.digits');
+      expect(firstCode(await repay(id, 103, { paymentTypeId: 999 }).expect(404))).to.equal('error.msg.payment.type.invalid');
+      expect(firstCode(await veend.post(`/loans/${id}/transactions?command=chargeback`, {}).expect(400))).to.equal('validation.msg.loan.transaction.command.is.not.one.of.expected.enumerations');
+      await repay(id, 104, {}, as('READ_LOAN', 'BASIC')).expect(403);
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('re-allocates later repayments when an earlier-dated one arrives, posting only the difference (FR-TXN-04)', async function () {
+      const id = await active();
+      const late = (await repay(id, 5000).expect(200)).body.resourceId as number;
+      const before = await txn(id, late);
+      const fee = before.feeChargesPortion;
+      expect(before).to.include({ interestPortion: Number((5000 - fee).toFixed(2)), principalPortion: 0 });
+
+      const early = (await repay(id, 5000.5, { transactionDate: bookedOn }).expect(200)).body.resourceId as number;
+      const e = await txn(id, early);
+      const l8 = await txn(id, late);
+      // As if the earlier-dated repayment had come first: it pays the fee and most of the interest, the
+      // later one the rest of the interest and then principal.
+      const two = (n: number) => Number(n.toFixed(2));
+      expect(e).to.include({ feeChargesPortion: fee, interestPortion: two(5000.5 - fee), principalPortion: 0 });
+      expect(l8).to.include({ feeChargesPortion: 0, interestPortion: two(fee - 0.5), principalPortion: two(5000.5 - fee), amount: 5000 });
+      expect(kobo(l8.outstandingLoanBalance)).to.equal(kobo(100000 - (5000.5 - fee)));
+
+      // The later repayment's entries net to its new allocation; nothing was reversed or edited.
+      expect(await sourced(late)).to.deep.equal({ FUND_SOURCE: -5000, INTEREST_RECEIVABLE: two(fee - 0.5), LOAN_PORTFOLIO: two(5000.5 - fee) });
+      const kept = await lending((tx) =>
+        tx.query<{ allocation_version: number; interest_portion: string }>(
+          'SELECT r.allocation_version, r.interest_portion::text FROM loan_transaction_reallocation r WHERE r.transaction_id = $1',
+          [late]
+        )
+      );
+      expect(kept).to.deep.equal([{ allocation_version: 1, interest_portion: (5000 - fee).toFixed(6) }]);
+      const reversals = await owner((tx) =>
+        tx.query<{ n: string }>("SELECT count(*) AS n FROM journal_entry WHERE source_type = 'LOAN_TRANSACTION' AND source_id = $1 AND reverses_entry_id IS NOT NULL", [late])
+      );
+      expect(Number(reversals[0]!.n)).to.equal(0);
+      expect((await roles(id)).INTEREST_RECEIVABLE).to.equal(10000);
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('gives the same allocations, balances and ledger whatever order repayments arrive in (BR-TXN-06)', async function () {
+      const [a, b] = [await active(), await active()];
+      const on = [bookedOn, addDays(bookedOn, 1), businessDate];
+      const amounts = [3000, 7000.25, 41000];
+      for (const n of [0, 1, 2]) await repay(a, amounts[n]!, { transactionDate: on[n], note: `a${n}` }).expect(200);
+      for (const n of [2, 0, 1]) await repay(b, amounts[n]!, { transactionDate: on[n], note: `b${n}` }).expect(200);
+      const shape = async (id: number) => {
+        const l = await loan(id);
+        const ts = (l.transactions as Array<Portion & { date: number[]; type: { code: string } }>)
+          .filter((t) => t.type.code === 'loanTransactionType.repayment')
+          .map((t) => [t.date.join('-'), t.amount, t.principalPortion, t.interestPortion, t.feeChargesPortion, t.outstandingLoanBalance])
+          .sort();
+        return { ts, summary: l.summary.totalOutstanding, periods: l.repaymentSchedule.periods.map((p: Period) => p.totalOutstandingForPeriod), roles: await roles(id) };
+      };
+      expect(await shape(b)).to.deep.equal(await shape(a));
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('settles a loan, refuses more, and undoes the repayment: reversed, contra entries, reopened (T2, FR-TXN-05)', async function () {
+      const id = await active();
+      const owed = (await loan(id)).summary.totalOutstanding as number;
+      const paid = await repay(id, owed, { transactionDate: addDays(bookedOn, 1) }).expect(200);
+      expect(paid.body.changes.status).to.include({ id: 600 });
+      let l = await loan(id);
+      expect(l.status).to.include({ id: 600, closedObligationsMet: true });
+      expect(l.timeline.closedOnDate).to.deep.equal(asArray(addDays(bookedOn, 1)));
+      expect(l.repaymentSchedule.periods.slice(1).every((p: Period) => p.complete)).to.equal(true);
+      expect(firstCode(await repay(id, 1).expect(403))).to.equal('error.msg.loan.repayment.not.allowed');
+
+      const res = await undo(id, paid.body.resourceId).expect(200);
+      expect(res.body).to.include({ loanId: id, resourceId: paid.body.resourceId });
+      l = await loan(id);
+      expect(l.status.id).to.equal(300);
+      expect(l.timeline).to.not.have.property('closedOnDate');
+      expect(l.summary.totalOutstanding).to.equal(owed);
+      expect(l.repaymentSchedule.periods.slice(1).some((p: Period) => p.complete)).to.equal(false);
+      expect((await txn(id, paid.body.resourceId)).manuallyReversed).to.equal(true);
+      expect(await sourced(paid.body.resourceId)).to.deep.equal({});
+
+      expect(firstCode(await undo(id, paid.body.resourceId).expect(403))).to.equal('error.msg.loan.transaction.is.reversed');
+      const disbursement = (l.transactions as Txn[]).find((t) => t.type.disbursement)!;
+      expect(firstCode(await undo(id, disbursement.id).expect(403))).to.equal('error.msg.loan.transaction.update.not.allowed');
+      expect(firstCode(await undo(id, 99999999).expect(404))).to.equal('error.msg.loan.transaction.id.invalid');
+      expect(firstCode(await veend.post(`/loans/${id}/transactions/${paid.body.resourceId}?command=chargeback`, {}).expect(400))).to.equal(
+        'validation.msg.loan.transaction.command.is.not.one.of.expected.enumerations'
+      );
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('undoes by external id, re-allocating the repayments after it', async function () {
+      const id = await active();
+      await repay(id, 4000, { transactionDate: bookedOn, externalId: 'PSK-7' }).expect(200);
+      const after = (await repay(id, 4000.75).expect(200)).body.resourceId as number;
+      const fee = (await txn(id, after)).feeChargesPortion;
+      expect(fee).to.equal(0);
+      await veend.post(`/loans/${id}/transactions/external-id/PSK-7?command=undo`, { transactionDate: businessDate, transactionAmount: 0, ...dated }).expect(200);
+      // The later repayment now pays the first installment's fee and interest first.
+      expect((await txn(id, after)).feeChargesPortion).to.be.greaterThan(0);
+      expect(firstCode(await veend.post(`/loans/${id}/transactions/external-id/NOPE?command=undo`, { transactionDate: businessDate, transactionAmount: 0, ...dated }).expect(404))).to.equal(
+        'error.msg.loan.transaction.id.invalid'
+      );
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('holds an overpayment, and an adjustment to the exact amount closes the loan (FR-TXN-06)', async function () {
+      const id = await active();
+      const owed = (await loan(id)).summary.totalOutstanding as number;
+      const over = await repay(id, Number((owed + 100).toFixed(2))).expect(200);
+      expect(over.body.changes).to.include({ overpaymentPortion: 100 });
+      expect(over.body.changes.status).to.include({ id: 700 });
+      expect((await roles(id)).OVERPAYMENT).to.equal(-100);
+
+      const adjusted = await veend
+        .post(`/loans/${id}/transactions/${over.body.resourceId}`, { transactionDate: businessDate, transactionAmount: owed, ...dated })
+        .expect(200);
+      expect(adjusted.body.resourceId).to.not.equal(over.body.resourceId);
+      expect(adjusted.body.changes).to.include({ reversedTransactionId: over.body.resourceId });
+      const l = await loan(id);
+      expect(l.status.id).to.equal(600);
+      expect((await roles(id)).OVERPAYMENT ?? 0).to.equal(0);
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    describe('checks (BR-TXN-02, BR-TXN-07)', function () {
+      const checker = as('REPAYMENT_LOAN_CHECKER,ADJUST_LOAN_CHECKER,READ_LOAN', 'BEARER', 'checker');
+      after(async function () {
+        await ops.put('/configurations/1', { enabled: true, value: 3 }).expect(200);
+        await ops.put('/configurations/2', { enabled: true, value: 30 }).expect(200);
+      });
+
+      it('holds a repayment dated beyond max-backdate-days for a checker, who releases it', async function () {
+        const id = await active();
+        await ops.put('/configurations/1', { value: 1 }).expect(200);
+        const held = await repay(id, 777, { transactionDate: bookedOn }).expect(200);
+        expect(held.body).to.have.keys(['commandId']);
+        const released = await checker.post(`/makercheckers/${held.body.commandId}?command=approve`).expect(200);
+        expect(released.body).to.include({ loanId: id });
+        expect((await txn(id, released.body.resourceId)).amount).to.equal(777);
+        await ops.put('/configurations/1', { value: 3 }).expect(200);
+      });
+
+      it('holds a reversal outside reversal-window-days, and any reversal of a Remita or IPPIS payment', async function () {
+        expect((await ops.get('/configurations/name/reversal-window-days').expect(200)).body).to.include({ id: 2, enabled: true, value: 30 });
+        const id = await active();
+        const old = (await repay(id, 300, { transactionDate: bookedOn }).expect(200)).body.resourceId as number;
+        await ops.put('/configurations/2', { value: 1 }).expect(200);
+        const held = await undo(id, old).expect(200);
+        expect(held.body).to.have.keys(['commandId']);
+        expect((await txn(id, old)).manuallyReversed).to.equal(false);
+        await checker.post(`/makercheckers/${held.body.commandId}?command=approve`).expect(200);
+        expect((await txn(id, old)).manuallyReversed).to.equal(true);
+        await ops.put('/configurations/2', { value: 30 }).expect(200);
+
+        const [remita] = await owner((tx) => tx.query<{ id: string }>("SELECT id FROM payment_type WHERE code = 'REMITA'"));
+        const deduction = (await repay(id, 301, { paymentTypeId: Number(remita!.id) }).expect(200)).body.resourceId as number;
+        expect(Object.keys((await undo(id, deduction).expect(200)).body)).to.deep.equal(['commandId']);
+        // CHECKER_SUPER_USER is never held.
+        await undo(id, deduction, {}, as('ADJUST_LOAN,CHECKER_SUPER_USER,READ_LOAN', 'BEARER', 'super')).expect(200);
+        expect((await txn(id, deduction)).manuallyReversed).to.equal(true);
+        expect(await trialBalance()).to.equal(0);
+      });
+    });
+
+    it('takes repayments in a batch without an enclosing transaction', async function () {
+      const [a, b] = [await active(), await active()];
+      const item = (requestId: number, id: number, amount: number) => ({
+        requestId,
+        method: 'POST',
+        relativeUrl: `loans/${id}/transactions?command=repayment`,
+        body: JSON.stringify({ transactionDate: businessDate, transactionAmount: amount, paymentTypeId: 1, ...dated })
+      });
+      const out = (await veend.post('/batches', [item(1, a, 1500), item(2, b, 2500), item(3, 999999, 10)] as unknown as object).expect(200)).body as Array<{
+        requestId: number;
+        statusCode: number;
+      }>;
+      expect(out.map((i) => [i.requestId, i.statusCode])).to.deep.equal([[1, 200], [2, 200], [3, 404]]);
+      expect(await trialBalance()).to.equal(0);
+    });
+  });
+
+  describe('interest waivers and overpayment refunds (FR-TXN-06, FR-TXN-07)', function () {
+    type Portion = { amount: number; interestPortion: number; principalPortion: number; overpaymentPortion: number; manuallyReversed: boolean; type: { code: string; creditBalanceRefund: boolean } };
+    const active = async () => {
+      const id = await create();
+      await approve(id).expect(200);
+      await disburse(id, { paymentTypeId: 1 }).expect(200);
+      return id;
+    };
+    const post = (id: number, command: string, amount: number, body: object = {}, who = veend) =>
+      who.post(`/loans/${id}/transactions?command=${command}`, { transactionDate: businessDate, transactionAmount: amount, ...dated, ...body });
+    const repay = (id: number, amount: number, body: object = {}) => post(id, 'repayment', amount, { paymentTypeId: 1, ...body });
+    const undo = (id: number, txId: number, body: object = {}) =>
+      veend.post(`/loans/${id}/transactions/${txId}?command=undo`, { transactionDate: businessDate, transactionAmount: 0, ...dated, ...body });
+    const txn = async (id: number, txId: number) => (await reader.get(`/loans/${id}/transactions/${txId}`).expect(200)).body as Portion;
+
+    it('waives interest: off the installments in order, income reversed against the receivable', async function () {
+      const id = await active();
+      const res = await post(id, 'waiveinterest', 6000, { note: 'hardship' }).expect(200);
+      expect(res.body.changes).to.include({ transactionAmount: 6000, note: 'hardship' });
+      expect(kobo(res.body.changes.totalOutstanding)).to.equal(kobo(117000.01 - 6000));
+      const t = await txn(id, res.body.resourceId);
+      expect(t).to.include({ amount: 6000, interestPortion: 6000 });
+      expect(t.type.code).to.equal('loanTransactionType.waiver');
+      const l = await loan(id);
+      expect(l.summary).to.include({ interestWaived: 6000 });
+      expect(l.repaymentSchedule.periods.slice(1, 3).map((p: { interestWaived: number }) => p.interestWaived)).to.deep.equal([5000, 1000]);
+      const net = await roles(id);
+      expect(net).to.include({ INTEREST_RECEIVABLE: 9000, INTEREST_ON_LOANS: -9000 });
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('refuses a waiver on a loan not active, beyond the interest owed, or without the permission', async function () {
+      expect(firstCode(await post(await create(), 'waiveinterest', 10).expect(403))).to.equal('error.msg.loan.waive.interest.not.allowed');
+      const id = await active();
+      expect(firstCode(await post(id, 'waiveinterest', 15000.01).expect(403))).to.equal('error.msg.loan.waive.interest.amount.exceeds.outstanding');
+      await post(id, 'waiveinterest', 10, {}, as('REPAYMENT_LOAN,READ_LOAN', 'BASIC')).expect(403);
+      await post(id, 'waiveinterest', 10, {}, as('WAIVEINTERESTPORTION_LOAN', 'BASIC')).expect(200);
+    });
+
+    it('settles a loan after a waiver; undoing the waiver reopens it and re-allocates the repayment', async function () {
+      const id = await active();
+      const waiver = (await post(id, 'waiveinterest', 15000, { transactionDate: bookedOn }).expect(200)).body.resourceId as number;
+      const owed = (await loan(id)).summary.totalOutstanding as number;
+      const paid = (await repay(id, owed).expect(200)).body.resourceId as number;
+      expect((await loan(id)).status.id).to.equal(600);
+      expect((await txn(id, paid)).interestPortion).to.equal(0);
+
+      await undo(id, waiver).expect(200);
+      const l = await loan(id);
+      expect(l.status.id).to.equal(300);
+      expect(l.summary.interestWaived).to.equal(0);
+      expect(kobo(l.summary.totalOutstanding)).to.equal(kobo(15000));
+      // The repayment now pays interest first, as the strategy says.
+      expect((await txn(id, paid)).interestPortion).to.be.greaterThan(0);
+      expect((await roles(id)).INTEREST_ON_LOANS).to.equal(-15000);
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('refuses a backdated repayment that would leave a later waiver waiving interest already paid', async function () {
+      const id = await active();
+      await post(id, 'waiveinterest', 15000).expect(200);
+      expect(firstCode(await repay(id, 1000, { transactionDate: bookedOn }).expect(403))).to.equal('error.msg.loan.transaction.conflicts.with.waiver');
+      expect(firstCode(await repay(id, 1000.5, { transactionDate: businessDate }).expect(200)) ?? 'ok').to.equal('ok');
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('refunds an overpayment in parts, closing on the last; undoing a refund holds it again (700 <-> 600)', async function () {
+      const id = await active();
+      const owed = (await loan(id)).summary.totalOutstanding as number;
+      const over = (await repay(id, Number((owed + 100).toFixed(2))).expect(200)).body.resourceId as number;
+      expect((await loan(id)).status.id).to.equal(700);
+      expect(firstCode(await post(id, 'creditBalanceRefund', 100.01).expect(403))).to.equal('error.msg.loan.refund.amount.exceeds.overpaid');
+
+      const first = await post(id, 'creditBalanceRefund', 40, { paymentTypeId: 1 }).expect(200);
+      expect(first.body.changes).to.include({ transactionAmount: 40, totalOverpaid: 60 });
+      expect(first.body.changes.status).to.include({ id: 700 });
+      const firstTxn = await txn(id, first.body.resourceId);
+      expect(firstTxn).to.include({ amount: 40, overpaymentPortion: 40 });
+      expect(firstTxn.type).to.include({ code: 'loanTransactionType.creditBalanceRefund', creditBalanceRefund: true });
+      expect((await roles(id)).OVERPAYMENT).to.equal(-60);
+
+      const last = (await post(id, 'creditBalanceRefund', 60).expect(200)).body;
+      expect(last.changes.status).to.include({ id: 600 });
+      let l = await loan(id);
+      expect(l.status.id).to.equal(600);
+      expect(l.timeline.closedOnDate).to.deep.equal(asArray(businessDate));
+      expect((await roles(id)).OVERPAYMENT).to.equal(0);
+      expect(firstCode(await post(id, 'creditBalanceRefund', 1).expect(403))).to.equal('error.msg.loan.refund.not.allowed');
+
+      await undo(id, last.resourceId).expect(200);
+      l = await loan(id);
+      expect(l.status.id).to.equal(700);
+      expect(l.timeline).to.not.have.property('closedOnDate');
+      expect((await roles(id)).OVERPAYMENT).to.equal(-60);
+
+      // The overpaying repayment cannot go while a refund of its overpayment stands.
+      expect(firstCode(await undo(id, over).expect(403))).to.equal('error.msg.loan.transaction.conflicts.with.refund');
+      expect(firstCode(await undo(id, first.body.resourceId, { transactionAmount: 10 }).expect(403))).to.equal('error.msg.loan.transaction.update.not.allowed');
+      await undo(id, first.body.resourceId).expect(200);
+      await undo(id, over).expect(200);
+      l = await loan(id);
+      expect(l.status.id).to.equal(300);
+      expect(kobo(l.summary.totalOutstanding)).to.equal(kobo(owed));
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('refuses a refund on a loan that is not overpaid', async function () {
+      const id = await active();
+      expect(firstCode(await post(id, 'creditBalanceRefund', 1).expect(403))).to.equal('error.msg.loan.refund.not.allowed');
+    });
+  });
+
+  describe('write-off (decided 2026-12-11: only what was booked is a loss)', function () {
+    const active = async (productId = 1) => {
+      const id = await create({ productId });
+      await approve(id).expect(200);
+      await disburse(id, { paymentTypeId: 1 }).expect(200);
+      return id;
+    };
+    const command = (id: number, verb: string, body: object = {}, who = veend) => who.post(`/loans/${id}/transactions?command=${verb}`, { ...dated, ...body });
+    const repay = (id: number, amount: number, body: object = {}) =>
+      command(id, 'repayment', { transactionDate: businessDate, transactionAmount: amount, paymentTypeId: 1, ...body });
+    const checker = as('UNDOWRITEOFF_LOAN_CHECKER,READ_LOAN', 'BEARER', 'writeoff-checker');
+    // An operations maker: a held command runs with the maker's stored roles, and no baseline role may undo a write-off.
+    const ops = as('WRITEOFF_LOAN,UNDOWRITEOFF_LOAN,READ_LOAN', 'BASIC', 'writeoff-maker');
+    before(async function () {
+      await withTenantTx(TENANT, async (tx) => {
+        const [role] = await tx.query<{ id: string }>("INSERT INTO role (name, description) VALUES ('RECOVERY_OPS', 'Write-offs') RETURNING id");
+        await tx.execute(
+          "INSERT INTO role_permission (role_id, permission_code) SELECT $1, unnest(ARRAY['WRITEOFF_LOAN', 'UNDOWRITEOFF_LOAN', 'READ_LOAN'])",
+          [role!.id]
+        );
+        await tx.execute("INSERT INTO principal_role (principal_type, principal_id, role_id) VALUES ('SERVICE', 'writeoff-maker', $1)", [role!.id]);
+      });
+    });
+    // BR-WO-03: an undo always waits for a checker; this asks and approves.
+    const undoWriteOff = async (id: number, body: object = {}, who = ops) => {
+      const held = await command(id, 'undowriteoff', body, who).expect(200);
+      expect(held.body).to.have.keys(['commandId']);
+      return checker.post(`/makercheckers/${held.body.commandId}?command=approve`).expect(200);
+    };
+    const reason = async (id: number) =>
+      (await withTenantTx(TENANT, () => withCapability('lending', (tx) => tx.query<{ r: string | null }>('SELECT writeoff_reason_id AS r FROM loan WHERE id = $1', [id]))))[0]!.r;
+
+    it('writes off an accrual-upfront loan: all it owes is a loss, it closes as written off, and takes nothing more', async function () {
+      const id = await active();
+      const paid = (await repay(id, 10000).expect(200)).body.resourceId as number;
+      const res = await command(id, 'writeoff', { transactionDate: businessDate, writeoffReasonId: 7, note: 'uncollectable' }).expect(200);
+      expect(res.body.changes.status).to.include({ id: 601 });
+      expect(res.body.changes).to.include({ notBooked: 0, note: 'uncollectable' });
+      expect(kobo(res.body.changes.writtenOffAmount)).to.equal(kobo(107000.01));
+      expect(kobo(res.body.changes.lossPosted)).to.equal(kobo(107000.01));
+
+      const l = await loan(id);
+      expect(l.status).to.include({ id: 601, closedWrittenOff: true, closed: true });
+      expect(l.timeline.closedOnDate).to.deep.equal(asArray(businessDate));
+      expect(l.summary.totalOutstanding).to.equal(0);
+      expect(kobo(l.summary.totalWrittenOff)).to.equal(kobo(107000.01));
+      const writeOff = (l.transactions as Txn[]).find((t) => t.type.code === 'loanTransactionType.writeOff')!;
+      expect(kobo(writeOff.amount)).to.equal(kobo(107000.01));
+      const net = await roles(id);
+      expect(net).to.include({ LOAN_PORTFOLIO: 0, INTEREST_RECEIVABLE: 0, FEES_RECEIVABLE: 0 });
+      expect(kobo(net.LOSSES_WRITTEN_OFF!)).to.equal(kobo(107000.01));
+      expect(Number(await reason(id))).to.equal(7);
+
+      expect(firstCode(await repay(id, 5).expect(403))).to.equal('error.msg.loan.repayment.not.allowed');
+      expect(firstCode(await veend.post(`/loans/${id}/transactions/${paid}?command=undo`, { transactionDate: businessDate, transactionAmount: 0, ...dated }).expect(403))).to.equal(
+        'error.msg.loan.transaction.adjust.not.allowed'
+      );
+      expect(firstCode(await command(id, 'writeoff', { transactionDate: businessDate }).expect(403))).to.equal('error.msg.loan.writeoff.not.allowed');
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('undoes a write-off once a checker approves: entries reversed, the loan owes again and is active', async function () {
+      const id = await active();
+      await command(id, 'writeoff', { transactionDate: businessDate, writeoffReasonId: 3 }).expect(200);
+      const held = await command(id, 'undowriteoff', { note: 'paid after all' }, ops).expect(200);
+      expect(held.body).to.have.keys(['commandId']);
+      expect((await loan(id)).status.id).to.equal(601);
+      const res = await checker.post(`/makercheckers/${held.body.commandId}?command=approve`).expect(200);
+      expect(res.body.changes.status).to.include({ id: 300 });
+      expect(await reason(id)).to.equal(null);
+      const l = await loan(id);
+      expect(l.status.id).to.equal(300);
+      expect(l.timeline).to.not.have.property('closedOnDate');
+      expect(kobo(l.summary.totalOutstanding)).to.equal(kobo(117000.01));
+      expect(l.summary.totalWrittenOff).to.equal(0);
+      expect((await roles(id)).LOSSES_WRITTEN_OFF).to.equal(0);
+      await repay(id, 100).expect(200);
+      expect(firstCode(await as('UNDOWRITEOFF_LOAN,CHECKER_SUPER_USER', 'BASIC').post(`/loans/${id}/transactions?command=undowriteoff`, {}).expect(403))).to.equal(
+        'error.msg.loan.undo.writeoff.not.allowed'
+      );
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('writes off an accrual-periodic loan: interest never accrued is dropped, not posted', async function () {
+      const created = await admin
+        .post('/loanproducts', {
+          name: 'Periodic advance', shortName: 'Prd', currencyCode: 'NGN', digitsAfterDecimal: 2, inMultiplesOf: 0,
+          principal: 100000, minPrincipal: 10000, maxPrincipal: 500000, numberOfRepayments: 3, minNumberOfRepayments: 1, maxNumberOfRepayments: 6,
+          repaymentEvery: 1, repaymentFrequencyType: 2, interestRatePerPeriod: 5, minInterestRatePerPeriod: 2.5, maxInterestRatePerPeriod: 10,
+          interestRateFrequencyType: 2, interestType: 1, amortizationType: 1, interestCalculationPeriodType: 1, transactionProcessingStrategyId: 1,
+          accountingRule: 3, charges: [{ id: 1 }, { id: 2 }],
+          fundSourceAccountId: 5, loanPortfolioAccountId: 9, interestOnLoanAccountId: 30, incomeFromFeeAccountId: 32, incomeFromPenaltyAccountId: 31,
+          writeOffAccountId: 24, receivableInterestAccountId: 6, receivableFeeAccountId: 10, receivablePenaltyAccountId: 7,
+          transfersInSuspenseAccountId: 8, overpaymentLiabilityAccountId: 19, incomeFromRecoveryAccountId: 33, locale: 'en'
+        })
+        .expect(200);
+      const id = await active(created.body.resourceId as number);
+      const res = await command(id, 'writeoff', { transactionDate: businessDate }).expect(200);
+      // No end-of-day accrual has run, so no interest or instalment fee was ever income.
+      expect(res.body.changes).to.include({ lossPosted: 100000 });
+      expect(kobo(res.body.changes.notBooked)).to.equal(kobo(17000.01));
+      const net = await roles(id);
+      expect(net).to.include({ LOAN_PORTFOLIO: 0, LOSSES_WRITTEN_OFF: 100000 });
+      expect(net.INTEREST_RECEIVABLE ?? 0).to.equal(0);
+      expect(net.FEES_RECEIVABLE ?? 0).to.equal(0);
+      expect((await loan(id)).summary.totalOutstanding).to.equal(0);
+
+      await undoWriteOff(id);
+      expect((await roles(id)).LOSSES_WRITTEN_OFF).to.equal(0);
+      expect(kobo((await loan(id)).summary.totalOutstanding)).to.equal(kobo(117000.01));
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('refuses a date before the last transaction, and callers without the permission', async function () {
+      const id = await active();
+      await repay(id, 300).expect(200);
+      expect(firstCode(await command(id, 'writeoff', { transactionDate: bookedOn }).expect(403))).to.equal('error.msg.loan.writeoff.date.cannot.be.before.last.transaction.date');
+      await command(id, 'writeoff', { transactionDate: businessDate }, as('REPAYMENT_LOAN,READ_LOAN', 'BASIC')).expect(403);
+      await command(id, 'writeoff', { transactionDate: businessDate }, as('WRITEOFF_LOAN', 'BASIC')).expect(200);
+      await command(id, 'undowriteoff', {}, as('WRITEOFF_LOAN', 'BASIC')).expect(403);
+      await undoWriteOff(id, {}, as('UNDOWRITEOFF_LOAN', 'BASIC', 'writeoff-maker'));
+      // CHECKER_SUPER_USER is never held (security-tenancy §3).
+      await command(id, 'writeoff', { transactionDate: businessDate }, as('WRITEOFF_LOAN', 'BASIC')).expect(200);
+      const direct = await command(id, 'undowriteoff', {}, as('UNDOWRITEOFF_LOAN,CHECKER_SUPER_USER', 'BASIC')).expect(200);
+      expect(direct.body.changes.status).to.include({ id: 300 });
+      await command(id, 'writeoff', { transactionDate: businessDate, writeoffReasonId: 0 }).expect(400);
     });
   });
 

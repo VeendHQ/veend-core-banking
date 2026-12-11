@@ -19,7 +19,8 @@ export interface Configuration {
 /** The settings this service reads, by name. */
 export const CONFIGURATION = Object.freeze({
   /** BR-LN-04: disbursements dated further back than this wait for a checker. */
-  MAX_BACKDATE_DAYS: 'max-backdate-days'
+  MAX_BACKDATE_DAYS: 'max-backdate-days',
+  REVERSAL_WINDOW_DAYS: 'reversal-window-days'
 });
 
 interface Row {

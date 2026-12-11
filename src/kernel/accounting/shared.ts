@@ -20,3 +20,16 @@ export function changedFields<T extends Record<string, unknown>>(before: T, next
   }
   return changes;
 }
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isCalendarDate(value: string): boolean {
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+/** A date in a command's input: `YYYY-MM-DD` (the API layer reads Fineract's dateFormat + locale into it). */
+export const isoDate = z
+  .string()
+  .regex(ISO_DATE, { message: 'Expected a YYYY-MM-DD date' })
+  .refine(isCalendarDate, { message: 'Not a calendar date' });

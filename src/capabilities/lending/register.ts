@@ -1,10 +1,11 @@
 /**
  * Registers the lending commands (charges, loan products) with the application's command registry (once),
- * and tells the chart of accounts which GL accounts loan products use (accounting BR-ACC-06).
+ * tells the chart of accounts which GL accounts loan products use (accounting BR-ACC-06), and gives the
+ * posting engine loan products' role mappings (BR-ACC-04).
  */
 
 import { commandRegistry } from '../../platform/commands/define.js';
-import { registerGlAccountUser } from '../../kernel/accounting/contract.js';
+import { registerGlAccountUser, registerGlMappingSource } from '../../kernel/accounting/contract.js';
 import { CHARGE_COMMANDS } from './charges/commands.js';
 import { LOAN_PRODUCT_COMMANDS } from './products/commands.js';
 
@@ -20,5 +21,22 @@ registerGlAccountUser({
   async uses(tx, glAccountId) {
     const [row] = await tx.query('SELECT 1 FROM loan_product_gl_mapping WHERE gl_account_id = $1 LIMIT 1', [glAccountId]);
     return Boolean(row);
+  }
+});
+
+registerGlMappingSource({
+  productType: 'LOAN',
+  capability: 'lending',
+  async mappings(tx, productId) {
+    const rows = await tx.query<{ role: string; gl_account_id: string; payment_type_id: string | null; charge_id: string | null }>(
+      'SELECT role, gl_account_id, payment_type_id, charge_id FROM loan_product_gl_mapping WHERE product_id = $1',
+      [productId]
+    );
+    return rows.map((r) => ({
+      role: r.role,
+      glAccountId: Number(r.gl_account_id),
+      ...(r.payment_type_id !== null ? { paymentTypeId: Number(r.payment_type_id) } : {}),
+      ...(r.charge_id !== null ? { chargeId: Number(r.charge_id) } : {})
+    }));
   }
 });

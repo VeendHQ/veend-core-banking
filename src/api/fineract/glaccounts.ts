@@ -9,8 +9,9 @@
  * Writes go through the command bus (src/kernel/accounting); reads through the kernel contract.
  * - `tagId` reads `{ "id": 0 }` when an account has no tag, as Fineract 1.9 returns it (its row mapper
  *   reads the tag id as 0). [A version]
- * - `organizationRunningBalance` (with fetchRunningBalance=true) is 0 until the posting engine writes
- *   entries.
+ * - `organizationRunningBalance` (with fetchRunningBalance=true) is the account's balance over all offices,
+ *   in its natural sign (debit-normal for ASSET and EXPENSE), from the striped balances; Fineract reads the
+ *   last line's running balance, which its periodic job fills in.
  * - An invalid `type` or `usage` filter answers Fineract's 403 `error.msg.glaccount.usage.invalid` (its
  *   GLAccountInvalidClassificationException, used for both).
  * - Not served: `downloadtemplate` and `uploadtemplate` (spreadsheet import).
@@ -23,6 +24,7 @@ import {
   GL_ACCOUNT_USAGES,
   glAccountNotFound,
   readGlAccount,
+  readGlAccountBalances,
   readGlAccounts,
   type GlAccount,
   type GlAccountQuery,
@@ -43,7 +45,7 @@ const TYPE_LABELS: Record<GlAccountType, [string, GlAccountTypeName]> = {
   4: ['accountType.income', 'INCOME'],
   5: ['accountType.expense', 'EXPENSE']
 };
-const typeOption = (type: GlAccountType): EnumOption => enumOption(type, ...TYPE_LABELS[type]);
+export const glAccountTypeOption = (type: GlAccountType): EnumOption => enumOption(type, ...TYPE_LABELS[type]);
 const usageOption = (usage: GlAccountUsage): EnumOption =>
   usage === GL_ACCOUNT_USAGES.DETAIL ? enumOption(1, 'accountUsage.detail', 'DETAIL') : enumOption(2, 'accountUsage.header', 'HEADER');
 
@@ -62,7 +64,8 @@ export interface GlAccountData {
   organizationRunningBalance?: ApiDecimal;
 }
 
-export function glAccountData(a: GlAccount, runningBalance = false): GlAccountData {
+/** `runningBalance`: the account's natural-sign balance, when the caller asked for it (fetchRunningBalance). */
+export function glAccountData(a: GlAccount, runningBalance?: string): GlAccountData {
   return {
     id: a.id,
     name: a.name,
@@ -70,12 +73,12 @@ export function glAccountData(a: GlAccount, runningBalance = false): GlAccountDa
     glCode: a.glCode,
     disabled: a.disabled,
     manualEntriesAllowed: a.manualEntriesAllowed,
-    type: typeOption(a.type),
+    type: glAccountTypeOption(a.type),
     usage: usageOption(a.usage),
     ...(a.description !== undefined ? { description: a.description } : {}),
     nameDecorated: decoratedName(a),
     tagId: { id: a.tagId ?? 0 },
-    ...(runningBalance ? { organizationRunningBalance: apiDecimal('0') } : {})
+    ...(runningBalance !== undefined ? { organizationRunningBalance: apiDecimal(runningBalance) } : {})
   };
 }
 
@@ -105,7 +108,7 @@ const HEADER_OPTION_KEYS: Record<GlAccountType, keyof GlAccountTemplateOptions> 
 /** Fineract's template options: enabled header accounts per type (left out when there are none) and tag options (none yet). */
 export function templateOptions(headers: readonly GlAccount[]): GlAccountTemplateOptions {
   const options: GlAccountTemplateOptions = {
-    accountTypeOptions: ([1, 2, 3, 4, 5] as GlAccountType[]).map(typeOption),
+    accountTypeOptions: ([1, 2, 3, 4, 5] as GlAccountType[]).map(glAccountTypeOption),
     usageOptions: [usageOption(1), usageOption(2)],
     allowedAssetsTagOptions: [],
     allowedLiabilitiesTagOptions: [],
@@ -157,8 +160,8 @@ export const GL_ACCOUNT_ROUTES: readonly RouteSpec[] = [
         manualEntriesAllowed: queryBoolean(req, 'manualEntriesAllowed'),
         disabled: queryBoolean(req, 'disabled')
       };
-      const runningBalance = queryFlag(req, 'fetchRunningBalance');
-      res.json((await readGlAccounts(tenantKeyOf(req), query)).map((a) => glAccountData(a, runningBalance)));
+      const balances = queryFlag(req, 'fetchRunningBalance') ? await readGlAccountBalances(tenantKeyOf(req)) : undefined;
+      res.json((await readGlAccounts(tenantKeyOf(req), query)).map((a) => glAccountData(a, balances && (balances.get(a.id) ?? '0'))));
     }
   },
   {
@@ -172,7 +175,7 @@ export const GL_ACCOUNT_ROUTES: readonly RouteSpec[] = [
       res.json({
         disabled: false,
         manualEntriesAllowed: true,
-        type: typeOption(type),
+        type: glAccountTypeOption(type),
         usage: usageOption(GL_ACCOUNT_USAGES.DETAIL),
         ...templateOptions(await headerAccounts(req))
       });
@@ -186,7 +189,8 @@ export const GL_ACCOUNT_ROUTES: readonly RouteSpec[] = [
       const id = glAccountIdOf(req);
       const found = await readGlAccount(tenantKeyOf(req), id);
       if (!found) throw glAccountNotFound(id);
-      const data = glAccountData(found, queryFlag(req, 'fetchRunningBalance'));
+      const balances = queryFlag(req, 'fetchRunningBalance') ? await readGlAccountBalances(tenantKeyOf(req)) : undefined;
+      const data = glAccountData(found, balances && (balances.get(id) ?? '0'));
       res.json(queryFlag(req, 'template') ? { ...data, ...templateOptions(await headerAccounts(req)) } : data);
     }
   },

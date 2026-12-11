@@ -10,8 +10,8 @@
  * - Capabilities that point at GL accounts (loan product mappings, ...) register a `GlAccountUser`. While
  *   one uses an account it cannot be disabled, deleted, or change type or usage (BR-ACC-06; Fineract
  *   refuses only the disabling, with `error.msg.glaccount.attached.to.product`).
- * - Journal entries arrive with the posting engine; until then no account has entries, so Fineract's
- *   "transactions logged" refusals cannot occur yet.
+ * - An account with journal lines cannot be deleted, nor change usage or type (Fineract's "transactions
+ *   logged" codes); one with a non-zero balance cannot be disabled (BR-ACC-06).
  * - `tagId` is a code value in Fineract. Codes are not built yet, so every tag id is unknown (404).
  */
 
@@ -20,6 +20,7 @@ import { defineCommand } from '../../platform/commands/define.js';
 import { DomainRuleError, EntityNotFoundError } from '../../platform/commands/errors.js';
 import { checkViolation, foreignKeyViolation, uniqueViolation, withCapability, type TxHandle } from '../../platform/tx/index.js';
 import type { Capability } from '../../platform/tenancy/capabilities.js';
+import { hasBalance, hasEntries } from './ledger.js';
 import { changedFields, entityId, idOf, text } from './shared.js';
 
 export const GL_ACCOUNT_TYPES = { ASSET: 1, LIABILITY: 2, EQUITY: 3, INCOME: 4, EXPENSE: 5 } as const;
@@ -395,6 +396,21 @@ export const updateGlAccount = defineCommand({
         glAccountId
       ); // [A] ours
     }
+    if (('usage' in changes || 'type' in changes) && (await hasEntries(tx, glAccountId))) {
+      // Fineract refuses the usage change; a type change would move posted amounts between statements.
+      throw new DomainRuleError(
+        'error.msg.glaccount.glcode.invalid.update.transactions.logged',
+        `General Ledger Account ${glAccountId} already has transactions logged against it; its usage and type cannot change`,
+        glAccountId
+      );
+    }
+    if (changes.disabled === true && (await hasBalance(tx, glAccountId))) {
+      throw new DomainRuleError(
+        'error.msg.glaccount.invalid.disable.balance.not.zero',
+        `General Ledger Account ${glAccountId} has a balance; it cannot be disabled`,
+        glAccountId
+      ); // [A] ours (BR-ACC-06): Fineract disables an account whatever its balance.
+    }
     const action = changes.disabled === true ? 'be disabled' : 'type' in changes ? 'change type' : 'usage' in changes ? 'change usage' : undefined;
     if (action) {
       const user = await usedBy(tx, glAccountId);
@@ -440,6 +456,13 @@ export const deleteGlAccount = defineCommand({
       throw new DomainRuleError(
         'error.msg.glaccount.glcode.invalid.delete.has.children',
         `General Ledger Account with identifier ${glAccountId} cannot be deleted as it has sub-accounts`,
+        glAccountId
+      );
+    }
+    if (await hasEntries(tx, glAccountId)) {
+      throw new DomainRuleError(
+        'error.msg.glaccount.glcode.invalid.delete.transactions.logged',
+        'This GL Account cannot be deleted as it has transactions logged against it',
         glAccountId
       );
     }

@@ -33,6 +33,8 @@ import { loanProductData, type ProductLookups } from '../../../src/api/fineract/
 import { loanChargeTemplateData, productDefaults } from '../../../src/api/fineract/loans.js';
 import { loanScheduleData } from '../../../src/api/fineract/loan-schedule.js';
 import { glAccountData, templateOptions } from '../../../src/api/fineract/glaccounts.js';
+import { glClosureData } from '../../../src/api/fineract/glclosures.js';
+import { journalEntryData } from '../../../src/api/fineract/journalentries.js';
 import { generateSchedule } from '../../../src/kernel/schedule/contract.js';
 import { toTerms, type Charge, type LoanProduct } from '../../../src/capabilities/lending/contract.js';
 import {
@@ -365,11 +367,28 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     const detail = { ...header, id: 5, parentId: 1, hierarchy: '.5.', glCode: '11100', name: 'Bank', usage: 1 as const, tagId: 3, description: 'Operating' };
     const headers = ([1, 2, 3, 4, 5] as const).map((type, i) => ({ ...header, id: i + 1, type }));
     const options = templateOptions(headers);
-    it('GLAccountData', () => expect(props('GLAccountData')).to.deep.equal(keys(glAccountData(detail, true))));
+    it('GLAccountData', () => expect(props('GLAccountData')).to.deep.equal(keys(glAccountData(detail, '0'))));
     it('GLAccountTemplate', () =>
       expect(props('GLAccountTemplate')).to.deep.equal(keys({ disabled: false, manualEntriesAllowed: true, type: {}, usage: {}, ...options }))
     );
-    it('GLAccountWithTemplateData', () => expect(props('GLAccountWithTemplateData')).to.deep.equal(keys({ ...glAccountData(detail, true), ...options })));
+    it('GLAccountWithTemplateData', () => expect(props('GLAccountWithTemplateData')).to.deep.equal(keys({ ...glAccountData(detail, '0'), ...options })));
+  });
+
+  describe('Ledger schemas list exactly the fields the serializers emit (every optional field set)', () => {
+    const closure = {
+      id: 1, officeId: 1, officeName: 'Head Office', closingDate: '2026-11-30', deleted: false, comments: 'Month end',
+      createdDate: '2026-12-01', lastUpdatedDate: '2026-12-01', createdBy: 'mary', lastUpdatedBy: 'mary'
+    };
+    it('GLClosureData', () => expect(props('GLClosureData')).to.deep.equal(keys({ ...glClosureData(closure), allowedOffices: [] })));
+    const line = {
+      id: 1, entryId: 1, officeId: 1, officeName: 'Head Office', glAccountId: 5, glAccountName: 'Bank', glAccountCode: '11100', glAccountType: 1 as const,
+      transactionDate: '2026-12-01', submittedOnDate: '2026-12-01', side: 'DEBIT' as const, amount: '100.000000', currencyCode: 'NGN', transactionId: 'L1',
+      manualEntry: false, loanId: 7, clientId: 3, event: 'DISBURSEMENT', role: 'FUND_SOURCE', createdBy: 'mary', createdDate: '2026-12-01',
+      comments: 'x', referenceNumber: 'r', reversed: false, reversesEntryId: 2, paymentTypeId: 1,
+      organizationRunningBalance: '100.000000', officeRunningBalance: '100.000000'
+    };
+    const NGN = { code: 'NGN', name: 'Nigerian Naira', decimalPlaces: 2, inMultiplesOf: 0, displaySymbol: '₦', enabled: true };
+    it('JournalEntryData', () => expect(props('JournalEntryData')).to.deep.equal(keys(journalEntryData(line, currencyLookup([NGN])))));
   });
 
   describe('DataTables schemas list exactly the fields the serializers emit', () => {

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.13.0-p3",
+    "version": "0.14.0-p3",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -6436,7 +6436,7 @@
         "tags": [
           "General Ledger Account"
         ],
-        "summary": "Delete a GL account without sub-accounts that nothing uses (DELETE_GLACCOUNT)",
+        "summary": "Delete a GL account without sub-accounts, journal lines or users (DELETE_GLACCOUNT); lines: 403 error.msg.glaccount.glcode.invalid.delete.transactions.logged",
         "security": [
           {
             "oauth2": []
@@ -6488,6 +6488,602 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/glclosures": {
+      "get": {
+        "tags": [
+          "Accounting Closure"
+        ],
+        "summary": "Closures in force, latest first (READ_GLCLOSURE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "officeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Only this office"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GLClosureData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Accounting Closure"
+        ],
+        "summary": "Close an office's books up to and including closingDate (CREATE_GLCLOSURE). Postings on or before it are refused: 403 error.msg.glJournalEntry.invalid.accounting.closed",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GLClosureRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created: resourceId, officeId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/glclosures/{glClosureId}": {
+      "get": {
+        "tags": [
+          "Accounting Closure"
+        ],
+        "summary": "One closure (READ_GLCLOSURE); 404 error.msg.glclosure.id.invalid",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "glClosureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Closure id"
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Add allowedOffices"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GLClosureData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Accounting Closure"
+        ],
+        "summary": "Update a closure's comments (UPDATE_GLCLOSURE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "glClosureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Closure id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GLClosureUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated: resourceId, officeId, changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Accounting Closure"
+        ],
+        "summary": "Delete the office's latest closure, reopening its period (DELETE_GLCLOSURE); an earlier one: 403 error.msg.glclosure.invalid.delete",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "glClosureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Closure id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted: resourceId, officeId",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/journalentries": {
+      "get": {
+        "tags": [
+          "Journal Entries"
+        ],
+        "summary": "Journal entry lines (READ_JOURNALENTRY), by transaction date then id",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "officeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Office"
+          },
+          {
+            "name": "glAccountId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "GL account"
+          },
+          {
+            "name": "manualEntriesOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Manual entries only"
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Transaction date from; read with dateFormat and locale"
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Transaction date to; read with dateFormat and locale"
+          },
+          {
+            "name": "submittedOnDateFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Submitted on from; read with dateFormat and locale"
+          },
+          {
+            "name": "submittedOnDateTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Submitted on to; read with dateFormat and locale"
+          },
+          {
+            "name": "transactionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The lines of one posting"
+          },
+          {
+            "name": "entityType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                1,
+                2
+              ]
+            },
+            "description": "1 loans, 2 savings (none yet)"
+          },
+          {
+            "name": "loanId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Lines of one loan"
+          },
+          {
+            "name": "savingsId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Savings have no entries yet: matches nothing"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Default 0"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "description": "Default 200, at most 1000 (Fineract has no cap)"
+          },
+          {
+            "name": "orderBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "transactionDate",
+                "transactionId",
+                "glAccountId",
+                "officeId"
+              ]
+            },
+            "description": "Sort key"
+          },
+          {
+            "name": "sortOrder",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ASC",
+                "DESC"
+              ]
+            },
+            "description": "Sort direction"
+          },
+          {
+            "name": "runningBalance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Compute officeRunningBalance and organizationRunningBalance"
+          },
+          {
+            "name": "dateFormat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "For the date filters"
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "For the date filters"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalEntryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/journalentries/{journalEntryId}": {
+      "get": {
+        "tags": [
+          "Journal Entries"
+        ],
+        "summary": "One journal entry line (READ_JOURNALENTRY); 404 error.msg.journalEntries.id.invalid",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "journalEntryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Line id"
+          },
+          {
+            "name": "runningBalance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Compute the running balances"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalEntryData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -12452,9 +13048,8 @@
             "description": "Fineract's tag (a code value); `{ \"id\": 0 }` when there is none, as Fineract 1.9 returns it"
           },
           "organizationRunningBalance": {
-            "type": "integer",
-            "format": "int64",
-            "description": "With fetchRunningBalance=true; 0 until the posting engine writes entries"
+            "type": "number",
+            "description": "With fetchRunningBalance=true: the account's balance over all offices, in its natural sign (debit-normal for ASSET and EXPENSE)"
           }
         },
         "required": [
@@ -12621,9 +13216,8 @@
             "description": "Fineract's tag (a code value); `{ \"id\": 0 }` when there is none, as Fineract 1.9 returns it"
           },
           "organizationRunningBalance": {
-            "type": "integer",
-            "format": "int64",
-            "description": "With fetchRunningBalance=true; 0 until the posting engine writes entries"
+            "type": "number",
+            "description": "With fetchRunningBalance=true: the account's balance over all offices, in its natural sign (debit-normal for ASSET and EXPENSE)"
           },
           "accountTypeOptions": {
             "type": "array",
@@ -12814,7 +13408,314 @@
             "description": "A code value; none exist until codes are built (404)"
           }
         },
-        "description": "Any subset (at least one field). While a product maps the account it cannot be disabled or change type or usage (403 error.msg.glaccount.attached.to.product)"
+        "description": "Any subset (at least one field). While a product maps the account it cannot be disabled or change type or usage (403 error.msg.glaccount.attached.to.product). With journal lines it cannot change usage or type (403 error.msg.glaccount.glcode.invalid.update.transactions.logged); with a non-zero balance it cannot be disabled (403 error.msg.glaccount.invalid.disable.balance.not.zero [A])"
+      },
+      "GLClosureData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "officeName": {
+            "type": "string"
+          },
+          "closingDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "Always false: deleted closures are not served"
+          },
+          "createdDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "lastUpdatedDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "createdByUsername": {
+            "type": "string",
+            "description": "The user, or the service client as SERVICE:<id>; Fineract's user ids are not returned [A]"
+          },
+          "lastUpdatedByUsername": {
+            "type": "string"
+          },
+          "comments": {
+            "type": "string"
+          },
+          "allowedOffices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfficeData"
+            },
+            "description": "With template=true"
+          }
+        },
+        "required": [
+          "id",
+          "officeId",
+          "officeName",
+          "closingDate",
+          "deleted",
+          "createdDate",
+          "lastUpdatedDate",
+          "createdByUsername",
+          "lastUpdatedByUsername"
+        ]
+      },
+      "GLClosureRequest": {
+        "type": "object",
+        "properties": {
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "closingDate": {
+            "type": "string",
+            "description": "Read with dateFormat and locale. Not after the business date (403 error.msg.glclosure.invalid.future.date), not before the office's latest closure (403 error.msg.glclosure.invalid.accounting.closed)"
+          },
+          "comments": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "officeId",
+          "closingDate"
+        ]
+      },
+      "GLClosureUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "comments": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "closingDate": {
+            "type": "string"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "description": "Only comments change; officeId and closingDate are accepted and ignored, as in Fineract"
+      },
+      "JournalEntryData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The line's id: a Fineract journal entry is one line"
+          },
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "officeName": {
+            "type": "string"
+          },
+          "glAccountName": {
+            "type": "string"
+          },
+          "glAccountId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "glAccountCode": {
+            "type": "string"
+          },
+          "glAccountType": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "1 ASSET, 2 LIABILITY, 3 EQUITY, 4 INCOME, 5 EXPENSE"
+          },
+          "transactionDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "entryType": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "1 CREDIT, 2 DEBIT"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "transactionId": {
+            "type": "string",
+            "description": "Groups the lines of one posting: 'L' + the loan transaction id for a loan posting"
+          },
+          "manualEntry": {
+            "type": "boolean"
+          },
+          "entityType": {
+            "$ref": "#/components/schemas/EnumOption",
+            "description": "1 LOAN (portfolioProductType.loan [A]); left out when the line has no loan"
+          },
+          "entityId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdByUserName": {
+            "type": "string"
+          },
+          "createdDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "submittedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "The business date the entry was made on"
+          },
+          "comments": {
+            "type": "string"
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "The posting was reversed, or is itself a reversal"
+          },
+          "referenceNumber": {
+            "type": "string"
+          },
+          "officeRunningBalance": {
+            "type": "number",
+            "description": "With runningBalance=true: the account's natural-sign balance in the line's office after this line"
+          },
+          "organizationRunningBalance": {
+            "type": "number",
+            "description": "With runningBalance=true: the same over all offices"
+          },
+          "runningBalanceComputed": {
+            "type": "boolean",
+            "description": "True when the running balances were asked for (and so computed)"
+          }
+        },
+        "required": [
+          "id",
+          "officeId",
+          "officeName",
+          "glAccountName",
+          "glAccountId",
+          "glAccountCode",
+          "glAccountType",
+          "transactionDate",
+          "entryType",
+          "amount",
+          "currency",
+          "transactionId",
+          "manualEntry",
+          "createdByUserName",
+          "createdDate",
+          "submittedOnDate",
+          "reversed",
+          "runningBalanceComputed"
+        ]
+      },
+      "JournalEntryPage": {
+        "type": "object",
+        "properties": {
+          "totalFilteredRecords": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JournalEntryData"
+            }
+          }
+        },
+        "required": [
+          "totalFilteredRecords",
+          "pageItems"
+        ]
       }
     },
     "parameters": {

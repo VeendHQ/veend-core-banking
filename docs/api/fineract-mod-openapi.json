@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.22.0-p3",
+    "version": "0.23.0-p3",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -7128,6 +7128,66 @@
             "$ref": "#/components/responses/Forbidden"
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Journal Entries"
+        ],
+        "summary": "Create a manual journal entry (CREATE_JOURNALENTRY)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JournalEntryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Posted ({officeId, transactionId}); or held for a checker ({commandId})",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalEntryCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Debits and credits in one currency, each side at least one line (403 error.msg.glJournalEntry.invalid.no.debits.or.credits), every amount positive (403 ...invalid.empty.account.or.amount), the sides equal (403 ...invalid.mismatch.debits.credits), on enabled detail accounts (403 ...invalid.account.disabled) that allow manual entries (403 ...invalid.account.manual.adjustments.not.permitted). Maker-checker is mandatory (FR-ACC-04): the entry always waits for CREATE_JOURNALENTRY_CHECKER, and its rules are checked when it is approved, unless the maker holds CHECKER_SUPER_USER. Fineract's accounting-rule templates (`accountingRule`) are not served yet (400)."
       }
     },
     "/api/v1/journalentries/{journalEntryId}": {
@@ -7192,6 +7252,87 @@
             "$ref": "#/components/responses/NotFound"
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Journal Entries"
+        ],
+        "summary": "Reverse a manual journal entry (REVERSE_JOURNALENTRY)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "journalEntryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "For POST: the entry's transactionId"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "reverse"
+              ]
+            },
+            "description": "reverse"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JournalEntryReverseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reversed ({transactionId} of the reversal); or held for a checker ({commandId})",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalEntryCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Mirrors each manual entry of that transactionId under a new transactionId, dated the original date or, when that is closed, the first open date (BR-ACC-03). 404 error.msg.journalEntries.transactionId.invalid when it has no manual entry not yet reversed: system postings are reversed by undoing their loan or account transaction. Maker-checker as the tenant sets it for REVERSE_JOURNALENTRY."
       }
     },
     "/api/v1/loans/{loanId}": {
@@ -8091,6 +8232,129 @@
           }
         },
         "description": "Compat T2. `transactionAmount: 0` undoes a repayment: it is marked reversed, its journal entries (with any adjustments) are reversed, the later repayments are re-allocated, and a closed or overpaid loan reopens if it owes again. A non-zero amount reverses it and books a repayment of that amount in its place (the answer's resourceId is the new transaction). `command` may be absent or `undo`. Only repayments can be undone here (403 error.msg.loan.transaction.update.not.allowed; a disbursement uses ?command=undodisbursal); a reversed one is refused (403 error.msg.loan.transaction.is.reversed). Held for ADJUST_LOAN_CHECKER (answer `{commandId}`) when the transaction is dated more than `reversal-window-days` back, or came by REMITA or IPPIS. `changes.reversedTransactionId` [Extension]. A waiver or a refund can be undone (amount 0) but not adjusted (403 error.msg.loan.transaction.update.not.allowed); undoing a refund of a closed loan holds the overpayment again (600 to 700)."
+      }
+    },
+    "/api/v1/runreports/TrialBalance": {
+      "get": {
+        "tags": [
+          "Run Reports"
+        ],
+        "summary": "Trial balance (READ_TRIALBALANCE)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "R_endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "As-of date, inclusive, yyyy-MM-dd; default the business date"
+          },
+          {
+            "name": "R_officeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "That office and the offices under it; default all"
+          },
+          {
+            "name": "R_currencyCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Default all currencies"
+          },
+          {
+            "name": "genericResultSet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "false: one object per row"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/GenericResultSet"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "glAccountId": {
+                            "type": "integer",
+                            "format": "int64"
+                          },
+                          "glCode": {
+                            "type": "string"
+                          },
+                          "glAccountName": {
+                            "type": "string"
+                          },
+                          "glAccountType": {
+                            "type": "string",
+                            "enum": [
+                              "ASSET",
+                              "LIABILITY",
+                              "EQUITY",
+                              "INCOME",
+                              "EXPENSE"
+                            ]
+                          },
+                          "currencyCode": {
+                            "type": "string"
+                          },
+                          "debit": {
+                            "type": "number",
+                            "description": "Exact decimal as a JSON number"
+                          },
+                          "credit": {
+                            "type": "number",
+                            "description": "Exact decimal as a JSON number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "description": "[A version] Fineract's trial balance is a Pentaho report, so this name and its columns are ours until D12. One row per detail account with a balance; its closing balance on the debit or credit side, so the two columns add up to the same total per currency (BR-ACC-08). Columns: glAccountId, glCode, glAccountName, glAccountType, currencyCode, debit, credit."
       }
     }
   },
@@ -16469,6 +16733,133 @@
           "note": {
             "type": "string",
             "maxLength": 1000
+          }
+        }
+      },
+      "JournalEntryLineRequest": {
+        "type": "object",
+        "properties": {
+          "glAccountId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "Positive; A number, or a string read with `locale`; at most 6 decimals"
+          },
+          "comments": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "[Extension] This line's own comment; the entry's comment otherwise"
+          }
+        },
+        "required": [
+          "glAccountId",
+          "amount"
+        ]
+      },
+      "JournalEntryRequest": {
+        "type": "object",
+        "properties": {
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currencyCode": {
+            "type": "string",
+            "example": "NGN",
+            "description": "A currency the tenant has enabled (404 error.msg.currency.currencyCode.invalid)"
+          },
+          "transactionDate": {
+            "type": "string",
+            "description": "Not after the business date (403 error.msg.glJournalEntry.invalid.future.date), not in a closed period (403 error.msg.glJournalEntry.invalid.accounting.closed)"
+          },
+          "referenceNumber": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "comments": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "debits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JournalEntryLineRequest"
+            }
+          },
+          "credits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JournalEntryLineRequest"
+            }
+          },
+          "paymentTypeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accountNumber": {
+            "type": "string"
+          },
+          "checkNumber": {
+            "type": "string"
+          },
+          "routingCode": {
+            "type": "string"
+          },
+          "receiptNumber": {
+            "type": "string"
+          },
+          "bankNumber": {
+            "type": "string"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "officeId",
+          "currencyCode",
+          "transactionDate"
+        ]
+      },
+      "JournalEntryReverseRequest": {
+        "type": "object",
+        "properties": {
+          "comments": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "The reversal's comment; the original lines' comments otherwise"
+          }
+        }
+      },
+      "JournalEntryCommandResult": {
+        "type": "object",
+        "properties": {
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "transactionId": {
+            "type": "string",
+            "example": "M4211",
+            "description": "`M` + the id of the command that posted it"
+          },
+          "commandId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       }

@@ -85,5 +85,5 @@ export const readJournalLines = (tenantKey: string, query: JournalQuery, page: J
   kernelRead(tenantKey, (tx) => listJournalLines(tx, query, page));
 export const readJournalLine = (tenantKey: string, id: number, runningBalance?: boolean): Promise<JournalLine | undefined> =>
   kernelRead(tenantKey, (tx) => findJournalLine(tx, id, runningBalance));
-export const readTrialBalance = (tenantKey: string, options?: { asOf?: string; officeId?: number }): Promise<TrialBalanceRow[]> =>
+export const readTrialBalance = (tenantKey: string, options?: { asOf?: string; officeId?: number; currency?: string }): Promise<TrialBalanceRow[]> =>
   kernelRead(tenantKey, (tx) => trialBalance(tx, options));

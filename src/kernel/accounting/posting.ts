@@ -145,6 +145,7 @@ interface DraftLine extends PostedLine {
   loanId?: number;
   savingsId?: number;
   clientId?: number;
+  comments?: string;
 }
 
 // ----------------------------------------------------------------------------------------- errors
@@ -312,7 +313,7 @@ async function writeEntry(ctx: PostingContext, header: EntryHeader, lines: Draft
   const id = idOf(entry!.id);
   for (const line of lines) {
     await tx.execute(
-      'INSERT INTO journal_line (entry_id, gl_account_id, debit, credit, role, loan_id, savings_id, client_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      'INSERT INTO journal_line (entry_id, gl_account_id, debit, credit, role, loan_id, savings_id, client_id, comments) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
       [
         id,
         line.glAccountId,
@@ -321,7 +322,8 @@ async function writeEntry(ctx: PostingContext, header: EntryHeader, lines: Draft
         line.role ?? null,
         line.loanId ?? null,
         line.savingsId ?? null,
-        line.clientId ?? null
+        line.clientId ?? null,
+        line.comments ?? null
       ]
     );
   }
@@ -479,8 +481,9 @@ export async function reverseEntry(ctx: PostingContext, entryId: number, options
       loan_id: string | null;
       savings_id: string | null;
       client_id: string | null;
+      comments: string | null;
     }>(
-      'SELECT gl_account_id, debit, credit, role, loan_id, savings_id, client_id FROM journal_line WHERE entry_id = $1 ORDER BY id',
+      'SELECT gl_account_id, debit, credit, role, loan_id, savings_id, client_id, comments FROM journal_line WHERE entry_id = $1 ORDER BY id',
       [entryId]
     );
     const currency = original.currency_code;
@@ -493,7 +496,9 @@ export async function reverseEntry(ctx: PostingContext, entryId: number, options
         ...(r.role !== null ? { role: r.role } : {}),
         ...(r.loan_id !== null ? { loanId: idOf(r.loan_id) } : {}),
         ...(r.savings_id !== null ? { savingsId: idOf(r.savings_id) } : {}),
-        ...(r.client_id !== null ? { clientId: idOf(r.client_id) } : {})
+        ...(r.client_id !== null ? { clientId: idOf(r.client_id) } : {}),
+        // A reversal's own comment, when given, replaces each line's.
+        ...(options.comments === undefined && r.comments !== null ? { comments: r.comments } : {})
       };
     });
     const source = options.source ?? (original.source_id !== null ? { type: original.source_type, id: idOf(original.source_id) } : undefined);
@@ -550,5 +555,116 @@ export async function reverseSourceEntries(ctx: PostingContext, source: { type: 
   );
   const reversals: PostedEntry[] = [];
   for (const row of ids) reversals.push(await reverseEntry(ctx, idOf(row.id), options));
+  return reversals;
+}
+
+// ------------------------------------------------------------------------------------ manual entries
+
+/** One debit or credit of a manual entry (Fineract's `SingleDebitOrCreditEntryCommand`). */
+export interface ManualLine {
+  glAccountId: number;
+  amount: Money;
+  comments?: string;
+}
+
+/** A manual journal entry (FR-ACC-04): explicit accounts, no roles, no source transaction. */
+export interface ManualEntryRequest {
+  officeId: number;
+  currency: string;
+  /** The entry date (`YYYY-MM-DD`): not after the business date, not in a closed period. */
+  date: string;
+  debits: readonly ManualLine[];
+  credits: readonly ManualLine[];
+  /** Fineract's transactionId for the entry. */
+  transactionRef: string;
+  /** What made it, e.g. `{ type: 'MANUAL', id: <command id> }`. */
+  source: { type: string; id: number };
+  paymentTypeId?: number;
+  referenceNumber?: string;
+  comments?: string;
+}
+
+/**
+ * Post a manual journal entry with Fineract's checks, in its order (JournalEntryWritePlatformService):
+ * the date (not future, not closed), at least one debit and one credit, debits equal to credits, then
+ * each account: it exists, is an enabled detail account, and allows manual entries. Lines are kept as
+ * given, not merged, as Fineract keeps them.
+ */
+export async function postManual(ctx: PostingContext, request: ManualEntryRequest): Promise<PostedEntry> {
+  return withCapability('kernel', async (tx) => {
+    await checkDate(tx, request.officeId, request.date, ctx.businessDate);
+    if (request.debits.length === 0 || request.credits.length === 0) {
+      throw journalEntryInvalid('no.debits.or.credits', 'Journal Entry must have at least one Debit and one Credit');
+    }
+    const sum = (lines: readonly ManualLine[]) => lines.reduce((total, l) => total.plus(l.amount), Money.zero(request.currency));
+    for (const line of [...request.debits, ...request.credits]) {
+      if (line.amount.currency.code !== request.currency) throw new Error(`A manual line is in ${line.amount.currency.code}, the entry in ${request.currency}`);
+      if (!line.amount.isPositive()) throw journalEntryInvalid('empty.account.or.amount', 'Both account and amount must be specified for all Debits and Credits');
+    }
+    if (!sum(request.debits).equals(sum(request.credits))) {
+      throw journalEntryInvalid('mismatch.debits.credits', 'Sum of All Debits must equal the sum of all Credits for a Journal Entry');
+    }
+    const draft = (side: 'DEBIT' | 'CREDIT') => (l: ManualLine): DraftLine => ({
+      glAccountId: l.glAccountId,
+      side,
+      amount: l.amount,
+      ...(l.comments ? { comments: l.comments } : {})
+    });
+    const lines = [...request.debits.map(draft('DEBIT')), ...request.credits.map(draft('CREDIT'))];
+    await checkAccounts(tx, lines);
+    const accounts = await findGlAccounts(tx, [...new Set(lines.map((l) => l.glAccountId))]);
+    for (const account of accounts.values()) {
+      if (!account.manualEntriesAllowed) {
+        throw journalEntryInvalid('account.manual.adjustments.not.permitted', 'Target account does not allow manual adjustments', account.name, account.glCode);
+      }
+    }
+    return writeEntry(
+      { ...ctx, tx },
+      {
+        transactionRef: request.transactionRef,
+        entryDate: request.date,
+        valueDate: request.date,
+        officeId: request.officeId,
+        currency: request.currency,
+        event: 'MANUAL',
+        sourceType: request.source.type,
+        sourceId: request.source.id,
+        manual: true,
+        paymentTypeId: request.paymentTypeId,
+        referenceNumber: request.referenceNumber,
+        comments: request.comments
+      },
+      lines
+    );
+  });
+}
+
+/**
+ * Reverse a manual journal entry by its transactionId (FR-ACC-05; Fineract `?command=reverse`): each of
+ * its entries not yet reversed is mirrored under `newRef`. System entries are reversed through their
+ * source transaction, so their transactionIds are not found here (Fineract looks up manual entries only).
+ */
+export async function reverseManual(ctx: PostingContext, transactionRef: string, options: { newRef: string; comments?: string; source: { type: string; id: number } }): Promise<PostedEntry[]> {
+  const ids = await withCapability('kernel', (tx) =>
+    tx.query<{ id: string }>(
+      `SELECT e.id FROM journal_entry e
+        WHERE e.transaction_ref = $1 AND e.manual AND e.reverses_entry_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM journal_entry r WHERE r.reverses_entry_id = e.id)
+        ORDER BY e.id`,
+      [transactionRef]
+    )
+  );
+  if (ids.length === 0) throw transactionNotFound(transactionRef);
+  const reversals: PostedEntry[] = [];
+  for (const row of ids) {
+    const id = idOf(row.id);
+    reversals.push(
+      await reverseEntry(ctx, id, {
+        transactionRef: options.newRef,
+        comments: options.comments ?? `Reversal entry for Journal Entry with Entry Id  :${id} and transaction Id ${transactionRef}`,
+        source: options.source
+      })
+    );
+  }
   return reversals;
 }

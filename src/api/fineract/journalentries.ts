@@ -29,10 +29,12 @@ import {
 } from '../../kernel/accounting/contract.js';
 import { readCurrencies } from '../../kernel/organisation/contract.js';
 import type { RouteSpec } from './access.js';
+import { commandDispatchRoute, commandRoute } from './commands.js';
 import { currencyLookup, type CurrencyLookup } from './charges.js';
 import { parameterErrorWithValue, validationErrors } from './errors.js';
 import { glAccountTypeOption } from './glaccounts.js';
-import { idParam, queryDate, queryEnum, queryFlag, queryId, queryText, tenantKeyOf } from './inputs.js';
+import { commandInput, idParam, queryDate, queryEnum, queryFlag, queryId, queryText, tenantKeyOf } from './inputs.js';
+import { FineractRequest } from './validation.js';
 import type { CurrencyData } from './organisation.js';
 import { apiDecimal, enumOption, fineractDate, type ApiDecimal, type EnumOption, type FineractDate } from './serializers.js';
 
@@ -163,7 +165,49 @@ function journalQuery(req: Request): JournalQuery {
 
 const currencies = async (req: Request): Promise<CurrencyLookup> => currencyLookup(await readCurrencies(tenantKeyOf(req)));
 
+const PAYMENT_DETAIL_FIELDS = ['paymentTypeId', 'accountNumber', 'checkNumber', 'routingCode', 'receiptNumber', 'bankNumber'];
+
+/**
+ * Fineract's manual journal entry body: the date read with `dateFormat` and `locale`, and each debit's and
+ * credit's amount with the body's `locale`. Fineract's `accountingRule` templates are not served yet, so
+ * that parameter is refused as unsupported.
+ */
+function manualEntryInput(req: Request): unknown {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const input = commandInput(req, {
+    supported: ['officeId', 'currencyCode', 'transactionDate', 'referenceNumber', 'comments', 'credits', 'debits', ...PAYMENT_DETAIL_FIELDS],
+    dates: ['transactionDate']
+  });
+  for (const side of ['credits', 'debits'] as const) {
+    const items = body[side];
+    if (!Array.isArray(items)) continue;
+    input[side] = items.map((item: unknown, i) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      const line = item as Record<string, unknown>;
+      const amount = new FineractRequest({ [`${side}[${i}].amount`]: line.amount, locale: body.locale });
+      const parsed = line.amount === undefined || line.amount === null || line.amount === '' ? undefined : amount.decimal(`${side}[${i}].amount`);
+      amount.throwIfErrors();
+      return { ...line, ...(parsed !== undefined ? { amount: parsed } : {}) };
+    });
+  }
+  return input;
+}
+
 export const JOURNAL_ENTRY_ROUTES: readonly RouteSpec[] = [
+  // FR-ACC-04: a manual entry; it always waits for a checker (CREATE_JOURNALENTRY_CHECKER).
+  commandRoute({ method: 'post', path: '/', command: 'CREATE_JOURNALENTRY', input: manualEntryInput }),
+  // FR-ACC-05: reverse a manual entry by its transactionId.
+  commandDispatchRoute({
+    method: 'post',
+    path: '/:transactionId',
+    resource: RESOURCE,
+    verbs: {
+      reverse: {
+        command: 'REVERSE_JOURNALENTRY',
+        input: (req) => commandInput(req, { supported: ['comments'], extra: { transactionId: String(req.params.transactionId) } })
+      }
+    }
+  }),
   {
     method: 'get',
     path: '/',

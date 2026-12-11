@@ -96,7 +96,7 @@ const SELECT_LINE = `
   l.id, l.entry_id, e.office_id, o.name AS office_name, l.gl_account_id, a.name AS gl_account_name, a.gl_code, a.type AS gl_account_type,
   to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date, to_char(e.submitted_on_date, 'YYYY-MM-DD') AS submitted_on_date,
   l.debit, l.credit, e.currency_code, e.transaction_ref, e.manual, l.loan_id, l.savings_id, l.client_id, e.event, l.role, e.created_by,
-  to_char(e.created_at, 'YYYY-MM-DD') AS created_date, e.comments, e.reference_number, e.reverses_entry_id, e.payment_type_id,
+  to_char(e.created_at, 'YYYY-MM-DD') AS created_date, coalesce(l.comments, e.comments) AS comments, e.reference_number, e.reverses_entry_id, e.payment_type_id,
   (e.reverses_entry_id IS NOT NULL OR EXISTS (SELECT 1 FROM journal_entry r WHERE r.reverses_entry_id = e.id)) AS reversed`;
 
 const FROM_LINES = `
@@ -269,9 +269,10 @@ export interface TrialBalanceRow {
 
 /**
  * The trial balance (BR-ACC-08): per detail account and currency, debits, credits and the debit-positive
- * balance; as of a date (inclusive) and for an office when given. Σ balance is 0 per currency.
+ * balance; as of a date (inclusive), for an office and the offices under it, and for a currency, when
+ * given. Σ balance is 0 per currency for the whole tenant.
  */
-export async function trialBalance(tx: TxHandle, options: { asOf?: string; officeId?: number } = {}): Promise<TrialBalanceRow[]> {
+export async function trialBalance(tx: TxHandle, options: { asOf?: string; officeId?: number; currency?: string } = {}): Promise<TrialBalanceRow[]> {
   const params: BindValue[] = [];
   const clauses: string[] = [];
   if (options.asOf !== undefined) {
@@ -280,7 +281,11 @@ export async function trialBalance(tx: TxHandle, options: { asOf?: string; offic
   }
   if (options.officeId !== undefined) {
     params.push(options.officeId);
-    clauses.push(`e.office_id = $${params.length}`);
+    clauses.push(`e.office_id IN (SELECT o.id FROM office o JOIN office top ON o.hierarchy LIKE top.hierarchy || '%' WHERE top.id = $${params.length})`);
+  }
+  if (options.currency !== undefined) {
+    params.push(options.currency);
+    clauses.push(`e.currency_code = $${params.length}`);
   }
   const rows = await tx.query<{ gl_account_id: string; gl_code: string; name: string; type: number; currency_code: string; debits: string; credits: string }>(
     `SELECT l.gl_account_id, a.gl_code, a.name, a.type, e.currency_code, sum(l.debit) AS debits, sum(l.credit) AS credits

@@ -47,7 +47,9 @@ import {
   TRANSACTION_PROCESSING_STRATEGIES,
   type Charge,
   type LoanProduct,
-  type LoanProductTerms
+  type LoanProductTerms,
+  readDelinquencyBuckets,
+  type DelinquencyBucket
 } from '../../capabilities/lending/contract.js';
 import { readCurrencies, readPaymentTypes, type OrganisationCurrency, type PaymentType } from '../../kernel/organisation/contract.js';
 import { readBusinessDate } from '../../platform/business-date/store.js';
@@ -56,6 +58,7 @@ import { withTenantTx } from '../../platform/tx/index.js';
 import type { RouteSpec } from './access.js';
 import { chargeData, currencyLookup, type ChargeData, type CurrencyLookup } from './charges.js';
 import { commandRoute } from './commands.js';
+import { delinquencyBucketData, type DelinquencyBucketData } from './delinquency.js';
 import { notFound, parameterErrorWithValue, validationErrors } from './errors.js';
 import { commandInput, idParam, tenantKeyOf } from './inputs.js';
 import { currencyData, type CurrencyData } from './organisation.js';
@@ -118,6 +121,8 @@ export interface LoanProductData {
   canUseForTopup: boolean;
   charges: ChargeData[];
   accountingRule: EnumOption;
+  /** Fineract's `DelinquencyBucketData`; absent when the product has none. */
+  delinquencyBucket?: DelinquencyBucketData;
   accountingMappings?: Record<string, { id: number }>;
   paymentChannelToFundSourceMappings?: Array<{ paymentType: { id: number; name?: string }; fundSourceAccount: { id: number } }>;
   feeToIncomeAccountMappings?: Array<{ charge: { id: number; name?: string; active?: boolean; penalty: false }; incomeAccount: { id: number } }>;
@@ -129,6 +134,7 @@ export interface ProductLookups {
   currencies: readonly OrganisationCurrency[];
   charges: ReadonlyMap<number, Charge>;
   paymentTypes: ReadonlyMap<number, PaymentType>;
+  buckets: ReadonlyMap<number, DelinquencyBucket>;
   businessDate: string;
 }
 
@@ -213,6 +219,9 @@ export function loanProductData(p: LoanProduct, lookups: ProductLookups): LoanPr
       return c ? [chargeData(c, currency)] : [];
     }),
     accountingRule: enumEntry(ACCOUNTING_RULES, f.accountingRule),
+    ...(p.delinquencyBucketId !== undefined && lookups.buckets.has(p.delinquencyBucketId)
+      ? { delinquencyBucket: delinquencyBucketData(lookups.buckets.get(p.delinquencyBucketId)!) }
+      : {}),
     ...(mapped
       ? {
           accountingMappings: Object.fromEntries(
@@ -237,16 +246,18 @@ export function loanProductData(p: LoanProduct, lookups: ProductLookups): LoanPr
 }
 
 export async function productLookups(tenantKey: string): Promise<ProductLookups> {
-  const [currencies, charges, paymentTypes, businessDate] = await Promise.all([
+  const [currencies, charges, paymentTypes, buckets, businessDate] = await Promise.all([
     readCurrencies(tenantKey),
     readCharges(tenantKey),
     readPaymentTypes(tenantKey),
+    readDelinquencyBuckets(tenantKey),
     withTenantTx(tenantKey, readBusinessDate)
   ]);
   return {
     currencies,
     charges: new Map(charges.map((c) => [c.id, c])),
     paymentTypes: new Map(paymentTypes.map((p) => [p.id, p])),
+    buckets: new Map(buckets.map((b) => [b.id, b])),
     businessDate
   };
 }
@@ -268,7 +279,8 @@ function templateOptions(lookups: ProductLookups) {
     accountingRuleOptions: ACCOUNTING_RULES,
     paymentTypeOptions: [...lookups.paymentTypes.values()].filter((p) => p.isActive).map((p) => ({ id: p.id, name: p.name, ...optional('description', p.description) })),
     daysInMonthTypeOptions: DAYS_IN_MONTH_TYPES,
-    daysInYearTypeOptions: DAYS_IN_YEAR_TYPES
+    daysInYearTypeOptions: DAYS_IN_YEAR_TYPES,
+    delinquencyBucketOptions: [...lookups.buckets.values()].map(delinquencyBucketData)
   };
 }
 
@@ -336,6 +348,7 @@ const PRODUCT_FIELDS = [
   'overdueDaysForNPA',
   'accountingRule',
   'canUseForTopup',
+  'delinquencyBucketId',
   'charges',
   'paymentChannelToFundSourceMappings',
   'feeToIncomeAccountMappings',

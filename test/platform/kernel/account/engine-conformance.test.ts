@@ -92,7 +92,9 @@ function loanScenario(rule: LoanTerms['accountingRule']): EngineScenario<LoanTer
       { from: '2026-02-15', to: '2026-03-01' },
       { from: '2026-04-15', to: '2026-06-01' }
     ],
-    scheduleFrom: ['2026-01-15', '2026-02-01']
+    scheduleFrom: ['2026-01-15', '2026-02-01'],
+    // Before the first due date, on it, the day after, and long past maturity.
+    classifyOn: ['2026-01-20', '2026-02-15', '2026-02-16', '2026-09-01']
   };
 }
 

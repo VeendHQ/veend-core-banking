@@ -22,6 +22,7 @@ import type { Charge } from './charges/types.js';
 import { findProduct, listProducts, listVersions, type LoanProduct, type LoanProductVersion } from './products/store.js';
 import { findLoan, findTransactionByExternalId } from './loans/store.js';
 import { loanIdByExternalId, loanView, loanViews, type LoanView, type LoanViewOptions } from './loans/view.js';
+import { findBucket, findRange, listBuckets, listRanges, tagHistory, type DelinquencyBucket, type DelinquencyRange, type DelinquencyTag } from './delinquency/store.js';
 
 export { chargeAmount, ChargeCalculationError, type ChargeBase, type ChargeTerms } from './charges/calculator.js';
 export {
@@ -58,6 +59,8 @@ export {
   type ProductTermFields
 } from './products/terms.js';
 export { LENDING_COMMANDS } from './register.js';
+export { arrearsOf, installmentOutstanding, overlaps, rangeFor, type Arrears, type ArrearsSettings, type DelinquencyRangeBand } from './engine/arrears.js';
+export type { DelinquencyBucket, DelinquencyRange, DelinquencyTag } from './delinquency/store.js';
 export { accruedToDate, accrualBetween, type AccruedComponents } from './engine/accrual.js';
 export { allocateRepayment, COMPONENT_ORDER, outstandingOf, SCHEDULE_COMPONENTS, type ScheduleComponent } from './engine/allocation.js';
 export { LOAN_COMPONENTS, loanEngine, loanPostings } from './engine/engine.js';
@@ -160,3 +163,15 @@ export const readLoanAttributes = (tenantKey: string, id: number): Promise<Recor
 /** `/datatables/{name}/query` for a loan datatable: the `loan` table is the lending capability's. */
 export const readLoanDatatableQuery = (tenantKey: string, datatable: Datatable, column: string, value: unknown, limit: number): Promise<QueriedEntry[]> =>
   lendingRead(tenantKey, (tx) => queryEntries(tx, datatable, column, value, limit));
+
+export const readDelinquencyRanges = (tenantKey: string): Promise<DelinquencyRange[]> => lendingRead(tenantKey, listRanges);
+
+export const readDelinquencyRange = (tenantKey: string, id: number): Promise<DelinquencyRange | undefined> => lendingRead(tenantKey, (tx) => findRange(tx, id));
+
+export const readDelinquencyBuckets = (tenantKey: string): Promise<DelinquencyBucket[]> => lendingRead(tenantKey, listBuckets);
+
+export const readDelinquencyBucket = (tenantKey: string, id: number): Promise<DelinquencyBucket | undefined> => lendingRead(tenantKey, (tx) => findBucket(tx, id));
+
+/** The loan's delinquency tag history, newest first; undefined when there is no such loan. */
+export const readLoanDelinquencyTags = (tenantKey: string, loanId: number): Promise<DelinquencyTag[] | undefined> =>
+  lendingRead(tenantKey, async (tx) => ((await findLoan(tx, loanId)) ? tagHistory(tx, loanId) : undefined));

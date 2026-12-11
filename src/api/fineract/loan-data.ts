@@ -32,11 +32,13 @@ import {
   TRANSACTION_PROCESSING_STRATEGIES,
   type LoanStatusCode,
   type LoanTransaction,
+  arrearsOf,
   type LoanView,
   type StoredInstallment
 } from '../../capabilities/lending/contract.js';
 import { Money } from '../../platform/money/index.js';
 import { annualRate } from './loanproducts.js';
+import { delinquencyRangeData } from './delinquency.js';
 import type { CurrencyData } from './organisation.js';
 import { amount, apiDecimal, fineractDate, type ApiDecimal, type FineractDate } from './serializers.js';
 
@@ -296,6 +298,36 @@ function scheduleData(view: LoanView, s: Sums, currency: CurrencyData, businessD
 
 export type LoanAssociation = 'repaymentSchedule' | 'transactions';
 
+/**
+ * Fineract's `CollectionData` (`delinquent`), computed as of the business date from the stored schedule
+ * (BR-COB-01, BR-COB-02). Before disbursement and once closed it is Fineract's template: zeros, no dates.
+ * [A version] Fineract 1.9 ignores `inArrearsTolerance` here; we apply it, as classification does.
+ * [A version] last payment = last repayment: Fineract also counts some refund types we do not book.
+ */
+export function collectionData(view: LoanView, businessDate: string) {
+  const { loan } = view;
+  const currency = loan.account.currency;
+  const approved = Money.fromDb(loan.approvedPrincipal ?? loan.proposedPrincipal, currency);
+  const disbursed = loan.disbursedPrincipal !== undefined ? Money.fromDb(loan.disbursedPrincipal, currency) : Money.zero(currency);
+  const zero = money(Money.zero(currency));
+  const active = loan.account.status === LOAN_STATUS.ACTIVE && loan.disbursedOn !== undefined;
+  const a = active ? arrearsOf(view.installments, businessDate, currency, view.arrearsSettings) : undefined;
+  const last = view.lastRepayment;
+  return {
+    availableDisbursementAmount: money(loan.approvedPrincipal !== undefined ? approved.minus(disbursed) : Money.zero(currency)),
+    pastDueDays: a?.pastDueDays ?? 0,
+    ...(a?.nextDueDate ? { nextPaymentDueDate: date(a.nextDueDate) } : {}),
+    delinquentDays: a?.delinquentDays ?? 0,
+    ...(a?.delinquentDate ? { delinquentDate: date(a.delinquentDate) } : {}),
+    delinquentAmount: a ? money(a.overdueAmount) : zero,
+    ...(last ? { lastPaymentDate: date(last.date) } : {}),
+    lastPaymentAmount: last ? money(last.amount) : zero,
+    ...(last ? { lastRepaymentDate: date(last.date) } : {}),
+    lastRepaymentAmount: last ? money(last.amount) : zero
+  };
+}
+
+
 export function loanAccountData(view: LoanView, currencyBase: CurrencyData, businessDate: string, associations: ReadonlySet<LoanAssociation>) {
   const { loan, client, product } = view;
   const { account } = loan;
@@ -319,7 +351,7 @@ export function loanAccountData(view: LoanView, currencyBase: CurrencyData, busi
   const proposed = Money.fromDb(loan.proposedPrincipal, account.currency);
   const approved = loan.approvedPrincipal !== undefined ? Money.fromDb(loan.approvedPrincipal, account.currency) : proposed;
   const principal = principalOf(view);
-  const overdue = total(s.overdue);
+  const delinquent = collectionData(view, businessDate);
   return {
     id: loan.id,
     accountNo: account.accountNo,
@@ -368,7 +400,10 @@ export function loanAccountData(view: LoanView, currencyBase: CurrencyData, busi
     timeline,
     feeChargesAtDisbursementCharged: money(view.disbursementFees),
     ...(disbursed ? { summary: summaryData(view, s, currency, businessDate) } : {}),
-    inArrears: overdue.isPositive(),
+    // [A version] Fineract's arrears ageing counts a loan in arrears once past due beyond its grace.
+    inArrears: delinquent.delinquentDays > 0,
+    delinquent,
+    ...(view.delinquencyRange ? { delinquencyRange: delinquencyRangeData(view.delinquencyRange) } : {}),
     isNPA: false,
     ...(associations.has('repaymentSchedule') ? { repaymentSchedule: scheduleData(view, s, currency, businessDate) } : {}),
     ...(associations.has('transactions') && view.transactions ? { transactions: view.transactions.map((x) => loanTransactionData(x, view, currency)) } : {})

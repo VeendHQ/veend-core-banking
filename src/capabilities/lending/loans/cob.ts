@@ -8,13 +8,20 @@
  *   (InterestMath, through the schedule). It books one accrual transaction (type 10) on the COB date and
  *   its postings (Dr receivable, Cr income); nothing when there is nothing to accrue. A loan accrues at
  *   most once per date (a unique index), so a step run again for the date books nothing new.
+ * - Step DUE (slot 10, FR-COB-08): `loan.installment_due` for each unsettled instalment of an active loan
+ *   that falls due on the day after the COB date (the business day COB opens).
+ * - Step ARREARS (slot 20, BR-COB-01..03): the loan's past-due and delinquent days, its delinquency range
+ *   and tag history, as of the day after the COB date, as Fineract's COB step classifies by the business
+ *   date (delinquency/classify.ts). Written-off and overpaid loans have their tag lifted.
  * - Loan commands name their loan for inline COB (`LOAN_COB`), so a loan behind the latest COB date is
  *   closed before the command runs.
  *
- * The other loan steps (due check, arrears, penalties, classification, NPA, invariants) follow in P4.
+ * The other loan steps (penalties, NPA, invariants) follow in P4.
  */
 
 import { COB_STEP_ORDER, cobRegistry, type CobItemContext } from '../../../platform/cob/index.js';
+import { classificationDateFor, classifyLoan } from '../delinquency/classify.js';
+import { installmentOutstanding } from '../engine/arrears.js';
 import { Money } from '../../../platform/money/index.js';
 import { listAccountIds, productEngines } from '../../../kernel/account/contract.js';
 import type { LoanTerms } from '../engine/terms.js';
@@ -65,6 +72,25 @@ export async function accrueLoan(ctx: CobItemContext): Promise<void> {
   );
 }
 
+/** Announce instalments falling due on the business day COB opens (FR-COB-08). */
+export async function announceDueInstallments(ctx: CobItemContext): Promise<void> {
+  const { tx, itemId } = ctx;
+  const loan = await getLoan(tx, itemId);
+  if (loan.account.status !== LOAN_STATUS.ACTIVE) return;
+  const day = classificationDateFor(ctx.cobDate);
+  for (const i of await loanInstallments(tx, loan.id, loan.account.currency)) {
+    if (i.dueDate !== day) continue;
+    const amount = installmentOutstanding(i, loan.account.currency);
+    if (amount.isZero()) continue;
+    ctx.emit({ type: 'loan.installment_due', aggregate: { type: 'loan', id: loan.id }, data: { loanId: loan.id, installment: i.number, dueDate: i.dueDate, amount: amount.toDb() } });
+  }
+}
+
+/** Classify the loan's arrears as of the business day COB opens (BR-COB-01..03). */
+export async function classifyLoanArrears(ctx: CobItemContext): Promise<void> {
+  await classifyLoan(ctx, ctx.itemId, classificationDateFor(ctx.cobDate));
+}
+
 if (!cobRegistry.target('LOAN')) {
   cobRegistry.registerTarget({
     name: 'LOAN',
@@ -72,5 +98,7 @@ if (!cobRegistry.target('LOAN')) {
     eligible: (tx, cobDate, range) =>
       listAccountIds(tx, { kind: 'LOAN', statuses: COB_LOAN_STATUSES, activatedBy: cobDate, ...(range ? { fromId: range.fromId, toId: range.toId } : {}) })
   });
+  cobRegistry.registerStep({ target: 'LOAN', name: 'DUE', order: COB_STEP_ORDER.DUE, capability: 'lending', run: announceDueInstallments });
+  cobRegistry.registerStep({ target: 'LOAN', name: 'ARREARS', order: COB_STEP_ORDER.ARREARS, capability: 'lending', run: classifyLoanArrears });
   cobRegistry.registerStep({ target: 'LOAN', name: 'ACCRUAL', order: COB_STEP_ORDER.ACCRUAL, capability: 'lending', run: accrueLoan });
 }

@@ -33,7 +33,9 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       'UPDATE_PERMISSION',
       // Close of business (P4): retry a failed run, pause and resume COB.
       'EXECUTE_COB',
-      'PAUSE_COB'
+      'PAUSE_COB',
+      // Delinquency ranges and buckets (P4, arrears).
+      ...crud('DELINQUENCY_BUCKET', 'DELINQUENCY_RANGE')
     ]
   },
   { name: 'AUDITOR', description: 'Reads everything, including the audit log; changes nothing', permissions: ['ALL_FUNCTIONS_READ'] },

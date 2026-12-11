@@ -59,6 +59,7 @@ import {
   isActiveOn,
   isPercentage,
   readLoan,
+  readLoanDelinquencyTags,
   readLoanIdByExternalId,
   readLoanProducts,
   readLoanTransactionIdByExternalId,
@@ -83,6 +84,7 @@ import { badCommand, commandInput, idParam, queryText, tenantKeyOf } from './inp
 import { loanAccountData, loanTransactionData, type LoanAssociation } from './loan-data.js';
 import { calculateLoanSchedule, readLoanApplication } from './loan-schedule.js';
 import { annualRate, productLookups, type ProductLookups } from './loanproducts.js';
+import { delinquencyRangeData } from './delinquency.js';
 import { apiDecimal, fineractDate, type ApiDecimal, type EnumOption } from './serializers.js';
 
 /** A product charge as a new loan would carry it (Fineract's `LoanChargeData` in a template). */
@@ -353,6 +355,26 @@ export const LOAN_ROUTES: readonly RouteSpec[] = [
     access: { permission: 'READ_LOAN' },
     handler: async (req, res) => {
       res.json(await readOne(req, loanId(req)));
+    }
+  },
+  {
+    // [V] Fineract's tag history, newest first. [A version] 404 for an unknown loan (Fineract answers []).
+    method: 'get',
+    path: '/:loanId/delinquencytags',
+    access: { permission: 'READ_DELINQUENCY_TAGS' },
+    handler: async (req, res) => {
+      const id = loanId(req);
+      const tags = await readLoanDelinquencyTags(tenantKeyOf(req), id);
+      if (!tags) throw loanNotFound(id);
+      res.json(
+        tags.map((t) => ({
+          id: t.id,
+          loanId: t.loanId,
+          delinquencyRange: delinquencyRangeData(t.range),
+          addedOnDate: fineractDate(t.addedOn),
+          ...(t.liftedOn !== undefined ? { liftedOnDate: fineractDate(t.liftedOn) } : {})
+        }))
+      );
     }
   },
   commandDispatchRoute({

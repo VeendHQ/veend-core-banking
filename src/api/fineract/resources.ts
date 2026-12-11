@@ -31,6 +31,7 @@ import {
 import { CLIENT_ROUTES, SEARCH_ROUTES } from './clients.js';
 import { DATATABLE_ROUTES } from './datatables.js';
 import { CHARGE_ROUTES } from './charges.js';
+import { DELINQUENCY_ROUTES } from './delinquency.js';
 import { LOAN_PRODUCT_ROUTES } from './loanproducts.js';
 import { LOAN_ROUTES } from './loans.js';
 import { GL_ACCOUNT_ROUTES } from './glaccounts.js';
@@ -100,6 +101,7 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   // Lending (P2): charges, loan products and the loan template; lender and bank profiles.
   { path: '/charges', routes: CHARGE_ROUTES, capability: 'lending' },
   { path: '/loanproducts', routes: LOAN_PRODUCT_ROUTES, capability: 'lending' },
+  { path: '/delinquency', routes: DELINQUENCY_ROUTES, capability: 'lending' },
   { path: '/loans', routes: LOAN_ROUTES, capability: 'lending' },
   { path: '/tenants', routes: TENANT_ROUTES, extension: true, scope: 'platform' }
 ];

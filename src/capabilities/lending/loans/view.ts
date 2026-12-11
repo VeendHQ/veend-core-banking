@@ -7,7 +7,9 @@ import { Money } from '../../../platform/money/index.js';
 import type { TxHandle } from '../../../platform/tx/index.js';
 import { findClient, type Client } from '../../../kernel/clients/contract.js';
 import { workingDayCalendar } from '../../../kernel/organisation/contract.js';
+import type { ArrearsSettings } from '../engine/arrears.js';
 import { loanSchedule } from '../engine/terms.js';
+import { loanDelinquencySettings, openTag, type DelinquencyRange } from '../delinquency/store.js';
 import { findProduct, type LoanProduct } from '../products/store.js';
 import { findLoan, findLoanIds, LOAN_TRANSACTION_TYPE, loanInstallments, loanTransactions, type Loan, type LoanTransaction, type StoredInstallment } from './store.js';
 
@@ -20,6 +22,12 @@ export interface LoanView {
   disbursementFees: Money;
   /** Present when asked for: the loan's transactions, by date then as made. */
   transactions?: LoanTransaction[];
+  /** Its product version's arrears tolerance and grace (`inArrearsTolerance`, `graceOnArrearsAgeing`). */
+  arrearsSettings: ArrearsSettings;
+  /** The delinquency range it is tagged with now, if any (Fineract's `delinquencyRange`). */
+  delinquencyRange?: DelinquencyRange;
+  /** The latest repayment standing, by date then as made (Fineract's `lastRepaymentDate` / `lastRepaymentAmount`). */
+  lastRepayment?: { date: string; amount: Money };
 }
 
 export interface LoanViewOptions {
@@ -31,11 +39,13 @@ export async function loanView(tx: TxHandle, id: number, options: LoanViewOption
   const loan = await findLoan(tx, id);
   if (!loan) return undefined;
   const currency = loan.account.currency;
-  const [client, product, installments, all] = await Promise.all([
+  const [client, product, installments, all, settings, tag] = await Promise.all([
     findClient(tx, loan.account.clientId),
     findProduct(tx, loan.productId),
     loanInstallments(tx, id, currency),
-    loanTransactions(tx, id, currency)
+    loanTransactions(tx, id, currency),
+    loanDelinquencySettings(tx, id),
+    openTag(tx, id)
   ]);
   if (!client || !product) throw new Error(`Loan ${id} refers to a missing client or product`);
   let disbursementFees: Money;
@@ -49,7 +59,20 @@ export async function loanView(tx: TxHandle, id: number, options: LoanViewOption
     const expected = loanSchedule(loan.account.terms, undefined, { calendar: await workingDayCalendar(tx), applyHolidays: false });
     disbursementFees = Money.of(expected.disbursement.charges.toFixed(), currency).roundToScale(schedule.currency.digits, schedule.rounding);
   }
-  return { loan, client, product, installments, disbursementFees, ...(options.transactions ? { transactions: all } : {}) };
+  const repayments = all.filter((t) => t.type === LOAN_TRANSACTION_TYPE.REPAYMENT && !t.reversed);
+  const lastRepayment = repayments[repayments.length - 1];
+  const arrearsSettings: ArrearsSettings = { tolerance: Money.of(settings?.tolerance ?? '0', currency), graceDays: settings?.graceDays ?? 0 };
+  return {
+    loan,
+    client,
+    product,
+    installments,
+    disbursementFees,
+    arrearsSettings,
+    ...(tag ? { delinquencyRange: tag.range } : {}),
+    ...(lastRepayment ? { lastRepayment: { date: lastRepayment.date, amount: lastRepayment.amount } } : {}),
+    ...(options.transactions ? { transactions: all } : {})
+  };
 }
 
 /** Loan views by filter, newest first, with the number that match. */

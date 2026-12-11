@@ -409,6 +409,26 @@ export class ParameterRules {
     return this;
   }
 
+  /** [V] DataValidatorBuilder.arrayNotEmpty; a value that is not an array counts as empty. */
+  arrayNotEmpty(): this {
+    if (!this.absent && !(Array.isArray(this.value) && this.value.length > 0)) {
+      this.errors.push(
+        parameterError(this.code('cannot.be.empty'), `The parameter \`${this.name}\` cannot be empty. You must select at least one.`, this.name)
+      );
+    }
+    return this;
+  }
+
+  /** [V] DataValidatorBuilder.integerGreaterThanNumber: a whole number above `n`. */
+  integerGreaterThanNumber(n: number): this {
+    if (!this.absent && !(Number.isInteger(Number(this.value)) && Number(this.value) > n)) {
+      this.errors.push(
+        parameterError(this.code('not.greater.than.specified.number'), `The parameter \`${this.name}\` must be greater than ${n}.`, this.name, this.value, n)
+      );
+    }
+    return this;
+  }
+
   /** [A] DataValidatorBuilder.inMinMaxRange (integers). */
   inMinMaxRange(min: number, max: number): this {
     const n = Number(this.value);

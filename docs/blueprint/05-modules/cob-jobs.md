@@ -143,13 +143,30 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - **API [Extension]:** `GET /cobruns`, `GET /cobruns/{id or date}` (with partitions and failed items), `POST /cobruns?command=pause|resume` (PAUSE_COB), `POST /cobruns/{id or date}?command=retry` (EXECUTE_COB).
 - **Tests:** `test/platform/cob/cob.test.ts`, including the kill-anywhere test: processes die at a different item on each date and one item fails once mid-transaction; the end state (transactions, ledger, stamps, runs) equals a clean run on an identical tenant.
 
+**Built (P4, 2026-12-11): the due and arrears steps, delinquency classification (FR-COB-07, BR-COB-01–03).**
+
+- **Arrears** (`src/capabilities/lending/engine/arrears.ts`, pure): days past due run from the oldest instalment due before the day whose outstanding exceeds the product version's `inArrearsTolerance`; delinquent days are days past due less `graceOnArrearsAgeing`, never below 0. The range is the bucket's band that holds the delinquent days; 0 days is performing (no range).
+- **Ranges and buckets** (migration `capability/lending/0007_delinquency.sql`): each tenant is seeded with the CBN ranges (1 PASS_AND_WATCH 1–30, 2 SUBSTANDARD 31–60, 3 DOUBTFUL 61–90, 4 LOST 91+) and bucket 1 "CBN MFB prudential", marked default. A product created without `delinquencyBucketId` gets the default bucket; `null` means none. The bucket is a product column, not part of its versioned terms, as in Fineract: a change applies to every loan of the product at its next classification. Grace and tolerance come from the loan's product version.
+- **Steps:** the DUE step (slot 10) emits `loan.installment_due` for each unsettled instalment due the next day. The ARREARS step (slot 20) classifies each active loan as of the run's date + 1, as Fineract's COB classifies as of the business date. Every loan command also reclassifies its loan as of the business date, so a repayment moves it back at once. Classification never goes back in time.
+- **Records and events:** `loan_delinquency` holds the latest classification (days, overdue by component, range). `loan_delinquency_tag` is the range history (added on, lifted on; one open tag per loan; no deletes). Events: `loan.overdue` when delinquent days leave 0, `loan.overdue_cleared` when they return to 0, `loan.delinquency_changed` with the previous and current range.
+- **API:** Fineract's `/delinquency/ranges` and `/delinquency/buckets` (READ/CREATE/UPDATE/DELETE_DELINQUENCY_BUCKET and _RANGE; tenant admins hold them), with its validation codes and 403s (`error.msg.loan.delinquency.age.days,invalid`, `error.msg.loan.delinquency.bucket.ages.overlaped`, entity duplicated or linked). `GET /loans/{id}` gains `delinquent` (Fineract's CollectionData) and `delinquencyRange`; `inArrears` is now `delinquent.delinquentDays > 0`. `GET /loans/{id}/delinquencytags` (READ_DELINQUENCY_TAGS) lists the history. Loan products take `delinquencyBucketId` and show `delinquencyBucket` and `delinquencyBucketOptions`.
+- **Tests:** `test/platform/capabilities/lending/delinquency.test.ts`: the pure rules at the band edges; the API and its errors; and one loan carried by the scheduler through about six months of COB runs (Pass & Watch, Substandard, back on repayment, Lost after maturity, lifted at payoff), with the tag history and events. The loan engine's conformance scenarios now classify on four dates.
+
+**Delinquency departures from Fineract, for review:**
+
+- [A version] The arrears tolerance applies to classification; Fineract 1.9's classification ignores it and uses it only for arrears ageing. With the default tolerance of 0 they agree.
+- [A version] A bucket naming an unknown range id is refused with 404; Fineract ignores the id. Changes to ranges are checked against the range permissions; Fineract checks DELINQUENCY_BUCKET for both.
+- [A version] `GET /loans/{id}/delinquencytags` answers 404 for an unknown loan; Fineract answers `[]`.
+- [A version] A loan that leaves ACTIVE (paid off, overpaid, written off) has its tag lifted. Whether Fineract keeps the last tag on a written-off loan needs checking against D12.
+- Not built: Fineract's delinquency pauses (`/loans/{id}/delinquency-actions`), installment-level delinquency, and the IFRS 9 stage per band (with provisioning, writeoff-provisioning BR-WO-04b).
+
 **Departures from §5–§7, for review:**
 
 - Partitions are claimed from the database by the clock process, not Bull jobs; extra worker processes can join by claiming the same way, without a queue. A partition names its target, so deposits (P5-D) get their own.
 - The item stamp is `cob_item (target, item_id, last_cob_date)`, not a column on `loan`, so any target can be stamped without touching its tables.
 - Pause, resume and retry are `?command=` verbs on `/cobruns`, not `/internal/cob`: they need the caller's permissions and the command log, which `/internal` callbacks don't have. A new top-level extension needs an architect review (api-design §3 rule 10).
 
-**Not built yet:** the due, arrears/delinquency, penalty, classification, NPA and invariant steps (next P4 rows), `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
+**Not built yet:** the penalty, NPA and invariant steps (next P4 rows), `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
 
 - [A] Whether production LendLot runs COB or accrual jobs; if not, current GL accruals depend only on ACCRUAL_UPFRONT at disbursement.
 - [A] The arrears policy that veend-tenant's `sweepLoanDefaults` uses, so that CBA buckets match the business definition of "default".

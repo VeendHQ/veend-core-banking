@@ -175,7 +175,7 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     const penalty: Charge = { ...fee, id: 2, name: 'Late fee', timeType: 9, penalty: true };
     const product: LoanProduct = {
       id: 1, name: 'Salary advance', shortName: 'SAL', description: 'Payday', externalId: 'SA-1', isSystem: false,
-      startDate: '2027-01-01', closeDate: '2030-12-31', version: 1,
+      startDate: '2027-01-01', closeDate: '2030-12-31', version: 1, delinquencyBucketId: 1,
       terms: toTerms({
         currencyCode: 'NGN', digitsAfterDecimal: 2, inMultiplesOf: 0, installmentAmountInMultiplesOf: 100,
         principal: '100000', minPrincipal: '10000', maxPrincipal: '500000',
@@ -197,6 +197,7 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       currencies: [NGN],
       charges: new Map([[1, fee], [2, penalty]]),
       paymentTypes: new Map([[1, { id: 1, name: 'Manual', description: 'Manual', isCashPayment: false, position: 1, codeName: 'MANUAL', isSystemDefined: true, isActive: true }]]),
+      buckets: new Map([[1, { id: 1, name: 'CBN', isDefault: true, ranges: [{ id: 4, classification: 'LOST', minimumAgeDays: 91, maximumAgeDays: 120 }] }]]),
       businessDate: '2027-01-04'
     };
     const data = loanProductData(product, lookups);
@@ -220,6 +221,8 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     const cases: Record<string, object> = {
       ChargeData: chargeData(fee, currencyLookup([NGN])),
       LoanProductData: data,
+      DelinquencyBucketData: data.delinquencyBucket!,
+      DelinquencyRangeData: data.delinquencyBucket!.ranges[0]!,
       PaymentChannelToFundSourceMappingData: data.paymentChannelToFundSourceMappings![0],
       ChargeToIncomeAccountMappingData: data.feeToIncomeAccountMappings![0],
       LoanProductAccountingMappings: Object.fromEntries(

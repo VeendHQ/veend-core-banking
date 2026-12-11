@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.24.0-p4",
+    "version": "0.25.0-p4",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -8625,6 +8625,629 @@
           }
         }
       }
+    },
+    "/api/v1/delinquency/ranges": {
+      "get": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "Delinquency ranges (READ_DELINQUENCY_BUCKET)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DelinquencyRangeData"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "Create a delinquency range (CREATE_DELINQUENCY_RANGE)",
+        "description": "Maker-checker can be switched on",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelinquencyRangeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/delinquency/ranges/{rangeId}": {
+      "get": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "One delinquency range (READ_DELINQUENCY_BUCKET)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "rangeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.delinquency.range.id.not.exist when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelinquencyRangeData"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "Replace a delinquency range (UPDATE_DELINQUENCY_RANGE)",
+        "description": "Loans move at their next classification",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "rangeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.delinquency.range.id.not.exist when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelinquencyRangeRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "Delete a delinquency range (DELETE_DELINQUENCY_RANGE)",
+        "description": "403 error.msg.data.integrity.issue.entity.linked while a bucket holds it or a loan was ever tagged with it",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "rangeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.delinquency.range.id.not.exist when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/delinquency/buckets": {
+      "get": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "Delinquency buckets (READ_DELINQUENCY_BUCKET)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DelinquencyBucketData"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "Create a delinquency bucket (CREATE_DELINQUENCY_BUCKET)",
+        "description": "403 entity.duplicated for a name in use",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelinquencyBucketRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/delinquency/buckets/{bucketId}": {
+      "get": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "One delinquency bucket (READ_DELINQUENCY_BUCKET)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "bucketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.delinquency.bucket.id.not.exist when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelinquencyBucketData"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "Replace a delinquency bucket (UPDATE_DELINQUENCY_BUCKET)",
+        "description": "Loans of its products move at their next classification",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "bucketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.delinquency.bucket.id.not.exist when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelinquencyBucketRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "Delete a delinquency bucket (DELETE_DELINQUENCY_BUCKET)",
+        "description": "403 error.msg.data.integrity.issue.entity.linked while a product uses it",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "bucketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.delinquency.bucket.id.not.exist when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/loans/{loanId}/delinquencytags": {
+      "get": {
+        "tags": [
+          "Delinquency"
+        ],
+        "summary": "The loan's delinquency range history, newest first (READ_DELINQUENCY_TAGS)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "loanId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan id (404 when unknown; Fineract answers [])"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LoanDelinquencyTagHistoryData"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12078,6 +12701,10 @@
             "items": {
               "$ref": "#/components/schemas/ChargeToIncomeAccountMappingData"
             }
+          },
+          "delinquencyBucket": {
+            "$ref": "#/components/schemas/DelinquencyBucketData",
+            "description": "Absent when the product has none (no classification)"
           }
         },
         "required": [
@@ -12205,6 +12832,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EnumOption"
+            }
+          },
+          "delinquencyBucketOptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DelinquencyBucketData"
             }
           }
         },
@@ -13012,6 +13645,12 @@
           },
           "dateFormat": {
             "type": "string"
+          },
+          "delinquencyBucketId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "The product's delinquency bucket (404 when unknown); null for none. Left out on create: the default bucket"
           }
         },
         "required": [
@@ -13736,6 +14375,12 @@
           },
           "dateFormat": {
             "type": "string"
+          },
+          "delinquencyBucketId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "The product's delinquency bucket (404 when unknown); null for none. Left out on create: the default bucket"
           }
         },
         "description": "Any subset; the whole GET ?template=true response may be sent back (compat P3). A change to the terms adds a version; name, dates and GL mappings do not"
@@ -16468,7 +17113,8 @@
             "$ref": "#/components/schemas/LoanSummaryData"
           },
           "inArrears": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "delinquent.delinquentDays > 0: past due beyond the tolerance and the grace days"
           },
           "isNPA": {
             "type": "boolean"
@@ -16483,6 +17129,13 @@
               "$ref": "#/components/schemas/LoanTransactionData"
             },
             "description": "With associations=all or transactions"
+          },
+          "delinquent": {
+            "$ref": "#/components/schemas/CollectionData"
+          },
+          "delinquencyRange": {
+            "$ref": "#/components/schemas/DelinquencyRangeData",
+            "description": "The range the loan is tagged with now; absent when performing"
           }
         },
         "required": [
@@ -16494,7 +17147,8 @@
           "currency",
           "principal",
           "timeline",
-          "feeChargesAtDisbursementCharged"
+          "feeChargesAtDisbursementCharged",
+          "delinquent"
         ],
         "description": "Fineract's LoanAccountData, with the fields veend-tenant reads (02-current-state/lendlot-endpoint-inventory.md §4). Not shown yet: charges, guarantors, collateral, notes, per-period paid-in-advance and paid-late totals, loan officers."
       },
@@ -17337,6 +17991,254 @@
         ],
         "description": "[Extension] Runs, newest first, at most 400",
         "x-fineract-mod-extension": true
+      },
+      "DelinquencyRangeData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "classification": {
+            "type": "string",
+            "example": "SUBSTANDARD"
+          },
+          "minimumAgeDays": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Delinquent days (days past due less the product's graceOnArrearsAgeing) from"
+          },
+          "maximumAgeDays": {
+            "type": "integer",
+            "description": "Up to and including; absent for the last, open-ended range"
+          }
+        },
+        "required": [
+          "id",
+          "classification",
+          "minimumAgeDays"
+        ],
+        "description": "A delinquency range (Fineract DelinquencyRangeData). Seeded: 1 PASS_AND_WATCH 1-30, 2 SUBSTANDARD 31-60, 3 DOUBTFUL 61-90, 4 LOST 91+"
+      },
+      "DelinquencyBucketData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DelinquencyRangeData"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "ranges"
+        ],
+        "description": "A set of ranges that do not overlap (Fineract DelinquencyBucketData). Seeded: 1 'CBN MFB prudential', the default for products created without one"
+      },
+      "DelinquencyRangeRequest": {
+        "type": "object",
+        "properties": {
+          "classification": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Unique"
+          },
+          "minimumAgeDays": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maximumAgeDays": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "At least minimumAgeDays; leave out for open-ended"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "classification",
+          "minimumAgeDays",
+          "locale"
+        ],
+        "description": "Create, or replace in full. 400 validation.msg.delinquencyrange.create.*; 403 error.msg.loan.delinquency.age.days,invalid when maximum < minimum; 403 entity.duplicated for a classification in use; 403 error.msg.loan.delinquency.bucket.ages.overlaped when a changed range would overlap another in a bucket that holds it"
+      },
+      "DelinquencyBucketRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Unique"
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "minItems": 1,
+            "description": "Range ids; they must not overlap (403 error.msg.loan.delinquency.bucket.ages.overlaped); an unknown id is 404"
+          }
+        },
+        "required": [
+          "name",
+          "ranges"
+        ],
+        "description": "Create, or replace in full (Fineract DelinquencyBucketParseAndValidator)"
+      },
+      "CollectionData": {
+        "type": "object",
+        "properties": {
+          "availableDisbursementAmount": {
+            "type": "number",
+            "description": "Approved less disbursed"
+          },
+          "pastDueDays": {
+            "type": "integer",
+            "description": "Days since the oldest instalment due before the business date that is not paid beyond the product's inArrearsTolerance"
+          },
+          "nextPaymentDueDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "The first instalment not settled"
+          },
+          "delinquentDays": {
+            "type": "integer",
+            "description": "pastDueDays less graceOnArrearsAgeing, not below 0; the range is looked up by it"
+          },
+          "delinquentDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "Overdue since plus the grace days"
+          },
+          "delinquentAmount": {
+            "type": "number",
+            "description": "What is left on the overdue instalments"
+          },
+          "lastPaymentDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "lastPaymentAmount": {
+            "type": "number"
+          },
+          "lastRepaymentDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "lastRepaymentAmount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "availableDisbursementAmount",
+          "pastDueDays",
+          "delinquentDays",
+          "delinquentAmount",
+          "lastPaymentAmount",
+          "lastRepaymentAmount"
+        ],
+        "description": "Fineract CollectionData, as of the business date; zeros before disbursement and once the loan is no longer active"
+      },
+      "LoanDelinquencyTagHistoryData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "loanId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "delinquencyRange": {
+            "$ref": "#/components/schemas/DelinquencyRangeData"
+          },
+          "addedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "liftedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "Absent while the loan is in that range"
+          }
+        },
+        "required": [
+          "id",
+          "loanId",
+          "delinquencyRange",
+          "addedOnDate"
+        ],
+        "description": "A range the loan was in, and when"
       }
     },
     "parameters": {

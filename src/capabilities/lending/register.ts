@@ -15,14 +15,31 @@ import { LOAN_COMMANDS } from './loans/commands.js';
 import { LOAN_TRANSACTION_COMMANDS } from './loans/transactions.js';
 import { LOAN_DATATABLE_COMMANDS } from './loans/datatables.js';
 import { LOAN_COB } from './loans/cob.js';
+import { DELINQUENCY_COMMANDS } from './delinquency/commands.js';
+import { classifyLoan } from './delinquency/classify.js';
 
-/** A loan command closes its loan's lagging COB dates first (inline COB, FR-COB-05). */
-const withLoanCob = (command: AnyCommandDefinition): AnyCommandDefinition => Object.freeze({ ...command, cob: LOAN_COB });
+/**
+ * A loan command closes its loan's lagging COB dates first (inline COB, FR-COB-05), and when it has run
+ * reclassifies the loan's arrears as of the business date, as Fineract does after a transaction, so a
+ * payment lifts a delinquency range at once rather than at the next COB.
+ */
+const forLoan = (command: AnyCommandDefinition): AnyCommandDefinition =>
+  Object.freeze({
+    ...command,
+    cob: LOAN_COB,
+    handle: async (ctx: Parameters<AnyCommandDefinition['handle']>[0]) => {
+      const output = await command.handle(ctx);
+      const loanId = (ctx.payload as { loanId?: unknown }).loanId;
+      if (typeof loanId === 'number') await classifyLoan(ctx, loanId, ctx.businessDate);
+      return output;
+    }
+  });
 
 export const LENDING_COMMANDS = [
   ...CHARGE_COMMANDS,
   ...LOAN_PRODUCT_COMMANDS,
-  ...[...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS].map(withLoanCob),
+  ...DELINQUENCY_COMMANDS,
+  ...[...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS].map(forLoan),
   ...LOAN_DATATABLE_COMMANDS
 ];
 

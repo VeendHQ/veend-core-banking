@@ -20,6 +20,7 @@ import { Money } from '../../../platform/money/index.js';
 import type { PostingPart } from '../../../kernel/accounting/contract.js';
 import type { AccountEvent, EnginePosting, ProductEngine } from '../../../kernel/account/contract.js';
 import { allocateRepayment, SCHEDULE_COMPONENTS } from './allocation.js';
+import { arrearsOf } from './arrears.js';
 import { accrualEvent, type DisbursementData, type LoanAccount } from './events.js';
 import { LOAN_STATUS_MACHINE } from './status.js';
 import { installmentsOf, loanSchedule, validateLoanTerms, type LoanTerms } from './terms.js';
@@ -157,6 +158,14 @@ export const loanEngine: ProductEngine<LoanTerms> = {
     return event ? { event } : {};
   },
   allocate: (ctx) => allocateRepayment(ctx.account.terms.strategy, ctx.installments ?? [], ctx.amount),
-  postingRequests: loanPostings
+  postingRequests: loanPostings,
+  /**
+   * Days past due as of a business date (BR-COB-01), before the product's arrears grace and tolerance,
+   * which the arrears step applies with the delinquency bucket (lending's `delinquency/`).
+   */
+  classify(ctx) {
+    const a = arrearsOf(ctx.installments ?? [], ctx.asOf, ctx.account.currency, { tolerance: Money.zero(ctx.account.currency), graceDays: 0 });
+    return { code: a.pastDueDays > 0 ? 'OVERDUE' : 'CURRENT', daysPastDue: a.pastDueDays };
+  }
 };
 Object.freeze(loanEngine);

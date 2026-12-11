@@ -159,7 +159,7 @@ gantt
 | Module | Feature | Sub-feature | Technical tasks | Depends on | Deliverables | Acceptance criteria | Testing | Prio |
 |---|---|---|---|---|---|---|---|---|
 | COB | Orchestrator | Runs, partitions, resumability | `cob_run`, `cob_partition`, Bull jobs, per-loan txn | P3 | Module | Kill-anywhere chaos test gives an identical end state. [V] P4 2026-12-11: built. Partitions claimed from the database (no Bull), per-item transactions and stamps, retry, pause, trial-balance tenant step, `/cobruns` [Extension]; the chaos test passes (cob-jobs §14) | Chaos | P0 |
-| COB | Arrears + delinquency | DPD, buckets, history, events | Classifier | Orchestrator | | 400-day time-travel equals Fineract golden | Golden | P0 |
+| COB | Arrears + delinquency | DPD, buckets, history, events | Classifier | Orchestrator | | 400-day time-travel equals Fineract golden. [V] P4 2026-12-11: built. Due and arrears steps, CBN default bucket, tag history, `loan.overdue`/`loan.delinquency_changed` events, `/delinquency` and `GET /loans/{id}/delinquencytags`; a ~6-month COB time-travel test passes; Fineract golden comparison waits on D12 (cob-jobs §14) | Golden | P0 |
 | COB | Penalties | Overdue charges, idempotent | `PenaltyApplier` | Charges | | One penalty per occurrence on re-run | Integration | P1 |
 | COB | Periodic accrual + NPA | Accrual, suspension | `AccrualCalculator` | Posting | | Golden accrual journals. [V] P4 2026-12-11: daily accrual step built (BR-COB-05); NPA suspension and golden journals not yet | Golden | P1 |
 | COB | Invariants | Summary vs schedule vs GL | `InvariantChecker`, integrity hold | Posting | | Injected drift is detected and the loan held | Fault injection | P0 |

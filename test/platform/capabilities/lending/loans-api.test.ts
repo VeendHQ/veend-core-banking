@@ -1213,7 +1213,7 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
       'loanProductDescription', 'expectedFirstRepaymentOnDate', 'summary', 'repaymentSchedule', 'transactions',
       'rejectedOnDate', 'rejectedByUsername', 'withdrawnOnDate', 'withdrawnByUsername', 'closedOnDate',
       'overdueSinceDate', 'obligationsMetOnDate', 'totalOverdue', 'reversedOnDate', 'paymentDetailData', 'externalId',
-      'writeoffReasonId', 'totalRecovered'
+      'writeoffReasonId', 'totalRecovered', 'delinquencyRange', 'delinquentDate', 'lastPaymentDate', 'lastRepaymentDate'
     ]);
     const matches = (name: string, value: object) => {
       const shown = Object.keys(value).sort();
@@ -1229,6 +1229,7 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
       matches('LoanAccountData', l);
       matches('LoanStatusData', l.status);
       matches('LoanTimelineData', l.timeline);
+      matches('CollectionData', l.delinquent);
       matches('LoanSummaryData', l.summary);
       matches('LoanRepaymentScheduleData', l.repaymentSchedule);
       matches('LoanDisbursementPeriodData', l.repaymentSchedule.periods[0]);

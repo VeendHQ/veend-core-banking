@@ -20,6 +20,8 @@ export interface LoanProduct {
   externalId?: string;
   /** Hidden from customer-facing listings (on-lending products). */
   isSystem: boolean;
+  /** The delinquency bucket its loans are classified by (FR-COB-07). */
+  delinquencyBucketId?: number;
   /** `YYYY-MM-DD`. */
   startDate?: string;
   closeDate?: string;
@@ -43,6 +45,7 @@ interface ProductRow {
   description: string | null;
   external_id: string | null;
   is_system: boolean;
+  delinquency_bucket_id: string | null;
   start_date: string | null;
   close_date: string | null;
   current_version: number;
@@ -51,7 +54,7 @@ interface ProductRow {
 }
 
 const SELECT = `
-  SELECT p.id, p.name, p.short_name, p.description, p.external_id, p.is_system,
+  SELECT p.id, p.name, p.short_name, p.description, p.external_id, p.is_system, p.delinquency_bucket_id,
          p.start_date::text AS start_date, p.close_date::text AS close_date, p.current_version, v.terms,
          COALESCE((SELECT json_agg(json_build_object('role', m.role, 'gl_account_id', m.gl_account_id,
                                                       'payment_type_id', m.payment_type_id, 'charge_id', m.charge_id)
@@ -68,6 +71,7 @@ function product(row: ProductRow): LoanProduct {
     ...(row.description ? { description: row.description } : {}),
     ...(row.external_id ? { externalId: row.external_id } : {}),
     isSystem: row.is_system,
+    ...(row.delinquency_bucket_id !== null ? { delinquencyBucketId: Number(row.delinquency_bucket_id) } : {}),
     ...(row.start_date ? { startDate: row.start_date } : {}),
     ...(row.close_date ? { closeDate: row.close_date } : {}),
     version: Number(row.current_version),

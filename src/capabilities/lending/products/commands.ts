@@ -33,6 +33,7 @@ import { uniqueViolation, type TxHandle } from '../../../platform/tx/index.js';
 import { findCurrency, findPaymentType } from '../../../kernel/organisation/contract.js';
 import { findGlAccounts, GL_ACCOUNT_TYPES, GL_ACCOUNT_USAGES, glAccountNotFound, typeName, type GlAccountTypeName } from '../../../kernel/accounting/contract.js';
 import { chargesByIds } from '../charges/store.js';
+import { bucketNotFound, defaultBucketId, findBucket } from '../delinquency/store.js';
 import { decimal, entityId, idOf, nonNegativeDecimal, sameDecimal, text } from '../shared.js';
 import { findProduct, productNotFound, type GlMapping, type LoanProduct } from './store.js';
 import {
@@ -125,6 +126,7 @@ const fields = {
   startDate: isoDate.nullable(),
   closeDate: isoDate.nullable(),
   isSystem: z.boolean(),
+  delinquencyBucketId: entityId.nullable(),
   paymentChannelToFundSourceMappings: z.array(z.object({ paymentTypeId: entityId, fundSourceAccountId: entityId }).strict()).max(50),
   feeToIncomeAccountMappings: z.array(z.object({ chargeId: entityId, incomeAccountId: entityId }).strict()).max(50),
   penaltyToIncomeAccountMappings: z.array(z.object({ chargeId: entityId, incomeAccountId: entityId }).strict()).max(50)
@@ -172,6 +174,8 @@ interface Identity {
   startDate?: string;
   closeDate?: string;
   isSystem: boolean;
+  /** The delinquency bucket the product's loans are classified by (FR-COB-07); none means no classification. */
+  delinquencyBucketId?: number;
 }
 
 const TERM_KEYS = [
@@ -535,6 +539,12 @@ export const createLoanProduct = defineCommand({
       ...(input.closeDate ? { closeDate: input.closeDate } : {}),
       isSystem: input.isSystem ?? false
     };
+    // Products that name no bucket get the tenant's default (the CBN MFB bands), so loans are classified.
+    const bucketId = input.delinquencyBucketId === undefined ? await defaultBucketId(tx) : (input.delinquencyBucketId ?? undefined);
+    if (bucketId !== undefined) {
+      if (!(await findBucket(tx, bucketId))) throw bucketNotFound(bucketId);
+      identity.delinquencyBucketId = bucketId;
+    }
     const mappings = mergeMappings([], input, accountingRuleOf(f.accountingRule));
     await checkProduct(tx, f, identity, mappings);
     await checkIdentityFree(tx, identity, identity);
@@ -543,9 +553,18 @@ export const createLoanProduct = defineCommand({
     let id: number;
     try {
       const [row] = await tx.query<{ id: string }>(
-        `INSERT INTO loan_product (name, short_name, description, external_id, is_system, start_date, close_date, current_version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 1) RETURNING id`,
-        [identity.name, identity.shortName, identity.description ?? null, identity.externalId ?? null, identity.isSystem, identity.startDate ?? null, identity.closeDate ?? null]
+        `INSERT INTO loan_product (name, short_name, description, external_id, is_system, start_date, close_date, current_version, delinquency_bucket_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8) RETURNING id`,
+        [
+          identity.name,
+          identity.shortName,
+          identity.description ?? null,
+          identity.externalId ?? null,
+          identity.isSystem,
+          identity.startDate ?? null,
+          identity.closeDate ?? null,
+          identity.delinquencyBucketId ?? null
+        ]
       );
       id = idOf(row.id);
     } catch (err) {
@@ -569,10 +588,11 @@ const identityOf = (p: LoanProduct): Identity => ({
   ...(p.externalId ? { externalId: p.externalId } : {}),
   ...(p.startDate ? { startDate: p.startDate } : {}),
   ...(p.closeDate ? { closeDate: p.closeDate } : {}),
-  isSystem: p.isSystem
+  isSystem: p.isSystem,
+  ...(p.delinquencyBucketId !== undefined ? { delinquencyBucketId: p.delinquencyBucketId } : {})
 });
 
-const IDENTITY_KEYS = ['name', 'shortName', 'description', 'externalId', 'startDate', 'closeDate', 'isSystem'] as const;
+const IDENTITY_KEYS = ['name', 'shortName', 'description', 'externalId', 'startDate', 'closeDate', 'isSystem', 'delinquencyBucketId'] as const;
 
 export const updateLoanProduct = defineCommand({
   type: 'UPDATE_LOANPRODUCT',
@@ -617,6 +637,9 @@ export const updateLoanProduct = defineCommand({
     }
     await checkProduct(tx, f, identity, mappings);
     await checkIdentityFree(tx, identity, changedIdentity, current.id);
+    if (changedIdentity.delinquencyBucketId !== undefined && !(await findBucket(tx, changedIdentity.delinquencyBucketId))) {
+      throw bucketNotFound(changedIdentity.delinquencyBucketId);
+    }
     if (changedIdentity.shortName !== undefined) {
       identity.shortName = await freeShortName(tx, identity.shortName, principal.via === 'BASIC', current.id);
       changes.shortName = identity.shortName;
@@ -626,9 +649,20 @@ export const updateLoanProduct = defineCommand({
     try {
       await tx.execute(
         `UPDATE loan_product SET name = $2, short_name = $3, description = $4, external_id = $5, is_system = $6, start_date = $7,
-                                 close_date = $8, current_version = $9, updated_at = now()
+                                 close_date = $8, current_version = $9, delinquency_bucket_id = $10, updated_at = now()
           WHERE id = $1`,
-        [current.id, identity.name, identity.shortName, identity.description ?? null, identity.externalId ?? null, identity.isSystem, identity.startDate ?? null, identity.closeDate ?? null, version]
+        [
+          current.id,
+          identity.name,
+          identity.shortName,
+          identity.description ?? null,
+          identity.externalId ?? null,
+          identity.isSystem,
+          identity.startDate ?? null,
+          identity.closeDate ?? null,
+          version,
+          identity.delinquencyBucketId ?? null
+        ]
       );
     } catch (err) {
       throw integrity(err, identity);

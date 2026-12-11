@@ -407,6 +407,8 @@ export function loanAccountData(view: LoanView, currencyBase: CurrencyData, busi
     delinquent,
     ...(view.delinquencyRange ? { delinquencyRange: delinquencyRangeData(view.delinquencyRange) } : {}),
     isNPA: loan.npa,
+    // [Extension] BR-COB-07: close of business found the loan's records disagreeing; it takes no commands.
+    ...(loan.integrityHold ? { integrityHold: { onDate: date(loan.integrityHold.on), issues: loan.integrityHold.issues } } : {}),
     ...(associations.has('repaymentSchedule') ? { repaymentSchedule: scheduleData(view, s, currency, businessDate) } : {}),
     ...(associations.has('transactions') && view.transactions ? { transactions: view.transactions.map((x) => loanTransactionData(x, view, currency)) } : {})
   };

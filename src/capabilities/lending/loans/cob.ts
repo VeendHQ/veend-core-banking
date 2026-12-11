@@ -33,6 +33,7 @@ import type { LoanTerms } from '../engine/terms.js';
 import { LOAN_STATUS } from '../engine/status.js';
 import { applyEvent } from '../../../kernel/account/contract.js';
 import { actorOf } from './commands.js';
+import { checkLoanIntegrity, loanOnIntegrityHold, reportIntegrityHolds } from './integrity.js';
 import { classifyNpa } from './npa.js';
 import { applyOverduePenalties, loanOverdueCharges, markOverdueChargesAccrued, PENALTY_SETTINGS, withoutOverdueCharges } from './penalties.js';
 import { getLoan, insertTransaction, LOAN_TRANSACTION_TYPE, loanInstallments, loanTransactions } from './store.js';
@@ -120,7 +121,9 @@ if (!cobRegistry.target('LOAN')) {
     name: 'LOAN',
     capability: 'lending',
     eligible: (tx, cobDate, range) =>
-      listAccountIds(tx, { kind: 'LOAN', statuses: COB_LOAN_STATUSES, activatedBy: cobDate, ...(range ? { fromId: range.fromId, toId: range.toId } : {}) })
+      listAccountIds(tx, { kind: 'LOAN', statuses: COB_LOAN_STATUSES, activatedBy: cobDate, ...(range ? { fromId: range.fromId, toId: range.toId } : {}) }),
+    // A loan on integrity hold is skipped until released (BR-COB-07; loans/integrity.ts).
+    held: loanOnIntegrityHold
   });
   cobRegistry.registerStep({ target: 'LOAN', name: 'DUE', order: COB_STEP_ORDER.DUE, capability: 'lending', run: announceDueInstallments });
   cobRegistry.registerStep({ target: 'LOAN', name: 'ARREARS', order: COB_STEP_ORDER.ARREARS, capability: 'lending', run: classifyLoanArrears });
@@ -134,4 +137,8 @@ if (!cobRegistry.target('LOAN')) {
   });
   cobRegistry.registerStep({ target: 'LOAN', name: 'ACCRUAL', order: COB_STEP_ORDER.ACCRUAL, capability: 'lending', run: accrueLoan });
   cobRegistry.registerStep({ target: 'LOAN', name: 'NPA', order: COB_STEP_ORDER.NPA, capability: 'lending', run: classifyNpa });
+  cobRegistry.registerStep({ target: 'LOAN', name: 'INVARIANTS', order: COB_STEP_ORDER.INVARIANTS, capability: 'lending', run: checkLoanIntegrity });
+}
+if (!cobRegistry.tenantSteps().some((s) => s.name === 'INTEGRITY_HOLDS')) {
+  cobRegistry.registerTenantStep({ name: 'INTEGRITY_HOLDS', order: 80, capability: 'lending', run: reportIntegrityHolds });
 }

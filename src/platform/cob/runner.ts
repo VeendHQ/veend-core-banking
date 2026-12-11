@@ -196,6 +196,8 @@ export async function closeItem(
     [target, itemId]
   );
   if (stamp && stamp.last_cob_date >= cobDate) return false;
+  const definition = registry.target(target);
+  if (definition?.held && (await withCapability(definition.capability, () => definition.held!(tx, itemId)))) return false;
   const steps = registry.steps(target);
   const settings = new Map<string, Configuration>();
   for (const name of new Set(steps.flatMap((s) => s.settings ?? []))) {
@@ -386,7 +388,10 @@ export class CobRunner {
         return (await findRun(tx, current.cobDate))!;
       }
       const stats: Record<string, unknown> = { ...current.stats };
-      for (const step of this.registry.tenantSteps()) await step.run({ tx, tenantKey, cobDate: current.cobDate, runId, stats });
+      for (const step of this.registry.tenantSteps()) {
+        const context = { tx, tenantKey, cobDate: current.cobDate, runId, stats };
+        await (step.capability ? withCapability(step.capability, () => step.run(context)) : step.run(context));
+      }
       await tx.execute("UPDATE cob_run SET status = 'SUCCEEDED', finished_at = clock_timestamp(), items_done = $2, items_failed = 0, stats = $3 WHERE id = $1", [
         runId,
         done,

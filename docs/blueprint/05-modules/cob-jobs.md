@@ -171,6 +171,19 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - Fineract's `accountMovesOutOfNPAOnlyOnArrearsCompletion` is not offered (only `false` is accepted): a loan leaves NPA as soon as it is no longer more than the NPA days past due.
 - [A version] Entering or leaving NPA is decided at close of business only, as Fineract's job; a repayment releases collected interest at once but the flag changes at the next run.
 
+**Built (P4, 2026-12-11): the invariant check and integrity hold (BR-COB-07).**
+
+- The INVARIANTS step (slot 90; `src/capabilities/lending/loans/integrity.ts`, pure check in `engine/integrity.ts`; migrations `capability/lending/0010_integrity_hold.sql`, `tenant/0022_loan_integrity_hold_permission.sql`) checks every disbursed loan: each schedule component's balance equals its instalments' due − paid − waived − written off; under any accounting rule but NONE, the loan's LOAN_PORTFOLIO lines equal its principal balance and its OVERPAYMENT lines its overpayment balance; under ACCRUAL_UPFRONT, each receivable equals the matching balance.
+- A loan that disagrees is held (`loan.integrity_hold`, with what disagreed): every command on it but reads gets 403 `error.msg.loan.integrity.hold` [Extension]; close of business skips it without stamping it (the target's `held` hook), so it is closed again once released; the run's report lists held loans (`stats.integrityHolds`); event `loan.integrity_hold_placed` (`severity: 'P1'`) is the alert. `GET /loans/{id}` shows `integrityHold` [Extension].
+- Release [Extension]: `POST /loans/{id}?command=releaseintegrityhold` (RELEASEINTEGRITYHOLD_LOAN), always with a checker, refused while the records still disagree (403 `error.msg.loan.integrity.issues.remain`). Event `loan.integrity_hold_released`.
+- Tests: `test/platform/capabilities/lending/integrity.test.ts` injects drift into a loan's instalments and into its account balance. A probe run of the COB, penalty, NPA, delinquency, G3 and loan API suites with violations made fatal found none.
+
+**Integrity departures, for review:**
+
+- Accrual-periodic receivables are not compared: they follow the days accrued, and interest collected before it is accrued can leave them below the balance (the open accrual-periodic decision).
+- The loan's custom fields (`/datatables/loandata`) can still be written while it is held: they hold no money.
+- The alert is the outbox event; wiring it to the on-call pager comes with the operations alerting work.
+
 **Delinquency departures from Fineract, for review:**
 
 - [A version] The arrears tolerance applies to classification; Fineract 1.9's classification ignores it and uses it only for arrears ageing. With the default tolerance of 0 they agree.
@@ -185,7 +198,7 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - The item stamp is `cob_item (target, item_id, last_cob_date)`, not a column on `loan`, so any target can be stamped without touching its tables.
 - Pause, resume and retry are `?command=` verbs on `/cobruns`, not `/internal/cob`: they need the caller's permissions and the command log, which `/internal` callbacks don't have. A new top-level extension needs an architect review (api-design §3 rule 10).
 
-**Not built yet:** the invariant step (next P4 row), `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
+**Not built yet:** `/jobs`, the report snapshots and `/runreports/COBRunStatus`, the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
 
 - [A] Whether production LendLot runs COB or accrual jobs; if not, current GL accruals depend only on ACCRUAL_UPFRONT at disbursement.
 - [A] The arrears policy that veend-tenant's `sweepLoanDefaults` uses, so that CBA buckets match the business definition of "default".

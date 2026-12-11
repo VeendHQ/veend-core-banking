@@ -60,6 +60,8 @@ export interface LoanRecord {
   /** BR-COB-04: close of business found it non-performing, since `npaSince` (lending migration 0009). */
   npa: boolean;
   npaSince?: string;
+  /** BR-COB-07: held since `on` because its records disagreed (lending migration 0010). */
+  integrityHold?: { on: string; issues: unknown[] };
   attributes: Record<string, unknown>;
 }
 
@@ -126,6 +128,8 @@ interface LoanRow {
   total_recovered: string;
   npa: boolean;
   npa_since: string | null;
+  integrity_hold_on: string | null;
+  integrity_issues: unknown[] | null;
   attributes: Record<string, unknown>;
 }
 
@@ -151,6 +155,8 @@ const LOAN_COLUMNS = [
   `(SELECT coalesce(sum(t.amount), 0)::text FROM loan_transaction t WHERE t.loan_id = loan.id AND t.type = 8 AND NOT t.reversed) AS total_recovered`,
   'npa',
   `to_char(npa_since, 'YYYY-MM-DD') AS npa_since`,
+  `to_char(integrity_hold_on, 'YYYY-MM-DD') AS integrity_hold_on`,
+  'integrity_issues',
   'attributes'
 ].join(', ');
 
@@ -172,6 +178,7 @@ function record(r: LoanRow): LoanRecord {
     ...(Number(r.total_recovered) !== 0 ? { totalRecovered: r.total_recovered } : {}),
     npa: r.npa,
     ...(r.npa_since !== null ? { npaSince: r.npa_since } : {}),
+    ...(r.integrity_hold_on !== null ? { integrityHold: { on: r.integrity_hold_on, issues: r.integrity_issues ?? [] } } : {}),
     attributes: r.attributes ?? {}
   };
 }

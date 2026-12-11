@@ -58,6 +58,11 @@ export interface CobTarget {
   readonly capability: Capability;
   /** The items due for close of business on `cobDate`, ascending; with a range, only those in it. */
   eligible(tx: TxHandle, cobDate: string, range?: { fromId: number; toId: number }): Promise<number[]>;
+  /**
+   * True when the item is held out of close of business (a loan on integrity hold, BR-COB-07): its steps
+   * do not run and it is not stamped, so it is closed again once released. Runs under the target's role.
+   */
+  held?(tx: TxHandle, itemId: number): Promise<boolean>;
 }
 
 export interface CobStep {
@@ -82,6 +87,8 @@ export interface CobTenantContext {
 export interface CobTenantStep {
   readonly name: string;
   readonly order: number;
+  /** The capability whose role the step runs under; the tenant's owner role when absent. */
+  readonly capability?: Capability;
   run(ctx: CobTenantContext): Promise<void>;
 }
 

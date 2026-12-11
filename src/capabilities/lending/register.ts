@@ -12,6 +12,7 @@ import { loanEngine } from './engine/engine.js';
 import { CHARGE_COMMANDS } from './charges/commands.js';
 import { LOAN_PRODUCT_COMMANDS } from './products/commands.js';
 import { LOAN_COMMANDS } from './loans/commands.js';
+import { releaseIntegrityHold } from './loans/integrity.js';
 import { LOAN_TRANSACTION_COMMANDS } from './loans/transactions.js';
 import { LOAN_DATATABLE_COMMANDS } from './loans/datatables.js';
 import { LOAN_COB } from './loans/cob.js';
@@ -39,7 +40,7 @@ export const LENDING_COMMANDS = [
   ...CHARGE_COMMANDS,
   ...LOAN_PRODUCT_COMMANDS,
   ...DELINQUENCY_COMMANDS,
-  ...[...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS].map(forLoan),
+  ...[...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS, releaseIntegrityHold].map(forLoan),
   ...LOAN_DATATABLE_COMMANDS
 ];
 

@@ -448,7 +448,9 @@ export const LOAN_ROUTES: readonly RouteSpec[] = [
         command: 'DISBURSE_LOAN',
         input: verbInput(['actualDisbursementDate', 'transactionAmount', 'paymentTypeId', 'externalId', 'note'], ['actualDisbursementDate'], ['transactionAmount'])
       },
-      undodisbursal: { command: 'DISBURSALUNDO_LOAN', input: verbInput(['note'], []) }
+      undodisbursal: { command: 'DISBURSALUNDO_LOAN', input: verbInput(['note'], []) },
+      // [Extension] BR-COB-07: lift an integrity hold once the loan's records agree again (always with a checker).
+      releaseintegrityhold: { command: 'RELEASEINTEGRITYHOLD_LOAN', input: verbInput(['note'], []) }
     }
   })
 ];

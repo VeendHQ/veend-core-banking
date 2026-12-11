@@ -232,8 +232,18 @@ const approveSchema = z
   })
   .strict();
 
+/** The loan, locked for a command; a loan under integrity hold takes none (BR-COB-07). */
 async function lockLoan(tx: TxHandle, id: number): Promise<Loan> {
-  return getLoan(tx, id, { lock: true });
+  const loan = await getLoan(tx, id, { lock: true });
+  if (loan.integrityHold) {
+    throw new DomainRuleError(
+      'error.msg.loan.integrity.hold', // [Extension]
+      `Loan ${id} is on integrity hold since ${loan.integrityHold.on}: its records disagree. It takes no commands until the hold is released.`,
+      id,
+      loan.integrityHold.on
+    );
+  }
+  return loan;
 }
 
 /** The loan's terms with a different principal or expected disbursement date. */

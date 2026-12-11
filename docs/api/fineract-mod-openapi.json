@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.27.0-p4",
+    "version": "0.28.0-p4",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -7440,10 +7440,11 @@
                 "reject",
                 "withdrawnByApplicant",
                 "disburse",
-                "undodisbursal"
+                "undodisbursal",
+                "releaseintegrityhold"
               ]
             },
-            "description": "Mandatory; case is ignored, as in Fineract (veend-tenant sends `undoApproval`). Permissions: APPROVE_LOAN, UNDOAPPROVAL_LOAN, REJECT_LOAN, WITHDRAW_LOAN, DISBURSE_LOAN, DISBURSALUNDO_LOAN"
+            "description": "Mandatory; case is ignored, as in Fineract (veend-tenant sends `undoApproval`). Permissions: APPROVE_LOAN, UNDOAPPROVAL_LOAN, REJECT_LOAN, WITHDRAW_LOAN, DISBURSE_LOAN, DISBURSALUNDO_LOAN, RELEASEINTEGRITYHOLD_LOAN. `releaseintegrityhold` [Extension] (cob-jobs BR-COB-07): lifts an integrity hold; always waits for a checker (RELEASEINTEGRITYHOLD_LOAN_CHECKER); refused with 403 error.msg.loan.integrity.not.held when the loan is not held and 403 error.msg.loan.integrity.issues.remain while its records still disagree. Every other command on a held loan gets 403 error.msg.loan.integrity.hold."
           }
         ],
         "responses": {
@@ -17134,6 +17135,33 @@
           "isNPA": {
             "type": "boolean",
             "description": "Non-performing: set by close of business while the oldest overdue instalment is more than the product's overdueDaysForNPA days past due (cob-jobs BR-COB-04)."
+          },
+          "integrityHold": {
+            "type": "object",
+            "description": "[Extension] Present while the loan is on integrity hold (cob-jobs BR-COB-07): close of business found its balances, instalments or journal lines disagreeing. A held loan takes no commands (403 error.msg.loan.integrity.hold) and close of business skips it until `command=releaseintegrityhold`.",
+            "properties": {
+              "onDate": {
+                "$ref": "#/components/schemas/FineractDate"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "check": {
+                      "type": "string",
+                      "description": "SCHEDULE_<component>, PORTFOLIO, OVERPAYMENT, RECEIVABLE_<component> or INSTALLMENT_<n>_<component>"
+                    },
+                    "expected": {
+                      "type": "string"
+                    },
+                    "actual": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "repaymentSchedule": {
             "$ref": "#/components/schemas/LoanRepaymentScheduleData",

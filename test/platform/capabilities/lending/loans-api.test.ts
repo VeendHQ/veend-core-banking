@@ -1213,7 +1213,7 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
       'loanProductDescription', 'expectedFirstRepaymentOnDate', 'summary', 'repaymentSchedule', 'transactions',
       'rejectedOnDate', 'rejectedByUsername', 'withdrawnOnDate', 'withdrawnByUsername', 'closedOnDate',
       'overdueSinceDate', 'obligationsMetOnDate', 'totalOverdue', 'reversedOnDate', 'paymentDetailData', 'externalId',
-      'writeoffReasonId', 'totalRecovered', 'delinquencyRange', 'delinquentDate', 'lastPaymentDate', 'lastRepaymentDate'
+      'writeoffReasonId', 'totalRecovered', 'delinquencyRange', 'delinquentDate', 'lastPaymentDate', 'lastRepaymentDate', 'integrityHold'
     ]);
     const matches = (name: string, value: object) => {
       const shown = Object.keys(value).sort();

@@ -34,6 +34,7 @@ import type { Principal } from '../iam/principal.js';
 import { grantsOf, hasPermission } from '../iam/permissions.js';
 import type { Money } from '../money/index.js';
 import { readBusinessDate } from '../business-date/store.js';
+import { findConfiguration, type Configuration } from '../configuration/store.js';
 import { tenantDirectory } from '../tenancy/registry.js';
 import {
   currentContext,
@@ -249,6 +250,11 @@ export class CommandBus {
         if (!prepared.approval && (await this.mustHold(tx, prepared, businessDate))) return this.hold(tx, prepared, tenant, businessDate);
 
         const commandId = await reserveCommandId(tx);
+        const settings = new Map<string, Configuration>();
+        for (const name of definition.settings ?? []) {
+          const setting = await findConfiguration(tx, { name });
+          if (setting) settings.set(name, setting);
+        }
         const changes: EntityChange[] = [];
         const events: OutboxEventInput[] = [];
         // The handler sees only its capability's schemas; the writes below run as the tenant role again.
@@ -263,6 +269,7 @@ export class CommandBus {
           businessDate,
           submittedAt: prepared.submittedAt,
           tenant: { key: tenant.key, timezone: tenant.timezone, baseCurrency: tenant.baseCurrency },
+          settings,
           tx,
           audit: (change) => {
             changes.push(change);

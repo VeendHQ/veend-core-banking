@@ -25,6 +25,7 @@ import type { Money } from '../money/index.js';
 import type { Principal } from '../iam/principal.js';
 import type { OutboxEventInput } from '../outbox/events.js';
 import type { TxHandle } from '../tx/index.js';
+import type { Configuration } from '../configuration/store.js';
 import { isCapability, type Capability } from '../tenancy/capabilities.js';
 import { CommandDefinitionError } from './errors.js';
 import type { CommandProcessingResult } from './result.js';
@@ -60,6 +61,11 @@ export interface CommandContext<P> {
   readonly submittedAt: Date;
   /** The tenant's registry settings the command may need. */
   readonly tenant: { readonly key: string; readonly timezone: string; readonly baseCurrency: string };
+  /**
+   * The tenant settings (`/configurations`) the definition named in `settings`, by name, read before the
+   * handler: a capability's handler runs under its own role, which cannot read the settings table.
+   */
+  readonly settings: ReadonlyMap<string, Configuration>;
   /** The command's transaction on the tenant schema. */
   readonly tx: TxHandle;
   /** Record a change for `entity_audit` (written with the command, in the same transaction). */
@@ -108,6 +114,8 @@ export interface CommandDefinition<S extends ZodTypeAny = ZodTypeAny> {
    * principals and CHECKER_SUPER_USER are never held).
    */
   readonly requiresChecker?: (tx: TxHandle, payload: z.output<S>, businessDate: string) => Promise<boolean>;
+  /** The tenant settings the handler reads (`ctx.settings`), by name. */
+  readonly settings?: readonly string[];
   readonly handle: (ctx: CommandContext<z.output<S>>) => Promise<CommandOutput>;
 }
 

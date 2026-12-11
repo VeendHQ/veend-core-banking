@@ -15,6 +15,7 @@
  *   POST /loans/{id}/transactions?command=waiveinterest              (WAIVEINTERESTPORTION_LOAN)
  *   POST /loans/{id}/transactions?command=creditBalanceRefund        refund an overpayment (CREDITBALANCEREFUND_LOAN)
  *   POST /loans/{id}/transactions?command=writeoff | undowriteoff    (WRITEOFF_LOAN, UNDOWRITEOFF_LOAN)
+ *   POST /loans/{id}/transactions?command=recoverypayment             (RECOVERYPAYMENT_LOAN)
  *   POST /loans/{id}/transactions/{txId}[?command=undo]             undo (transactionAmount 0) or adjust
  *        a repayment (ADJUST_LOAN), T2; also /transactions/external-id/{externalId}
  *   GET  /loans/{id}/transactions/{txId}                            one transaction with its allocation
@@ -33,7 +34,7 @@
  *   problem), plus `datatables` (`loandata`: loanReason, channel); the command then checks the client,
  *   the product's version and status, and the dates. `?strict=true` from OAuth2 callers refuses unknown
  *   datatable columns (BR-EXT-01).
- * - Transactions: repayment, waiveinterest, creditBalanceRefund, writeoff and undowriteoff are served on
+ * - Transactions: repayment, waiveinterest, creditBalanceRefund, writeoff, undowriteoff and recoverypayment are served on
  *   /transactions; recovery payments follow (loan-transactions.md). Fineract's payment detail fields
  *   (accountNumber, checkNumber, routingCode, receiptNumber, bankNumber) are accepted and logged.
  * - Not served yet: `PUT /loans/{id}` (modify an application), `editDisbursements` (multi-tranche),
@@ -361,6 +362,7 @@ export const LOAN_ROUTES: readonly RouteSpec[] = [
     ignoreCase: true,
     verbs: {
       repayment: { command: 'REPAYMENT_LOAN', input: (req) => transactionInput(req, { loanId: loanId(req) }) },
+      recoverypayment: { command: 'RECOVERYPAYMENT_LOAN', input: (req) => transactionInput(req, { loanId: loanId(req) }) },
       waiveinterest: {
         command: 'WAIVEINTERESTPORTION_LOAN',
         input: (req) => commandInput(req, { supported: ['transactionDate', 'transactionAmount', 'externalId', 'note'], dates: ['transactionDate'], decimals: ['transactionAmount'], extra: { loanId: loanId(req) } })

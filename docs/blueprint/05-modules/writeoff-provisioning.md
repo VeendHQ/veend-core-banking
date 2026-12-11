@@ -1,6 +1,6 @@
 # Module: Write-off, Recovery, Charge-off and Provisioning
 
-> Phase: P4 · Priority: P0 (fixes DF-04) · Status: Write-off and undo built in P3 (2026-12-11; see [loan-transactions](loan-transactions.md) §14); recovery, charge-off and provisioning to come
+> Phase: P4 · Priority: P0 (fixes DF-04) · Status: Write-off, undo and recovery payments built in P3 (2026-12-11; see [loan-transactions](loan-transactions.md) §14); charge-off and provisioning to come
 > Capability: **Credit risk (owns the single classification engine for loans and overdrafts, provisioning and ECL)** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `LoanTransactionsApiResource` commands `writeoff`, `undowriteoff`, `recoverypayment`, `chargeOff`, `undoChargeOff` ([V] `:592-610`); `ChargeOffLoanCommandHandler`; `AccrualBasedAccountingProcessorForLoan.createJournalEntriesForWriteOffs` (`:1379`), `createJournalEntriesForRecoveryRepayments` (`:1983`); `ProvisioningCriteria`, `ProvisioningCategory` (seed: STANDARD, SUB-STANDARD, DOUBTFUL, LOSS; [V] `0002_initial_data.xml:10141-10156`), `ProvisioningEntry`
 > veend-tenant touchpoints: `jobs.writeOffLoan` (local flag only), `jobs.insuranceClaimed` (local only), `markLoanDefaulted` ([V] D2.3 F7)

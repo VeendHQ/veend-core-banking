@@ -35,6 +35,7 @@ export const LOAN_EVENT_TYPES = [
   'WAIVE_INTEREST',
   'WRITEOFF',
   'UNDO_WRITEOFF',
+  'RECOVERY',
   'REFUND',
   'REVERSAL',
   'REPAYMENT_REALLOCATED',
@@ -364,6 +365,27 @@ export function undoWriteOffEvent(input: { readonly writtenOff: Readonly<Partial
     if (m !== undefined && !m.isZero()) movements[c] = m;
   }
   return { type: 'UNDO_WRITEOFF', valueDate: input.date, source: input.source, transition: 'undoWriteOff', movements };
+}
+
+/**
+ * A recovery payment on a written-off loan (writeoff-provisioning FR-WO-03): money collected after the
+ * write-off is income from recovery. The loan owes nothing and stays written off, so nothing moves.
+ */
+export function recoveryEvent(
+  account: LoanAccount,
+  input: { readonly amount: Money; readonly date: string; readonly paymentTypeId?: number; readonly source: Source }
+): AccountEvent {
+  if (account.status !== LOAN_STATUS.WRITTEN_OFF) {
+    throw new LoanEventError('error.msg.loan.account.is.not.written.off', 'Recovery repayments may only be made on loans which are written off');
+  }
+  if (!input.amount.isPositive()) throw new LoanEventError('error.msg.loan.recovery.amount.not.positive', 'The recovery must be greater than zero');
+  return {
+    type: 'RECOVERY',
+    valueDate: input.date,
+    source: input.source,
+    data: { amount: input.amount.toDb() },
+    ...(input.paymentTypeId !== undefined ? { paymentTypeId: input.paymentTypeId } : {})
+  };
 }
 
 /** Refund of an overpayment (FR-TXN-06): pays `amount` back; refunding all of it closes the loan. */

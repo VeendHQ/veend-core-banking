@@ -1,6 +1,6 @@
 # Module: Loan Transactions (repayment, allocation, reversal, adjustments)
 
-> Phase: P3 · Priority: P0 · Status: Repayment, replay, reversal, overpayment refund, interest waiver and write-off built (2026-12-11); recovery to come
+> Phase: P3 · Priority: P0 · Status: Repayment, replay, reversal, overpayment refund, interest waiver, write-off and recovery built (2026-12-11)
 > Capability: **Lending** · Build depth: **full** ([ADR-011](../04-target-architecture/adr/ADR-011-layered-capabilities-account-kernel.md), decided 2026-11-21)
 > Fineract reference: `LoanTransactionsApiResource:578-616`, `LoanAccountDomainServiceJpa.makeRepayment`, `LoanTransaction`, `LoanTransactionType` ([V] `:26-78`), `transactionprocessor/impl/*` (`FineractStyleLoanRepaymentScheduleTransactionProcessor` = `mifos-standard-strategy`), `m_loan_transaction_repayment_schedule_mapping`
 > veend-tenant touchpoints: `makeRepayment` (all repayment channels; `paymentTypeId:1`, date = today), `undoRepayment` (match by amount) ([V] D2.2 T1–T2, D2.3 F3–F4)
@@ -157,7 +157,13 @@ All lines carry `loan_id` and `client_id`. The entry date is the value date.
   - A written-off loan takes no repayments, and its transactions cannot be undone until the write-off is (BR-TXN-03).
   - [A version] Check against Fineract's write-off journal entries for an accrual-periodic loan once D12 pins the version.
   - Until the end-of-day runner accrues periodic loans, their receivables hold only what was posted at disbursement, so a write-off posts principal only; the catch-up of BR-TXN-09 comes with the runner.
-- Not built yet: recovery payments on written-off loans (BR-TXN-03); waiving charges (with loan charges); the reversal amount threshold of BR-TXN-07 (no amount set); inline COB catch-up (BR-TXN-09, with the COB runner); transaction limits on repayments (FR-PLT-11 needs the amount's currency, which the request does not carry).
+- [V] P3 2026-12-11, recovery payments (writeoff-provisioning FR-WO-03, BR-WO-02, BR-WO-03):
+  - `?command=recoverypayment` (RECOVERYPAYMENT_LOAN, tenant migration 0017; transaction type 8): Dr fund source or the rail's clearing account, Cr INCOME_FROM_RECOVERY (the RECOVERY posting rule, TOTAL part). The loan stays written off. Dated from the write-off to the business date; not more than the write-off less what was recovered (Fineract 1.9 compares with the whole write-off only). Exactly once like a repayment; backdated beyond `max-backdate-days` waits for a checker.
+  - `route-repayments-to-recovery` (configuration id 3, on by default, BR-WO-02): a repayment on a written-off loan is booked as a recovery (`changes.routedToRecovery`), because veend-tenant's collections keep coming after a write-off. Off, it is refused as before.
+  - A recovery can be undone by `?command=undo` (amount 0), not adjusted. The write-off cannot be undone while a recovery stands (BR-WO-03; Fineract 1.9 does not check this).
+  - `GET /loans/{id}` shows `summary.totalRecovered` and `summary.writeoffReasonId` when set, as Fineract does.
+  - Commands now name the tenant settings they read (`settings` on the definition), and the bus hands them in as `ctx.settings`: a capability's role cannot read the settings table.
+- Not built yet: waiving charges (with loan charges); the reversal amount threshold of BR-TXN-07 (no amount set); inline COB catch-up (BR-TXN-09, with the COB runner); transaction limits on repayments (FR-PLT-11 needs the amount's currency, which the request does not carry).
 - [A] The strategy codes of live products.
 - [A] Whether any loans in production use interest recalculation (which changes allocation semantics).
 - [A] Finance policy on reversal windows and thresholds.

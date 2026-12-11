@@ -20,7 +20,9 @@ export interface Configuration {
 export const CONFIGURATION = Object.freeze({
   /** BR-LN-04: disbursements dated further back than this wait for a checker. */
   MAX_BACKDATE_DAYS: 'max-backdate-days',
-  REVERSAL_WINDOW_DAYS: 'reversal-window-days'
+  REVERSAL_WINDOW_DAYS: 'reversal-window-days',
+  /** writeoff-provisioning BR-WO-02: a repayment on a written-off loan is booked as a recovery. On/off only. */
+  ROUTE_REPAYMENTS_TO_RECOVERY: 'route-repayments-to-recovery'
 });
 
 interface Row {

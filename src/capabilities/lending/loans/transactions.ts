@@ -15,7 +15,7 @@
  */
 
 import { z, ZodError } from 'zod';
-import { defineCommand, type CommandContext } from '../../../platform/commands/define.js';
+import { defineCommand, type CommandContext, type CommandOutput } from '../../../platform/commands/define.js';
 import { CommandValidationError, DataIntegrityViolationError, DomainRuleError, EntityNotFoundError } from '../../../platform/commands/errors.js';
 import { addDays } from '../../../platform/business-date/index.js';
 import { CONFIGURATION, enabledValue } from '../../../platform/configuration/index.js';
@@ -25,6 +25,7 @@ import { loanRoleBalances, reverseSourceEntries } from '../../../kernel/accounti
 import { findPaymentType } from '../../../kernel/organisation/contract.js';
 import {
   allocatedTransactionEvent,
+  recoveryEvent,
   reallocatedRepaymentEvent,
   reallocationEvent,
   settlementEvent,
@@ -343,6 +344,31 @@ const portionsData = (p: Portions) =>
 
 // ---------------------------------------------------------------------------------------------- repayment
 
+/**
+ * BR-TXN-01: the transaction an external id already names, answered as the original was when it is the
+ * same kind on the same loan; a 403 when the id is taken by anything else. Undefined when the id is new.
+ */
+async function sameTransaction(tx: TxHandle, p: { loanId: number; externalId?: string | null | undefined }, types: readonly number[]): Promise<CommandOutput | undefined> {
+  if (!p.externalId) return undefined;
+  const existing = await findTransactionByExternalId(tx, p.externalId);
+  if (!existing) return undefined;
+  if (existing.loanId !== p.loanId || !types.includes(existing.type)) throw duplicateExternalId(p.externalId);
+  const loan = await getLoan(tx, p.loanId);
+  const original = (await findLoanTransaction(tx, loan.id, existing.id, loan.account.currency))!;
+  return {
+    result: transactionResult(loan, original.id, {
+      transactionDate: original.date,
+      transactionAmount: original.amount.toApiNumber(),
+      externalId: p.externalId,
+      duplicate: true, // [Extension]
+      ...(original.type === LOAN_TRANSACTION_TYPE.RECOVERY_REPAYMENT && types.includes(LOAN_TRANSACTION_TYPE.REPAYMENT) ? { routedToRecovery: true } : {}),
+      ...(original.reversed ? { reversed: true } : {})
+    }),
+    entity: 'loan',
+    entityId: loan.id
+  };
+}
+
 const repaymentSchema = z
   .object({
     loanId: entityId,
@@ -374,31 +400,19 @@ export const repayLoan = defineCommand({
   }),
   /** BR-TXN-02: a repayment dated more than `max-backdate-days` back waits for REPAYMENT_LOAN_CHECKER. */
   requiresChecker: backdatedBeyondLimit,
+  settings: [CONFIGURATION.ROUTE_REPAYMENTS_TO_RECOVERY],
   async handle(ctx) {
     const { tx, payload: p, businessDate, audit } = ctx;
 
-    // BR-TXN-01: an external id is used once, forever. The same repayment sent again gets the original.
-    if (p.externalId) {
-      const existing = await findTransactionByExternalId(tx, p.externalId);
-      if (existing) {
-        if (existing.loanId !== p.loanId || existing.type !== LOAN_TRANSACTION_TYPE.REPAYMENT) throw duplicateExternalId(p.externalId);
-        const loan = await getLoan(tx, p.loanId);
-        const original = (await findLoanTransaction(tx, loan.id, existing.id, loan.account.currency))!;
-        return {
-          result: transactionResult(loan, original.id, {
-            transactionDate: original.date,
-            transactionAmount: original.amount.toApiNumber(),
-            externalId: p.externalId,
-            duplicate: true, // [Extension]
-            ...(original.reversed ? { reversed: true } : {})
-          }),
-          entity: 'loan',
-          entityId: loan.id
-        };
-      }
-    }
+    // BR-TXN-01: an external id is used once, forever. The same repayment sent again gets the original,
+    // also when it was booked as a recovery (BR-WO-02).
+    const duplicate = await sameTransaction(tx, { loanId: p.loanId, externalId: p.externalId }, [LOAN_TRANSACTION_TYPE.REPAYMENT, LOAN_TRANSACTION_TYPE.RECOVERY_REPAYMENT]);
+    if (duplicate) return duplicate;
 
     const loan = await lockLoan(tx, p.loanId);
+    if (loan.account.status === LOAN_STATUS.WRITTEN_OFF && ctx.settings.get(CONFIGURATION.ROUTE_REPAYMENTS_TO_RECOVERY)?.enabled) {
+      return bookRecovery(ctx, loan, { transactionDate: p.transactionDate, transactionAmount: p.transactionAmount, paymentTypeId: p.paymentTypeId, externalId: p.externalId, note: p.note }, true);
+    }
     if (loan.account.status !== LOAN_STATUS.ACTIVE && loan.account.status !== LOAN_STATUS.OVERPAID) {
       // BR-TXN-03. [A version] Fineract's code for a repayment on a loan that is not active.
       throw new DomainRuleError('error.msg.loan.repayment.not.allowed', `Loan ${loan.id} is not active; it cannot take a repayment.`, loan.id, loan.account.status);
@@ -512,6 +526,9 @@ export const adjustLoanTransaction = defineCommand({
     }
     if (original.reversed) {
       throw new DomainRuleError('error.msg.loan.transaction.is.reversed', `Transaction ${original.id} is already reversed.`, original.id); // [A version]
+    }
+    if (original.type === LOAN_TRANSACTION_TYPE.RECOVERY_REPAYMENT) {
+      return undoRecovery(ctx, loan, original, { transactionDate: p.transactionDate, transactionAmount: p.transactionAmount, note: p.note });
     }
     const kind = KIND_OF.get(original.type);
     if (kind === undefined) {
@@ -886,8 +903,19 @@ export const undoWriteOffLoan = defineCommand({
     if (loan.account.status !== LOAN_STATUS.WRITTEN_OFF) {
       throw new DomainRuleError('error.msg.loan.undo.writeoff.not.allowed', `Loan ${loan.id} is not written off.`, loan.id, loan.account.status); // [A version]
     }
-    const writeOff = (await loanTransactions(tx, loan.id, loan.account.currency)).filter((t) => t.type === LOAN_TRANSACTION_TYPE.WRITEOFF && !t.reversed).at(-1);
+    const history = await loanTransactions(tx, loan.id, loan.account.currency);
+    const writeOff = history.filter((t) => t.type === LOAN_TRANSACTION_TYPE.WRITEOFF && !t.reversed).at(-1);
     if (!writeOff) throw new Error(`Loan ${loan.id} is written off but has no write-off transaction`);
+    // BR-WO-03: not once a recovery came in; undo the recoveries first.
+    const recovery = history.find((t) => t.type === LOAN_TRANSACTION_TYPE.RECOVERY_REPAYMENT && !t.reversed);
+    if (recovery) {
+      throw new DomainRuleError(
+        'error.msg.loan.undo.writeoff.not.allowed.recovery.exists', // [A version] Fineract 1.9 does not check this.
+        `Loan ${loan.id} has a recovery payment (${recovery.id}) since its write-off; undo the recovery first.`,
+        loan.id,
+        recovery.id
+      );
+    }
     await reverseSourceEntries(accountContext(ctx), source(writeOff.id), { comments: `Undo write-off ${writeOff.id}` });
     await reverseTransactions(tx, [writeOff.id], businessDate, commandId);
     const { account: after } = await apply(
@@ -911,4 +939,158 @@ export const undoWriteOffLoan = defineCommand({
   }
 });
 
-export const LOAN_TRANSACTION_COMMANDS = [repayLoan, adjustLoanTransaction, waiveInterest, refundOverpayment, writeOffLoan, undoWriteOffLoan];
+// ---------------------------------------------------------------------------------------------- recovery
+
+/**
+ * Book a recovery payment on a written-off loan (FR-WO-03): Dr fund source (or the rail's clearing account),
+ * Cr INCOME_FROM_RECOVERY; the loan owes nothing and stays written off. Dated from the write-off to the
+ * business date, and not more than the write-off less what recoveries have already brought in. `routed`
+ * marks a repayment booked as a recovery (BR-WO-02).
+ */
+interface RecoveryRequest {
+  transactionDate: string;
+  transactionAmount: string;
+  paymentTypeId?: number | null | undefined;
+  externalId?: string | null | undefined;
+  note?: string | null | undefined;
+}
+
+async function bookRecovery(ctx: CommandContext<unknown>, loan: Loan, p: RecoveryRequest, routed: boolean) {
+  const { tx, businessDate, audit, commandId, principal } = ctx;
+  const currency = loan.account.currency;
+  const value = repaymentAmount(p.transactionAmount, currency);
+  const on = p.transactionDate;
+  checkValueDate(loan, on, businessDate);
+  const history = await loanTransactions(tx, loan.id, currency);
+  const writeOff = history.filter((t) => t.type === LOAN_TRANSACTION_TYPE.WRITEOFF && !t.reversed).at(-1);
+  if (!writeOff) throw new Error(`Loan ${loan.id} is written off but has no write-off transaction`);
+  if (on < writeOff.date) {
+    throw new DomainRuleError(
+      'error.msg.loan.recovery.date.cannot.be.before.writeoff.date', // [A version]
+      `The recovery date ${on} is before the write-off, on ${writeOff.date}.`,
+      on,
+      writeOff.date
+    );
+  }
+  const recovered = history.filter((t) => t.type === LOAN_TRANSACTION_TYPE.RECOVERY_REPAYMENT && !t.reversed).reduce((sum, t) => sum.plus(t.amount), zero(currency));
+  // Fineract compares with the whole write-off; this also counts what was already recovered.
+  if (value.isGreaterThan(writeOff.amount.minus(recovered))) {
+    throw new DomainRuleError(
+      'error.msg.loan.transaction.cannot.be.greater.than.total.written.off',
+      'The transaction amount cannot greater than the remaining written off amount.',
+      value.toApiNumber(),
+      writeOff.amount.minus(recovered).toApiNumber()
+    );
+  }
+  await checkPaymentType(tx, p.paymentTypeId);
+  const id = await insertTransaction(tx, {
+    loanId: loan.id,
+    type: LOAN_TRANSACTION_TYPE.RECOVERY_REPAYMENT,
+    date: on,
+    amount: value,
+    outstandingAfter: zero(currency),
+    ...(p.paymentTypeId ? { paymentTypeId: p.paymentTypeId } : {}),
+    ...(p.externalId ? { externalId: p.externalId } : {}),
+    commandId,
+    createdBy: actorOf(principal)
+  }).catch((err: unknown) => {
+    if (uniqueViolation(err) === 'loan_transaction_external_id') throw duplicateExternalId(p.externalId ?? undefined);
+    throw err;
+  });
+  const event = await engine(() =>
+    recoveryEvent(loan.account, { amount: value, date: on, ...(p.paymentTypeId ? { paymentTypeId: p.paymentTypeId } : {}), source: source(id) })
+  );
+  await apply(ctx, loan, event);
+  const totalRecovered = recovered.plus(value);
+  audit({ entity: 'loan_transaction', entityId: id, after: { loanId: loan.id, type: 'RECOVERY_REPAYMENT', transactionDate: on, amount: value.toDb(), routed } });
+  loanEvent(ctx, 'loan.recovery_posted', loan, {
+    transactionId: id,
+    transactionDate: on,
+    amount: value.toDb(),
+    totalRecovered: totalRecovered.toDb(),
+    routedFromRepayment: routed,
+    ...(p.paymentTypeId ? { paymentTypeId: p.paymentTypeId } : {}),
+    ...(p.externalId ? { externalId: p.externalId } : {})
+  });
+  return {
+    result: transactionResult(loan, id, {
+      transactionDate: on,
+      transactionAmount: value.toApiNumber(),
+      ...(p.paymentTypeId ? { paymentTypeId: p.paymentTypeId } : {}),
+      ...(p.externalId ? { externalId: p.externalId } : {}),
+      ...(p.note ? { note: p.note } : {}),
+      // [Extension] what recoveries have brought in, and whether a repayment was booked as one.
+      totalRecovered: totalRecovered.toApiNumber(),
+      ...(routed ? { routedToRecovery: true } : {}),
+      status: statusData(loan.account.status)
+    }),
+    entity: 'loan',
+    entityId: loan.id
+  };
+}
+
+/**
+ * Undo a recovery payment (`POST /loans/{id}/transactions/{txId}?command=undo`, ADJUST_LOAN): its entries
+ * are reversed. It can only be undone, not adjusted; the loan stays written off.
+ */
+async function undoRecovery(
+  ctx: CommandContext<unknown>,
+  loan: Loan,
+  original: LoanTransaction,
+  p: { transactionDate: string; transactionAmount: string; note?: string | null | undefined }
+) {
+  const { tx, businessDate, audit, commandId } = ctx;
+  if (!Money.of(p.transactionAmount, loan.account.currency).isZero()) {
+    throw new DomainRuleError('error.msg.loan.transaction.update.not.allowed', `Recovery ${original.id} can only be undone, with a transactionAmount of 0.`, original.id); // [A version]
+  }
+  await reverseSourceEntries(accountContext(ctx), source(original.id), { comments: `Undo recovery ${original.id}` });
+  await reverseTransactions(tx, [original.id], businessDate, commandId);
+  audit({ entity: 'loan_transaction', entityId: original.id, before: { reversed: false, amount: original.amount.toDb(), transactionDate: original.date }, after: { reversed: true } });
+  loanEvent(ctx, 'loan.transaction_reversed', loan, { transactionId: original.id, transactionDate: original.date, amount: original.amount.toDb(), recovery: true });
+  return {
+    result: transactionResult(loan, original.id, {
+      transactionDate: p.transactionDate,
+      transactionAmount: 0,
+      ...(p.note ? { note: p.note } : {}),
+      reversedTransactionId: original.id, // [Extension]
+      status: statusData(loan.account.status)
+    }),
+    entity: 'loan',
+    entityId: loan.id
+  };
+}
+
+/**
+ * A recovery payment on a written-off loan (Fineract `?command=recoverypayment`, RECOVERYPAYMENT_LOAN;
+ * writeoff-provisioning FR-WO-03). Exactly once, like a repayment (FR-TXN-02); one dated more than
+ * `max-backdate-days` back waits for RECOVERYPAYMENT_LOAN_CHECKER.
+ */
+export const recoveryPayment = defineCommand({
+  type: 'RECOVERYPAYMENT_LOAN',
+  permission: 'RECOVERYPAYMENT_LOAN',
+  resource: RESOURCE,
+  capability: 'lending',
+  schema: repaymentSchema,
+  idempotency: 'required',
+  deriveKey: (p) => ({
+    loanId: p.loanId,
+    transactionDate: p.transactionDate,
+    transactionAmount: p.transactionAmount,
+    paymentTypeId: p.paymentTypeId ?? null,
+    externalId: p.externalId ?? null,
+    note: p.note ?? null
+  }),
+  requiresChecker: backdatedBeyondLimit,
+  async handle(ctx) {
+    const { tx, payload: p } = ctx;
+    const duplicate = await sameTransaction(tx, { loanId: p.loanId, externalId: p.externalId }, [LOAN_TRANSACTION_TYPE.RECOVERY_REPAYMENT]);
+    if (duplicate) return duplicate;
+    const loan = await lockLoan(tx, p.loanId);
+    if (loan.account.status !== LOAN_STATUS.WRITTEN_OFF) {
+      throw invalid('id', 'error.msg.loan.account.is.not.written.off', 'Recovery repayments may only be made on loans which are written off');
+    }
+    return bookRecovery(ctx, loan, { transactionDate: p.transactionDate, transactionAmount: p.transactionAmount, paymentTypeId: p.paymentTypeId, externalId: p.externalId, note: p.note }, false);
+  }
+});
+
+export const LOAN_TRANSACTION_COMMANDS = [repayLoan, adjustLoanTransaction, waiveInterest, refundOverpayment, writeOffLoan, undoWriteOffLoan, recoveryPayment];

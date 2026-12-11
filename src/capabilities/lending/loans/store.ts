@@ -18,6 +18,7 @@ export const LOAN_TRANSACTION_TYPE = Object.freeze({
   WAIVE_INTEREST: 4,
   REPAYMENT_AT_DISBURSEMENT: 5,
   WRITEOFF: 6,
+  RECOVERY_REPAYMENT: 8,
   ACCRUAL: 10,
   CREDIT_BALANCE_REFUND: 20
 } as const);
@@ -29,6 +30,7 @@ export const LOAN_TRANSACTION_TYPES: Readonly<Record<number, { code: string; val
   4: { code: 'loanTransactionType.waiver', value: 'Waive interest' },
   5: { code: 'loanTransactionType.repaymentAtDisbursement', value: 'Repayment (at time of disbursement)' },
   6: { code: 'loanTransactionType.writeOff', value: 'Write-Off' },
+  8: { code: 'loanTransactionType.recoveryRepayment', value: 'Recovery Repayment' },
   10: { code: 'loanTransactionType.accrual', value: 'Accrual' },
   20: { code: 'loanTransactionType.creditBalanceRefund', value: 'Credit Balance Refund' }
 });
@@ -51,6 +53,10 @@ export interface LoanRecord {
   disbursedOn?: string;
   disbursedBy?: string;
   disbursedPrincipal?: string;
+  /** FR-WO-01: why the loan was written off (a code value id); set while it is written off. */
+  writeoffReasonId?: number;
+  /** FR-WO-03: what recovery payments have brought in since the write-off, when anything. */
+  totalRecovered?: string;
   attributes: Record<string, unknown>;
 }
 
@@ -111,6 +117,8 @@ interface LoanRow {
   disbursed_on: string | null;
   disbursed_by: string | null;
   disbursed_principal: string | null;
+  writeoff_reason_id: string | null;
+  total_recovered: string;
   attributes: Record<string, unknown>;
 }
 
@@ -132,6 +140,8 @@ const LOAN_COLUMNS = [
   DATE('disbursed_on'),
   'disbursed_by',
   'disbursed_principal::text AS disbursed_principal',
+  'writeoff_reason_id',
+  `(SELECT coalesce(sum(t.amount), 0)::text FROM loan_transaction t WHERE t.loan_id = loan.id AND t.type = 8 AND NOT t.reversed) AS total_recovered`,
   'attributes'
 ].join(', ');
 
@@ -149,6 +159,8 @@ function record(r: LoanRow): LoanRecord {
     ...(r.rejected_on !== null ? { rejectedOn: r.rejected_on, rejectedBy: optional(r.rejected_by) } : {}),
     ...(r.withdrawn_on !== null ? { withdrawnOn: r.withdrawn_on, withdrawnBy: optional(r.withdrawn_by) } : {}),
     ...(r.disbursed_on !== null ? { disbursedOn: r.disbursed_on, disbursedBy: r.disbursed_by!, disbursedPrincipal: r.disbursed_principal! } : {}),
+    ...(r.writeoff_reason_id !== null ? { writeoffReasonId: Number(r.writeoff_reason_id) } : {}),
+    ...(Number(r.total_recovered) !== 0 ? { totalRecovered: r.total_recovered } : {}),
     attributes: r.attributes ?? {}
   };
 }

@@ -81,7 +81,7 @@ function transactionTypeData(type: number) {
     waiveCharges: false,
     accrual: type === LOAN_TRANSACTION_TYPE.ACCRUAL,
     writeOff: type === LOAN_TRANSACTION_TYPE.WRITEOFF,
-    recoveryRepayment: false,
+    recoveryRepayment: type === LOAN_TRANSACTION_TYPE.RECOVERY_REPAYMENT,
     creditBalanceRefund: type === LOAN_TRANSACTION_TYPE.CREDIT_BALANCE_REFUND,
     contra: false
   };
@@ -195,7 +195,10 @@ function summaryData(view: LoanView, s: Sums, currency: CurrencyData, businessDa
     totalWrittenOff: money(totalWrittenOff),
     totalOutstanding: money(total(s.outstanding)),
     totalOverdue: money(total(s.overdue)),
-    ...(overdueSince ? { overdueSinceDate: date(overdueSince.dueDate) } : {})
+    ...(overdueSince ? { overdueSinceDate: date(overdueSince.dueDate) } : {}),
+    // Fineract leaves these out until set: the write-off's reason (FR-WO-01) and recoveries since (FR-WO-03).
+    ...(view.loan.writeoffReasonId !== undefined ? { writeoffReasonId: view.loan.writeoffReasonId } : {}),
+    ...(view.loan.totalRecovered !== undefined ? { totalRecovered: money(Money.fromDb(view.loan.totalRecovered, view.loan.account.currency)) } : {})
   };
 }
 

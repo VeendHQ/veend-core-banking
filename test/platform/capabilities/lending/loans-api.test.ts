@@ -1013,7 +1013,8 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
       expect(kobo(net.LOSSES_WRITTEN_OFF!)).to.equal(kobo(107000.01));
       expect(Number(await reason(id))).to.equal(7);
 
-      expect(firstCode(await repay(id, 5).expect(403))).to.equal('error.msg.loan.repayment.not.allowed');
+      // BR-WO-02: veend-tenant's collections keep coming; they are booked as recoveries (route-repayments-to-recovery).
+      expect((await repay(id, 5).expect(200)).body.changes).to.include({ routedToRecovery: true, totalRecovered: 5 });
       expect(firstCode(await veend.post(`/loans/${id}/transactions/${paid}?command=undo`, { transactionDate: businessDate, transactionAmount: 0, ...dated }).expect(403))).to.equal(
         'error.msg.loan.transaction.adjust.not.allowed'
       );
@@ -1089,6 +1090,89 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
     });
   });
 
+  describe('recovery payments (writeoff-provisioning FR-WO-03, BR-WO-02)', function () {
+    const writtenOff = async () => {
+      const id = await create();
+      await approve(id).expect(200);
+      await disburse(id, { paymentTypeId: 1 }).expect(200);
+      await veend.post(`/loans/${id}/transactions?command=writeoff`, { transactionDate: businessDate, ...dated }).expect(200);
+      return id;
+    };
+    const recover = (id: number, amount: number, body: object = {}, who = veend) =>
+      who.post(`/loans/${id}/transactions?command=recoverypayment`, { transactionDate: businessDate, transactionAmount: amount, paymentTypeId: 1, ...dated, ...body });
+    const repay = (id: number, amount: number, body: object = {}) =>
+      veend.post(`/loans/${id}/transactions?command=repayment`, { transactionDate: businessDate, transactionAmount: amount, paymentTypeId: 1, ...dated, ...body });
+
+    it('books a recovery as income from recovery; the loan stays written off; undo reverses it', async function () {
+      const id = await writtenOff();
+      const res = await recover(id, 20000, { externalId: 'recovery-1' }).expect(200);
+      expect(res.body.changes).to.include({ transactionAmount: 20000, totalRecovered: 20000, externalId: 'recovery-1' });
+      expect(res.body.changes.status).to.include({ id: 601 });
+      const recoveryId = res.body.resourceId as number;
+      expect((await roles(id)).INCOME_FROM_RECOVERY).to.equal(-20000);
+
+      const l = await loan(id);
+      expect(l.status.id).to.equal(601);
+      expect(l.summary).to.include({ totalRecovered: 20000, totalOutstanding: 0 });
+      const t = (l.transactions as Txn[]).find((x) => x.id === recoveryId)!;
+      expect(t.type).to.include({ id: 8, code: 'loanTransactionType.recoveryRepayment', recoveryRepayment: true });
+
+      // Sent again: the same answer (from the idempotency store); with another note, the original by external id.
+      expect((await recover(id, 20000, { externalId: 'recovery-1' }).expect(200)).body).to.include({ resourceId: recoveryId });
+      const again = await recover(id, 20000, { externalId: 'recovery-1', note: 'resent' }).expect(200);
+      expect(again.body).to.include({ resourceId: recoveryId });
+      expect(again.body.changes).to.include({ duplicate: true });
+      expect(firstCode(await repay(await writtenOff(), 1, { externalId: 'recovery-1' }).expect(403))).to.equal('error.msg.loan.transaction.duplicate.externalId');
+
+      // Not more than the write-off less what came in (₦117,000.01 − ₦20,000), nor before the write-off.
+      expect(firstCode(await recover(id, 97000.02).expect(403))).to.equal('error.msg.loan.transaction.cannot.be.greater.than.total.written.off');
+      expect(firstCode(await recover(id, 10, { transactionDate: bookedOn }).expect(403))).to.equal('error.msg.loan.recovery.date.cannot.be.before.writeoff.date');
+
+      // BR-WO-03: the write-off cannot be undone while a recovery stands.
+      const superUser = as('UNDOWRITEOFF_LOAN,CHECKER_SUPER_USER', 'BASIC');
+      expect(firstCode(await superUser.post(`/loans/${id}/transactions?command=undowriteoff`, {}).expect(403))).to.equal(
+        'error.msg.loan.undo.writeoff.not.allowed.recovery.exists'
+      );
+      expect(firstCode(await veend.post(`/loans/${id}/transactions/${recoveryId}?command=undo`, { transactionDate: businessDate, transactionAmount: 5, ...dated }).expect(403))).to.equal(
+        'error.msg.loan.transaction.update.not.allowed'
+      );
+      const undone = await veend.post(`/loans/${id}/transactions/${recoveryId}?command=undo`, { transactionDate: businessDate, transactionAmount: 0, ...dated }).expect(200);
+      expect(undone.body.changes).to.include({ reversedTransactionId: recoveryId });
+      expect((await roles(id)).INCOME_FROM_RECOVERY).to.equal(0);
+      expect((await loan(id)).summary).to.not.have.property('totalRecovered');
+      await superUser.post(`/loans/${id}/transactions?command=undowriteoff`, {}).expect(200);
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('books a repayment on a written-off loan as a recovery, unless route-repayments-to-recovery is off', async function () {
+      const id = await writtenOff();
+      const routed = await repay(id, 5000).expect(200);
+      expect(routed.body.changes).to.include({ routedToRecovery: true, totalRecovered: 5000 });
+      expect((await loan(id)).transactions.find((x: Txn) => x.id === routed.body.resourceId).type.id).to.equal(8);
+      expect((await repay(id, 5000, { externalId: 'collection-9' }).expect(200)).body.changes).to.include({ routedToRecovery: true });
+      expect((await repay(id, 5000, { externalId: 'collection-9', note: 'retry' }).expect(200)).body.changes).to.include({ duplicate: true, routedToRecovery: true });
+
+      expect((await admin.get('/configurations/name/route-repayments-to-recovery').expect(200)).body).to.include({ id: 3, enabled: true });
+      await admin.put('/configurations/3', { enabled: false }).expect(200);
+      try {
+        expect(firstCode(await repay(id, 4000).expect(403))).to.equal('error.msg.loan.repayment.not.allowed');
+      } finally {
+        await admin.put('/configurations/3', { enabled: true }).expect(200);
+      }
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('refuses a loan not written off, and callers without RECOVERYPAYMENT_LOAN', async function () {
+      const id = await create();
+      await approve(id).expect(200);
+      await disburse(id, { paymentTypeId: 1 }).expect(200);
+      expect(firstCode(await recover(id, 100).expect(400))).to.equal('error.msg.loan.account.is.not.written.off');
+      const off = await writtenOff();
+      await recover(off, 100, {}, as('REPAYMENT_LOAN', 'BASIC')).expect(403);
+      await recover(off, 100, {}, as('RECOVERYPAYMENT_LOAN', 'BASIC')).expect(200);
+    });
+  });
+
   describe('reads (L8, L9)', function () {
     it('serves associations=repaymentSchedule without transactions, and no associations', async function () {
       const id = await create();
@@ -1128,7 +1212,8 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
     const ABSENT = new Set([
       'loanProductDescription', 'expectedFirstRepaymentOnDate', 'summary', 'repaymentSchedule', 'transactions',
       'rejectedOnDate', 'rejectedByUsername', 'withdrawnOnDate', 'withdrawnByUsername', 'closedOnDate',
-      'overdueSinceDate', 'obligationsMetOnDate', 'totalOverdue', 'reversedOnDate', 'paymentDetailData', 'externalId'
+      'overdueSinceDate', 'obligationsMetOnDate', 'totalOverdue', 'reversedOnDate', 'paymentDetailData', 'externalId',
+      'writeoffReasonId', 'totalRecovered'
     ]);
     const matches = (name: string, value: object) => {
       const shown = Object.keys(value).sort();

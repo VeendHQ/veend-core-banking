@@ -44,3 +44,11 @@
 - The batch executor (`src/api/fineract/batches.ts`) serves each item with its normal route, outside the enclosing transaction (`outsideTx`), so input checks and reference-data reads behave as in a single call; only the command re-enters the transaction. Reads therefore see committed data only, which is why GET items are refused in an enclosing batch.
 - A refusal inside an enclosing transaction is recorded after the rollback, in its own transaction, as for a single command.
 - An enclosing batch holds one connection while its items' reads take others, so a process runs at most half its pool's worth at once and answers 503 beyond that.
+
+## Implementation notes (P3, 2026-12-11): settings in the command context
+
+A handler that names a capability runs under that capability's role, which cannot read the tenant's
+`configuration` table. A command that needs a tenant setting names it on its definition
+(`settings: ['route-repayments-to-recovery']`); the bus reads those rows under the tenant role, before
+switching role, and hands them to the handler as `ctx.settings`. `requiresChecker` hooks still read settings
+themselves, because they run under the tenant role.

@@ -6,7 +6,8 @@
  *
  * Postings by accounting rule (processing §3; the `posting_rule` rows of kernel migration 0006):
  * - NONE posts nothing.
- * - CASH: disbursement, fees at disbursement, repayments, refunds and the principal of a write-off.
+ * - CASH: disbursement, fees at disbursement, repayments, refunds, the principal of a write-off and
+ *   recoveries after it.
  * - ACCRUAL_UPFRONT: as CASH, plus at disbursement an ACCRUAL of all scheduled interest, fees and
  *   penalties; waivers and write-offs settle the receivables.
  * - ACCRUAL_PERIODIC: as upfront, but income accrues over time (`accrue`); fees collected at disbursement
@@ -128,6 +129,8 @@ export function loanPostings(account: LoanAccount, event: AccountEvent): EngineP
     }
     case 'REFUND':
       return one('REFUND', parts([['OVERPAYMENT', off('OVERPAYMENT')]]));
+    case 'RECOVERY':
+      return one('RECOVERY', parts([['TOTAL', Money.of((event.data as { amount: string }).amount, account.currency)]]));
     default:
       // APPROVE, UNDO_APPROVAL, REJECT, WITHDRAW and SETTLEMENT move no money. UNDO_DISBURSAL's,
       // UNDO_WRITEOFF's and REVERSAL's entries are reversed by the lifecycle; REALLOCATION's postings are made per

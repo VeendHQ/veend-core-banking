@@ -134,7 +134,7 @@ gantt
 
 | Module | Feature | Sub-feature | Technical tasks | Depends on | Deliverables | Acceptance criteria | Testing | Prio |
 |---|---|---|---|---|---|---|---|---|
-| Accounting | CoA | Template seeding, CRUD | Tables, seeder from the production CoA export | P-D D2 | Module | Production CoA reproducible per tenant | Integration | P0 |
+| Accounting | CoA | Template seeding, CRUD | Tables, seeder from the production CoA export | P-D D2 | Module | Production CoA reproducible per tenant. [V] P3 2026-12-11: `gl_account`, the `veend-lending` template and `/glaccounts` built; product mappings checked against it. Template names and codes await the D2 export | Integration | P0 |
 | Accounting | Posting engine | Rules, mapping resolution, closures, balances | `PostingService`, `posting_rule` seed, deferred balance trigger, striping | CoA, products | Module | Unbalanced insert fails at commit; property test keeps the TB at 0 | Property | **P0** |
 | Accounting | Manual JE, closures, TB | Maker-checker JEs, closures, trial balance | Commands, queries | Posting | API | Closed period returns 403 (closed-period code) | Integration | P1 |
 | Kernel | Account kernel (ADR-011) | `financial_account`, `ProductEngine<Terms>`, balance components | Account table and status-machine infrastructure; the `ProductEngine` contract; engine registry; holds model; statement service (running balance from ledger lines) | Posting, clients | `src/kernel/account` | Contract tests run against a stub engine; statement closing = ledger balance | Unit + property | **P0** |

@@ -118,8 +118,8 @@ describe('platform/tenancy provisioning', function () {
   });
 
   it('keeps the chart-of-accounts template in the tenant config', async function () {
-    const result = await provisionTenant({ key: 'alpha', name: 'Alpha', coaTemplate: 'mfb-standard' });
-    expect(result.tenant.config).to.deep.equal({ coaTemplate: 'mfb-standard' });
+    const result = await provisionTenant({ key: 'alpha', name: 'Alpha', coaTemplate: 'none' });
+    expect(result.tenant.config).to.deep.equal({ coaTemplate: 'none' });
   });
 
   it('runs registered seeders in a tenant transaction under the tenant role', async function () {

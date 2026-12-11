@@ -37,6 +37,12 @@ export const DEFAULT_TIMEZONE = 'Africa/Lagos';
 export const DEFAULT_CURRENCY = 'NGN';
 export const MAX_NAME_LENGTH = 100;
 export const MAX_COA_TEMPLATE_LENGTH = 50;
+/**
+ * Chart-of-accounts templates (accounting FR-ACC-02), seeded by the kernel migration
+ * (db/migrations/capability/kernel/0005): `veend-lending` (the default when none is named) or `none`, an
+ * empty chart for a tenant migrated from Fineract, which brings its own accounts and ids.
+ */
+export const COA_TEMPLATES = ['veend-lending', 'none'] as const;
 
 export interface ProvisionTenantInput {
   key: string;
@@ -44,7 +50,7 @@ export interface ProvisionTenantInput {
   type?: TenantType;
   timezone?: string;
   baseCurrency?: string;
-  /** Chart-of-accounts template; kept in the tenant config until the accounting slice seeds from it. */
+  /** Chart-of-accounts template (COA_TEMPLATES); `veend-lending` when left out. Kept in the tenant config. */
   coaTemplate?: string;
   /** Also provision the sandbox twin `<key>_sbx` (security-tenancy §4 "Non-production"). */
   sandbox?: boolean;
@@ -195,6 +201,14 @@ export function tenantInputProblems(input: Partial<Record<keyof ProvisionTenantI
   if (coaTemplate !== undefined && coaTemplate !== null) {
     if (typeof coaTemplate !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/i.test(coaTemplate)) {
       problems.push({ parameter: 'coaTemplate', code: 'invalid', message: 'The parameter `coaTemplate` must be a template name.', value: coaTemplate });
+    } else if (!(COA_TEMPLATES as readonly string[]).includes(coaTemplate)) {
+      problems.push({
+        parameter: 'coaTemplate',
+        code: 'is.not.one.of.expected.enumerations',
+        message: `The parameter \`coaTemplate\` must be one of [ ${COA_TEMPLATES.join(', ')} ] .`,
+        value: coaTemplate,
+        args: [COA_TEMPLATES]
+      });
     } else if (coaTemplate.length > MAX_COA_TEMPLATE_LENGTH) {
       problems.push({
         parameter: 'coaTemplate',

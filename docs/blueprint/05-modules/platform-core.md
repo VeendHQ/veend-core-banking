@@ -221,5 +221,5 @@ Seed permissions mirror Fineract codes for the entities in scope: `CLIENT`, `LOA
   - Still to come:
     - user sign-in (OIDC, MFA, the BR-PLT-08 lockout) once the IdP is chosen;
     - office-scoped data access for users (with sign-in);
-    - the CoA template and tenant admin user seeds.
+    - the tenant admin user seed. (The CoA template landed with the chart of accounts in P3: `coaTemplate` is `veend-lending`, the default, or `none`; see accounting §14.)
 - Open: [A] whether COB_DATE should follow the business date (Fineract's adjustment, what S10 does) or advance only when a COB run completes (cob-jobs §6); settle with COB in P2. [A] The IdP choice, the tenant count, and whether any lender requires a dedicated DB (handled by ADR-003's escape hatch).

@@ -32,6 +32,7 @@ import { chargeData, currencyLookup } from '../../../src/api/fineract/charges.js
 import { loanProductData, type ProductLookups } from '../../../src/api/fineract/loanproducts.js';
 import { loanChargeTemplateData, productDefaults } from '../../../src/api/fineract/loans.js';
 import { loanScheduleData } from '../../../src/api/fineract/loan-schedule.js';
+import { glAccountData, templateOptions } from '../../../src/api/fineract/glaccounts.js';
 import { generateSchedule } from '../../../src/kernel/schedule/contract.js';
 import { toTerms, type Charge, type LoanProduct } from '../../../src/capabilities/lending/contract.js';
 import {
@@ -357,6 +358,18 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       expect(props('ClientTimeline')).to.deep.equal(keys(timeline));
     });
     it('SearchData', () => expect(props('SearchData')).to.deep.equal(keys(searchData(client))));
+  });
+
+  describe('Accounting schemas list exactly the fields the serializers emit (every optional field set)', () => {
+    const header = { id: 1, hierarchy: '.', glCode: '10000', name: 'Assets', type: 1 as const, usage: 2 as const, manualEntriesAllowed: false, disabled: false };
+    const detail = { ...header, id: 5, parentId: 1, hierarchy: '.5.', glCode: '11100', name: 'Bank', usage: 1 as const, tagId: 3, description: 'Operating' };
+    const headers = ([1, 2, 3, 4, 5] as const).map((type, i) => ({ ...header, id: i + 1, type }));
+    const options = templateOptions(headers);
+    it('GLAccountData', () => expect(props('GLAccountData')).to.deep.equal(keys(glAccountData(detail, true))));
+    it('GLAccountTemplate', () =>
+      expect(props('GLAccountTemplate')).to.deep.equal(keys({ disabled: false, manualEntriesAllowed: true, type: {}, usage: {}, ...options }))
+    );
+    it('GLAccountWithTemplateData', () => expect(props('GLAccountWithTemplateData')).to.deep.equal(keys({ ...glAccountData(detail, true), ...options })));
   });
 
   describe('DataTables schemas list exactly the fields the serializers emit', () => {

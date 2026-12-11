@@ -30,6 +30,7 @@ import { DATATABLE_ROUTES } from './datatables.js';
 import { CHARGE_ROUTES } from './charges.js';
 import { LOAN_PRODUCT_ROUTES } from './loanproducts.js';
 import { LOAN_ROUTES } from './loans.js';
+import { GL_ACCOUNT_ROUTES } from './glaccounts.js';
 
 export interface FineractResource {
   /** Path under /api/v1, starting with a slash, for example `/businessdate`. */
@@ -79,6 +80,8 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/search', routes: SEARCH_ROUTES, capability: 'kernel' },
   // Extensibility (P1): datatables as typed attributes, no runtime DDL.
   { path: '/datatables', routes: DATATABLE_ROUTES, capability: 'kernel' },
+  // Accounting (P3): the chart of accounts, financial kernel, served by every profile.
+  { path: '/glaccounts', routes: GL_ACCOUNT_ROUTES, capability: 'kernel' },
   // Lending (P2): charges, loan products and the loan template; lender and bank profiles.
   { path: '/charges', routes: CHARGE_ROUTES, capability: 'lending' },
   { path: '/loanproducts', routes: LOAN_PRODUCT_ROUTES, capability: 'lending' },

@@ -11,6 +11,7 @@ import { CHARGE_ROUTES } from '../../../../src/api/fineract/charges.js';
 import { CLIENT_ROUTES } from '../../../../src/api/fineract/clients.js';
 import { LOAN_PRODUCT_ROUTES } from '../../../../src/api/fineract/loanproducts.js';
 import { LOAN_ROUTES } from '../../../../src/api/fineract/loans.js';
+import { GL_ACCOUNT_ROUTES } from '../../../../src/api/fineract/glaccounts.js';
 import { createFineractRouter } from '../../../../src/api/fineract/router.js';
 import { closePools, getPool } from '../../../../src/platform/db/pg.js';
 import { migratePlatform } from '../../../../src/platform/db/migrator.js';
@@ -43,7 +44,8 @@ describe('capabilities/lending over HTTP (P2)', function () {
           { path: '/charges', routes: CHARGE_ROUTES },
           { path: '/loanproducts', routes: LOAN_PRODUCT_ROUTES },
           { path: '/loans', routes: LOAN_ROUTES },
-          { path: '/clients', routes: CLIENT_ROUTES }
+          { path: '/clients', routes: CLIENT_ROUTES },
+          { path: '/glaccounts', routes: GL_ACCOUNT_ROUTES }
         ]
       })
     );
@@ -267,6 +269,30 @@ describe('capabilities/lending over HTTP (P2)', function () {
       expect(firstCode(digits)).to.equal('error.msg.loanproduct.digitsAfterDecimal.exceeds.currency');
       const strategy = await admin.post('/loanproducts', salaryProduct({ name: 'R6', shortName: 'R6', transactionProcessingStrategyId: 99 })).expect(400);
       expect(firstParam(strategy)).to.equal('transactionProcessingStrategyId');
+    });
+
+    it('maps only enabled detail accounts of the type each role needs (BR-LP-03)', async function () {
+      const missing = await admin.post('/loanproducts', salaryProduct({ name: 'G1', shortName: 'G1', fundSourceAccountId: 999 })).expect(404);
+      expect(firstCode(missing)).to.equal('error.msg.glaccount.id.invalid');
+      // GL 30 is interest income, not an asset.
+      const type = await admin.post('/loanproducts', salaryProduct({ name: 'G2', shortName: 'G2', loanPortfolioAccountId: 30 })).expect(403);
+      expect(firstCode(type)).to.equal('error.msg.loanPortfolioAccountId.invalid.account.type');
+      // A fund source may be a liability (a funder's account), as in Fineract.
+      await admin.post('/loanproducts', salaryProduct({ name: 'G3', shortName: 'G3', fundSourceAccountId: 18 })).expect(200);
+      const header = await admin.post('/loanproducts', salaryProduct({ name: 'G4', shortName: 'G4', fundSourceAccountId: 2 })).expect(403);
+      expect(firstCode(header)).to.equal('error.msg.fundSourceAccountId.invalid.account.usage');
+      await admin.put('/glaccounts/13', { disabled: true }).expect(200);
+      const disabled = await admin.post('/loanproducts', salaryProduct({ name: 'G5', shortName: 'G5', fundSourceAccountId: 13 })).expect(403);
+      expect(firstCode(disabled)).to.equal('error.msg.fundSourceAccountId.account.disabled');
+      await admin.put('/glaccounts/13', { disabled: false }).expect(200);
+    });
+
+    it('keeps an account a product maps from being disabled, deleted or retyped (BR-ACC-06)', async function () {
+      expect(firstCode(await admin.put('/glaccounts/9', { disabled: true }).expect(403))).to.equal('error.msg.glaccount.attached.to.product');
+      expect(firstCode(await admin.delete('/glaccounts/9').expect(403))).to.equal('error.msg.glaccount.attached.to.product');
+      expect(firstCode(await admin.put('/glaccounts/9', { usage: 2 }).expect(403))).to.equal('error.msg.glaccount.attached.to.product');
+      // Renaming is fine.
+      await admin.put('/glaccounts/9', { name: 'Loans to customers' }).expect(200);
     });
 
     it('refuses charges that do not exist or are inactive', async function () {

@@ -9,6 +9,7 @@ export {
   constraintOf,
   uniqueViolation,
   foreignKeyViolation,
+  checkViolation,
   translateDbError,
   type TxConflictReason
 } from './errors.js';

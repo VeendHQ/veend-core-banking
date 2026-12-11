@@ -65,6 +65,7 @@ export function sqlStateOf(err: unknown): string | undefined {
 
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
+const CHECK_VIOLATION = '23514';
 
 /** The constraint a node-postgres error (or a Sequelize error wrapping one) names, if any. */
 export function constraintOf(err: unknown): string | undefined {
@@ -84,6 +85,11 @@ export function uniqueViolation(err: unknown): string | undefined {
 /** The foreign key `err` violates, or undefined when it is not a foreign-key violation. */
 export function foreignKeyViolation(err: unknown): string | undefined {
   return sqlStateOf(err) === FOREIGN_KEY_VIOLATION ? (constraintOf(err) ?? '') : undefined;
+}
+
+/** The check constraint `err` violates (a CHECK, or a trigger raising check_violation with CONSTRAINT), or undefined. */
+export function checkViolation(err: unknown): string | undefined {
+  return sqlStateOf(err) === CHECK_VIOLATION ? (constraintOf(err) ?? '') : undefined;
 }
 
 /** Translate driver errors into the classes above; anything else is returned unchanged. */

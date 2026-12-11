@@ -31,6 +31,7 @@ import { CommandValidationError, DataIntegrityViolationError, DomainRuleError, E
 import { Dec } from '../../../platform/money/index.js';
 import { uniqueViolation, type TxHandle } from '../../../platform/tx/index.js';
 import { findCurrency, findPaymentType } from '../../../kernel/organisation/contract.js';
+import { findGlAccounts, GL_ACCOUNT_TYPES, GL_ACCOUNT_USAGES, glAccountNotFound, typeName, type GlAccountTypeName } from '../../../kernel/accounting/contract.js';
 import { chargesByIds } from '../charges/store.js';
 import { decimal, entityId, idOf, nonNegativeDecimal, sameDecimal, text } from '../shared.js';
 import { findProduct, productNotFound, type GlMapping, type LoanProduct } from './store.js';
@@ -355,6 +356,62 @@ async function checkProduct(tx: TxHandle, f: ProductTermFields, identity: Identi
     if (m.paymentTypeId !== undefined && !(await findPaymentType(tx, m.paymentTypeId))) {
       throw new EntityNotFoundError('error.msg.paymenttype.id.invalid', `Payment type with identifier ${m.paymentTypeId} does not exist`, m.paymentTypeId);
     }
+  }
+  await checkGlAccounts(tx, mappings);
+}
+
+/**
+ * BR-LP-03: each mapped account exists and is of the type its role needs (Fineract
+ * ProductToGLAccountMappingHelper: 404 `error.msg.glaccount.id.invalid`, then 403
+ * `error.msg.<param>.invalid.account.type`). Stricter than Fineract, it must also be an enabled detail
+ * account, because only those take entries (accounting BR-ACC-02) [A codes].
+ */
+async function checkGlAccounts(tx: TxHandle, mappings: GlMapping[]): Promise<void> {
+  const accounts = await findGlAccounts(tx, mappings.map((m) => m.glAccountId));
+  for (const m of mappings) {
+    const account = accounts.get(m.glAccountId);
+    if (!account) throw glAccountNotFound(m.glAccountId);
+    const param = m.chargeId !== undefined ? 'incomeAccountId' : (GL_ROLES.find((r) => r.role === m.role)?.param ?? m.role);
+    const expected = expectedTypes(m);
+    if (!expected.some((t) => GL_ACCOUNT_TYPES[t] === account.type)) {
+      throw new DomainRuleError(
+        `error.msg.${param}.invalid.account.type`,
+        `Passed in GLAccount ${param} with Id ${account.id}maps to the account ${account.name} of type ${typeName(account.type)}, the expected account type was one among${expected.join(', ')}`,
+        param,
+        account.id,
+        account.name,
+        typeName(account.type),
+        expected.join(', ')
+      );
+    }
+    if (account.usage !== GL_ACCOUNT_USAGES.DETAIL) {
+      throw new DomainRuleError(`error.msg.${param}.invalid.account.usage`, `GL account ${account.id} (${account.name}) is a header account; map a detail account`, param, account.id);
+    }
+    if (account.disabled) {
+      throw new DomainRuleError(`error.msg.${param}.account.disabled`, `GL account ${account.id} (${account.name}) is disabled`, param, account.id);
+    }
+  }
+}
+
+/** The account types a mapping's role takes, as Fineract 1.9 checks them. */
+function expectedTypes(m: GlMapping): GlAccountTypeName[] {
+  if (m.chargeId !== undefined) return m.role === 'INCOME_FROM_PENALTIES' ? ['INCOME'] : ['INCOME', 'LIABILITY'];
+  if (m.paymentTypeId !== undefined) return ['ASSET'];
+  switch (m.role) {
+    case 'FUND_SOURCE':
+      return ['ASSET', 'LIABILITY'];
+    case 'OVERPAYMENT':
+      return ['LIABILITY'];
+    case 'LOSSES_WRITTEN_OFF':
+      return ['EXPENSE'];
+    case 'INTEREST_ON_LOANS':
+    case 'INCOME_FROM_FEES':
+    case 'INCOME_FROM_PENALTIES':
+    case 'INCOME_FROM_RECOVERY':
+      return ['INCOME'];
+    default:
+      // LOAN_PORTFOLIO, TRANSFERS_SUSPENSE and the receivables.
+      return ['ASSET'];
   }
 }
 

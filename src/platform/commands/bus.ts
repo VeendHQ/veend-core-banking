@@ -22,8 +22,12 @@
  *   the same job. Either way they wait up to `inFlightWaitMs` (5 s), then get 425.
  * - Authorisation comes before the idempotency lookup, so a caller whose permission was withdrawn gets
  *   403, not a replay.
+ * - `enclose` (Fineract's `POST /batches?enclosingTransaction=true`, FR-LN-07): commands executed inside it
+ *   join one tenant transaction, even when called from outside it, so they commit or roll back together.
+ *   A refusal is recorded after the rollback, in its own transaction, as for a single command.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import config from '../../config/index.js';
 import log from '../../services/logger/index.js';
 import type { Principal } from '../iam/principal.js';
@@ -31,7 +35,18 @@ import { grantsOf, hasPermission } from '../iam/permissions.js';
 import type { Money } from '../money/index.js';
 import { readBusinessDate } from '../business-date/store.js';
 import { tenantDirectory } from '../tenancy/registry.js';
-import { currentTx, TxConflictError, TxTimeoutError, TxUsageError, withCapability, withTenantTx, type TxHandle } from '../tx/index.js';
+import {
+  currentContext,
+  currentTx,
+  inTxContext,
+  TxConflictError,
+  TxTimeoutError,
+  TxUsageError,
+  withCapability,
+  withTenantTx,
+  type TenantContextValue,
+  type TxHandle
+} from '../tx/index.js';
 import type { TenantRecord } from '../tenancy/registry.js';
 import {
   CHECKER_SUPER_USER,
@@ -118,6 +133,15 @@ function waitFor<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** An open `enclose` scope: the tenant, its transaction's context, and refusals to record after it ends. */
+interface Enclosure {
+  tenantKey: string;
+  context?: TenantContextValue;
+  deferred: Array<() => Promise<void>>;
+}
+
+const enclosures = new AsyncLocalStorage<Enclosure>();
+
 export class CommandBus {
   private readonly inFlight = new Map<string, Flight>();
   private readonly inFlightWaitMs: number;
@@ -131,8 +155,37 @@ export class CommandBus {
     this.now = options.now ?? (() => new Date());
   }
 
+  /**
+   * Run `fn` with one tenant transaction that every command it executes joins. Anything thrown out of
+   * `fn` rolls all of them back; refusals are then recorded in transactions of their own. Code in `fn`
+   * that is not a command should run its reads outside the transaction (`outsideTx`), as the batch
+   * executor does: they see committed data only.
+   */
+  async enclose<T>(tenantKey: string, fn: () => Promise<T>): Promise<T> {
+    if (currentTx() || enclosures.getStore()) throw new TxUsageError('An enclosing transaction cannot open inside another transaction');
+    const enclosure: Enclosure = { tenantKey, deferred: [] };
+    try {
+      return await enclosures.run(enclosure, () =>
+        withTenantTx(tenantKey, async () => {
+          enclosure.context = currentContext();
+          return fn();
+        })
+      );
+    } finally {
+      enclosure.context = undefined;
+      for (const record of enclosure.deferred) await record();
+    }
+  }
+
   async execute(type: string, input: unknown, options: ExecuteOptions): Promise<CommandOutcome> {
-    if (currentTx()) throw new TxUsageError('A command opens its own transaction; do not execute one inside another');
+    const enclosure = enclosures.getStore();
+    if (enclosure?.context) {
+      if (options.principal.tenantKey !== enclosure.tenantKey) throw new TxUsageError('A command in an enclosing transaction must be for its tenant');
+      // Called from outside the enclosing transaction (the batch prepares requests there): join it.
+      if (!currentTx()) return inTxContext(enclosure.context, () => this.execute(type, input, options));
+    } else if (currentTx()) {
+      throw new TxUsageError('A command opens its own transaction; do not execute one inside another');
+    }
     const definition = this.registry.get(type);
     const { principal } = options;
     if (principal.tenantKey === null) throw new CommandNotPermittedError(definition.permission);
@@ -368,6 +421,17 @@ export class CommandBus {
    * cannot be written the command still fails with its own error; the audit failure is logged.
    */
   private async refuse(prepared: Prepared, status: 'FAILED' | 'REJECTED', err: unknown): Promise<never> {
+    const enclosure = enclosures.getStore();
+    if (enclosure?.context) {
+      // The enclosing transaction is about to roll back: record the refusal after it has.
+      enclosure.deferred.push(() => this.record(prepared, status, err));
+      throw err;
+    }
+    await this.record(prepared, status, err);
+    throw err;
+  }
+
+  private async record(prepared: Prepared, status: 'FAILED' | 'REJECTED', err: unknown): Promise<void> {
     const { approval } = prepared;
     try {
       await withTenantTx(prepared.principal.tenantKey, async (tx) => {
@@ -388,7 +452,6 @@ export class CommandBus {
         err: auditErr
       });
     }
-    throw err;
   }
 }
 

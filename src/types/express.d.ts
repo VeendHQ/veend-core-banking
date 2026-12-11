@@ -6,6 +6,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { Principal } from '../platform/iam/principal.js';
 import type { TenantRecord } from '../platform/tenancy/registry.js';
+import type { FineractResource } from '../api/fineract/resources.js';
 import type { RequestCache } from './express.js';
 
 declare global {
@@ -23,6 +24,8 @@ declare global {
       principal?: Principal;
       /** The caller's tenant, set by resolveTenant from the principal (S6). */
       tenant?: TenantRecord;
+      /** The resources the Fineract router serves (set by createFineractRouter), for `/batches`. */
+      fineractResources?: readonly FineractResource[];
     }
 
     interface Response {

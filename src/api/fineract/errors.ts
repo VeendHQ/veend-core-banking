@@ -192,6 +192,12 @@ export function duplicateEntity(code: string, defaultUserMessage: string, ...arg
   return response(409, code, defaultUserMessage, defaultUserMessage, [generalError(code, defaultUserMessage, ...args)]);
 }
 
+/** 409: a batch request whose referenced request failed was not run (`POST /batches`) [A version]. */
+export function batchParentFailed(requestId: number, parentId: number): FineractApiError {
+  const message = `Request ${parentId} failed, so request ${requestId} was not run.`;
+  return response(409, 'error.msg.batch.parent.request.failed', message, message);
+}
+
 /** 409: the loan is locked by close-of-business processing (COBApiFilter). */
 export function loanIsLocked(loanId: number | string): FineractApiError {
   const message = `Loan is locked by the COB job. Loan ID: ${loanId}`;

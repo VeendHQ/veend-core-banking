@@ -38,3 +38,9 @@
   - Replays return the stored bytes with `x-served-from-cache: true`.
 - **Derived keys.** On `required` commands, compat Basic callers without a key get one derived from the command's `deriveKey` fields. It lasts 24 hours (D6 §4). OAuth2 callers must send the key.
 
+## Implementation notes (P3, 2026-12-11): enclosing transactions
+
+- `CommandBus.enclose(tenantKey, fn)` serves Fineract's `POST /batches?enclosingTransaction=true` (composite booking, FR-LN-07): every command executed inside `fn` joins one tenant transaction, so they commit or roll back together. This is the one exception to one command = one transaction, and each command still gets its own `command_log` row, audit and events.
+- The batch executor (`src/api/fineract/batches.ts`) serves each item with its normal route, outside the enclosing transaction (`outsideTx`), so input checks and reference-data reads behave as in a single call; only the command re-enters the transaction. Reads therefore see committed data only, which is why GET items are refused in an enclosing batch.
+- A refusal inside an enclosing transaction is recorded after the rollback, in its own transaction, as for a single command.
+- An enclosing batch holds one connection while its items' reads take others, so a process runs at most half its pool's worth at once and answers 503 beyond that.

@@ -42,3 +42,17 @@ export function requireTx(): TxHandle {
   if (!tx) throw new TxUsageError('This operation must run inside withTenantTx (one command = one transaction)');
   return tx;
 }
+
+/**
+ * Run `fn` outside any open transaction: its own database work opens new transactions, which do not
+ * see the open one's uncommitted rows. For the batch executor, which prepares each request outside the
+ * enclosing transaction and runs only its command inside (see `CommandBus.enclose`).
+ */
+export function outsideTx<T>(fn: () => T): T {
+  return tenantContext.exit(fn);
+}
+
+/** Run `fn` inside a transaction context captured earlier with `currentContext()` (CommandBus.enclose). */
+export function inTxContext<T>(context: TenantContextValue, fn: () => T): T {
+  return tenantContext.run(context, fn);
+}

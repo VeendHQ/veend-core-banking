@@ -11,6 +11,7 @@ import type { DeploymentProfile } from '../../config/profiles.js';
 import type { RouteSpec } from './access.js';
 import { AUTHENTICATION_ROUTES, USERDETAILS_ROUTES } from './authentication.js';
 import { TENANT_ROUTES } from './tenants.js';
+import { BATCH_ROUTES } from './batches.js';
 import { BUSINESS_DATE_ROUTES } from './businessdate.js';
 import { CONFIGURATION_ROUTES } from './configurations.js';
 import { PERMISSION_ROUTES } from './permissions.js';
@@ -68,6 +69,8 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/configurations', routes: CONFIGURATION_ROUTES },
   { path: '/permissions', routes: PERMISSION_ROUTES },
   { path: '/makercheckers', routes: MAKERCHECKER_ROUTES },
+  // Several requests in one call, optionally in one transaction (P3, composite booking FR-LN-07).
+  { path: '/batches', routes: BATCH_ROUTES },
   // Users, roles and the audit trail (P1).
   { path: '/users', routes: USER_ROUTES },
   { path: '/roles', routes: ROLE_ROUTES },

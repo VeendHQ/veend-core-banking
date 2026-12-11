@@ -55,7 +55,13 @@ export function createFineractRouter(options: FineractRouterOptions = {}): Route
   const api = express.Router();
   api.use(options.authenticator ?? authenticate());
   const tenantResolver = options.tenantResolver ?? resolveTenant();
-  for (const resource of resourcesFor(options.profile ?? activeProfile(), options.resources ?? FINERACT_RESOURCES)) {
+  const mounted = resourcesFor(options.profile ?? activeProfile(), options.resources ?? FINERACT_RESOURCES);
+  // `/batches` serves its items with the routes mounted here (batches.ts).
+  api.use((req, _res, next) => {
+    req.fineractResources = mounted;
+    next();
+  });
+  for (const resource of mounted) {
     const router = resource.routes ? routerFor(resource.routes) : resource.router;
     if (!router) throw new Error(`Fineract resource ${resource.path} has neither routes nor a router`);
     if ((resource.scope ?? 'tenant') === 'tenant') api.use(resource.path, tenantResolver, router);

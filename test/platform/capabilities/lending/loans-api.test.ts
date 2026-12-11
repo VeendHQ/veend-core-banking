@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
+import { BATCH_ROUTES } from '../../../../src/api/fineract/batches.js';
 import { CHARGE_ROUTES } from '../../../../src/api/fineract/charges.js';
 import { CLIENT_ROUTES } from '../../../../src/api/fineract/clients.js';
 import { CONFIGURATION_ROUTES } from '../../../../src/api/fineract/configurations.js';
@@ -57,7 +58,8 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
           { path: '/clients', routes: CLIENT_ROUTES },
           { path: '/datatables', routes: DATATABLE_ROUTES },
           { path: '/configurations', routes: CONFIGURATION_ROUTES },
-          { path: '/makercheckers', routes: MAKERCHECKER_ROUTES }
+          { path: '/makercheckers', routes: MAKERCHECKER_ROUTES },
+          { path: '/batches', routes: BATCH_ROUTES }
         ]
       })
     );
@@ -460,6 +462,120 @@ describe('capabilities/lending loans over HTTP (P3)', function () {
         await ops.put('/configurations/1', { value: 3 }).expect(200);
       }
       expect((await ops.get('/configurations/1').expect(200)).body.value).to.equal(3);
+    });
+  });
+
+  describe('POST /batches (FR-LN-07, composite booking)', function () {
+    type Item = { requestId: number; statusCode: number; headers: Array<{ name: string; value: string }>; body: string };
+    const parse = (item: Item) => JSON.parse(item.body) as Record<string, unknown> & ErrorBody;
+    /** veend-tenant's booking: create, approve and disburse, chained by `$.loanId`. */
+    const booking = (overrides: { loan?: object; disburse?: object; headers?: (n: number) => object } = {}) => [
+      { requestId: 1, method: 'POST', relativeUrl: 'loans', body: JSON.stringify(application(overrides.loan)), ...overrides.headers?.(1) },
+      { requestId: 2, reference: 1, method: 'POST', relativeUrl: 'loans/$.loanId?command=approve', body: JSON.stringify({ approvedOnDate: bookedOn, ...dated }), ...overrides.headers?.(2) },
+      {
+        requestId: 3,
+        reference: 2,
+        method: 'POST',
+        relativeUrl: 'loans/$.loanId?command=disburse',
+        body: JSON.stringify({ actualDisbursementDate: bookedOn, paymentTypeId: 1, ...dated, ...overrides.disburse }),
+        ...overrides.headers?.(3)
+      }
+    ];
+    const batch = (items: object[], enclosing = true, who = veend) => who.post(`/batches${enclosing ? '?enclosingTransaction=true' : ''}`, items as unknown as object);
+    const byExternalId = async (externalId: string) => (await reader.get(`/loans?externalId=${externalId}`).expect(200)).body.totalFilteredRecords as number;
+
+    it('books a loan in one transaction: create, approve, disburse', async function () {
+      const items = (await batch(booking({ loan: { externalId: 'batch-ok' } })).expect(200)).body as Item[];
+      expect(items.map((i) => [i.requestId, i.statusCode])).to.deep.equal([[1, 200], [2, 200], [3, 200]]);
+      const id = parse(items[0]!).loanId as number;
+      expect(parse(items[2]!)).to.include({ loanId: id });
+      expect((await loan(id)).status.id).to.equal(300);
+      expect(await trialBalance()).to.equal(0);
+    });
+
+    it('rolls everything back when an item fails, answering with that item alone', async function () {
+      const items = (await batch(booking({ loan: { externalId: 'batch-fails' }, disburse: { transactionAmount: 100001 } })).expect(200)).body as Item[];
+      expect(items).to.have.length(1);
+      expect(items[0]).to.include({ requestId: 3, statusCode: 403 });
+      expect(parse(items[0]!).userMessageGlobalisationCode).to.equal('validation.msg.domain.rule.violation');
+      expect(await byExternalId('batch-fails')).to.equal(0);
+      expect(await trialBalance()).to.equal(0);
+      // The refusal is still on record, after the rollback.
+      const [row] = await withTenantTx(TENANT, (tx) => tx.query<{ status: string }>("SELECT status FROM command_log WHERE type = 'DISBURSE_LOAN' ORDER BY chain_seq DESC LIMIT 1"));
+      expect(row!.status).to.equal('FAILED');
+    });
+
+    it('creates a client and books its loan, the loan naming the client by reference', async function () {
+      const client = { firstname: 'Tunde', lastname: 'Bello', officeId: 1, legalFormId: 1, active: true, activationDate: addDays(bookedOn, -1), ...dated };
+      const [create, approveIt, disburseIt] = booking({ loan: { clientId: '$.clientId', externalId: 'batch-client' } });
+      const items = [
+        { requestId: 10, method: 'POST', relativeUrl: 'clients', body: JSON.stringify(client) },
+        { ...create, reference: 10 },
+        approveIt,
+        disburseIt
+      ];
+      const out = (await batch(items).expect(200)).body as Item[];
+      expect(out.map((i) => i.statusCode)).to.deep.equal([200, 200, 200, 200]);
+      const l = await loan(parse(out[1]!).loanId as number);
+      expect(l.clientId).to.equal(parse(out[0]!).clientId);
+      expect(l.status.id).to.equal(300);
+    });
+
+    it('replays items sent again with the same Idempotency-Key', async function () {
+      const keyed = booking({ loan: { externalId: 'batch-keyed' }, headers: (n) => ({ headers: [{ name: 'Idempotency-Key', value: `book-keyed-${n}` }] }) });
+      const first = (await batch(keyed).expect(200)).body as Item[];
+      const again = (await batch(keyed).expect(200)).body as Item[];
+      expect(again.map((i) => i.body)).to.deep.equal(first.map((i) => i.body));
+      expect(again[0]!.headers).to.deep.include({ name: 'x-served-from-cache', value: 'true' });
+      expect(await byExternalId('batch-keyed')).to.equal(1);
+    });
+
+    it('without an enclosing transaction, runs items one by one and skips those whose reference failed', async function () {
+      const items = [
+        { requestId: 1, method: 'POST', relativeUrl: 'loans', body: JSON.stringify(application({ externalId: 'batch-loose-ok' })) },
+        { requestId: 2, method: 'POST', relativeUrl: 'loans/999999?command=approve', body: JSON.stringify({ approvedOnDate: bookedOn, ...dated }) },
+        { requestId: 3, reference: 2, method: 'POST', relativeUrl: 'loans/$.loanId?command=disburse', body: '{}' },
+        { requestId: 4, reference: 1, method: 'GET', relativeUrl: 'loans/$.loanId?associations=repaymentSchedule' }
+      ];
+      const out = (await batch(items, false).expect(200)).body as Item[];
+      expect(out.map((i) => [i.requestId, i.statusCode])).to.deep.equal([[1, 200], [2, 404], [3, 409], [4, 200]]);
+      expect(parse(out[2]!).userMessageGlobalisationCode).to.equal('error.msg.batch.parent.request.failed');
+      expect(parse(out[3]!)).to.have.property('repaymentSchedule');
+      expect(await byExternalId('batch-loose-ok')).to.equal(1);
+    });
+
+    it('checks each item against its own route: permission, unknown resource, GET in a transaction', async function () {
+      const limited = as('CREATE_LOAN,READ_LOAN', 'BASIC');
+      const denied = (await batch(booking({ loan: { externalId: 'batch-denied' } }), true, limited).expect(200)).body as Item[];
+      expect(denied).to.have.length(1);
+      expect(denied[0]).to.include({ requestId: 2, statusCode: 403 });
+      expect(await byExternalId('batch-denied')).to.equal(0);
+
+      const unknown = (await batch([{ requestId: 1, method: 'POST', relativeUrl: 'nothing/here', body: '{}' }]).expect(200)).body as Item[];
+      expect(unknown[0]).to.include({ statusCode: 404 });
+
+      const read = (await batch([{ requestId: 1, method: 'GET', relativeUrl: 'loans/1' }]).expect(200)).body as Item[];
+      expect(parse(read[0]!).errors![0]!.userMessageGlobalisationCode).to.equal('validation.msg.batch.get.not.supported.in.enclosing.transaction');
+
+      const unresolved = [
+        { requestId: 1, method: 'POST', relativeUrl: 'loans', body: JSON.stringify(application({ externalId: 'batch-unresolved' })) },
+        { requestId: 2, reference: 1, method: 'POST', relativeUrl: 'loans/$.nothing?command=approve', body: '{}' }
+      ];
+      const out = (await batch(unresolved).expect(200)).body as Item[];
+      expect(parse(out[0]!).errors![0]!.userMessageGlobalisationCode).to.equal('validation.msg.batch.reference.unresolved');
+      expect(await byExternalId('batch-unresolved')).to.equal(0);
+    });
+
+    it('400s a malformed batch with every problem', async function () {
+      await batch([]).expect(400);
+      const res = await batch([
+        { requestId: 1, method: 'POST', relativeUrl: 'loans' },
+        { requestId: 1, method: 'PATCH', relativeUrl: '' },
+        { requestId: 3, reference: 4, method: 'GET', relativeUrl: 'loans/1' },
+        { requestId: 4, method: 'GET', relativeUrl: 'loans/1' }
+      ]).expect(400);
+      const codes = (res.body as ErrorBody).errors!.map((e) => e.userMessageGlobalisationCode);
+      expect(codes).to.include.members(['validation.msg.batch.requestId.duplicate', 'validation.msg.batch.method.invalid', 'validation.msg.batch.relativeUrl.cannot.be.blank', 'validation.msg.batch.reference.invalid']);
     });
   });
 

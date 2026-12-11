@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.17.0-p3",
+    "version": "0.18.0-p3",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -7641,6 +7641,98 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/batches": {
+      "post": {
+        "tags": [
+          "Batch API"
+        ],
+        "summary": "Several requests in one call, optionally in one transaction (composite booking, FR-LN-07)",
+        "description": "Each item is served by the same route as a single call: its access rule, its command's permission, input checks and errors. Items run in array order. With `enclosingTransaction=true` every command joins one transaction; the first failing item rolls all of them back and the answer is that item's response alone [A version: Fineract 1.9; earlier releases list every response]. GET items are refused there [Extension]. Without it, items run one by one in their own transactions, and an item whose referenced request failed is not run (409 error.msg.batch.parent.request.failed [A version]). At most 500 items. A process runs at most half its database pool's worth of enclosing batches at once; beyond that 503 with Retry-After [Extension].",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "enclosingTransaction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "true: all commands in one transaction, all or nothing"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BatchRequest"
+                },
+                "minItems": 1,
+                "maxItems": 500
+              },
+              "example": [
+                {
+                  "requestId": 1,
+                  "method": "POST",
+                  "relativeUrl": "loans",
+                  "body": "{\"clientId\": 7, \"productId\": 1, \"principal\": 100000, \"...\": \"...\"}"
+                },
+                {
+                  "requestId": 2,
+                  "reference": 1,
+                  "method": "POST",
+                  "relativeUrl": "loans/$.loanId?command=approve",
+                  "body": "{\"approvedOnDate\": \"11 December 2026\", \"dateFormat\": \"dd MMMM yyyy\", \"locale\": \"en\"}"
+                },
+                {
+                  "requestId": 3,
+                  "reference": 2,
+                  "method": "POST",
+                  "relativeUrl": "loans/$.loanId?command=disburse",
+                  "body": "{\"actualDisbursementDate\": \"11 December 2026\", \"dateFormat\": \"dd MMMM yyyy\", \"locale\": \"en\"}"
+                }
+              ]
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One response per request run (in an enclosing transaction that failed: the failing one alone)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BatchResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -15619,6 +15711,104 @@
             "example": "en"
           }
         }
+      },
+      "BatchRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unique in the batch; children name it in `reference`"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "DELETE"
+            ]
+          },
+          "relativeUrl": {
+            "type": "string",
+            "example": "loans/$.loanId?command=approve",
+            "description": "A path under /api/v1, with its query. With `reference`, `$.field` (or `$.a.b`, `$.list[0].id`) is replaced by that field of the referenced request's response"
+          },
+          "reference": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The requestId of an earlier request this one depends on"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ]
+            },
+            "description": "e.g. Idempotency-Key, which applies to this request as it would to a single call"
+          },
+          "body": {
+            "type": "string",
+            "description": "The request's JSON body as text; with `reference`, string values `$.field` are replaced as in relativeUrl. [Extension] a JSON object is taken as its text"
+          }
+        },
+        "required": [
+          "requestId",
+          "method",
+          "relativeUrl"
+        ]
+      },
+      "BatchResponse": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "statusCode": {
+            "type": "integer",
+            "description": "The status the request would have answered on its own"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ]
+            }
+          },
+          "body": {
+            "type": "string",
+            "description": "The JSON text the request would have answered on its own"
+          }
+        },
+        "required": [
+          "requestId",
+          "statusCode",
+          "headers",
+          "body"
+        ]
       }
     },
     "parameters": {

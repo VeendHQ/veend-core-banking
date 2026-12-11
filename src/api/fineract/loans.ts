@@ -1,23 +1,34 @@
 /**
- * `/loans` (Fineract [V] `LoansApiResource`; 05-modules/loan-products.md FR-LP-03, compat L1 and L2).
- * Lending capability. The loan template and the schedule calculation so far; applications and the loan
- * lifecycle arrive later in P2.
+ * `/loans` (Fineract [V] `LoansApiResource`; 05-modules/loan-products.md FR-LP-03 and loan-lifecycle.md,
+ * compat L1 to L9). Lending capability.
  *
- *   GET /loans/template?templateType=individual&clientId=..[&productId=..][&activeOnly=true]
- *       [&staffInSelectedOfficeOnly=true]
+ *   GET  /loans/template?templateType=individual&clientId=..[&productId=..][&activeOnly=true]
+ *        [&staffInSelectedOfficeOnly=true]
  *   POST /loans?command=calculateLoanSchedule   (./loan-schedule.ts; CALCULATE_LOANSCHEDULE)
+ *   POST /loans                                 a loan application (CREATE_LOAN), L3
+ *   POST /loans/{id}?command=approve | undoapproval | reject | withdrawnByApplicant | disburse | undodisbursal
+ *        (L4 to L7; the verb's case is ignored, as in Fineract, so veend-tenant's `undoApproval` works)
+ *   GET  /loans/{id}[?associations=all|repaymentSchedule|transactions]   (./loan-data.ts; L8, L9)
+ *   GET  /loans/external-id/{externalId}[?associations=..]
+ *   GET  /loans?[clientId=..][&externalId=..][&offset=..][&limit=..]  a page, newest first
  *
- * Without `productId`: the client and the product options. With it: the product's resolved defaults
- * (terms and charges, as a new loan would get them), which veend-tenant sends back when it calculates
- * and creates a loan (`termPeriodFrequencyType.id`, `repaymentEvery`, `repaymentFrequencyType.id`,
+ * The template without `productId`: the client and the product options. With it: the product's resolved
+ * defaults (terms and charges, as a new loan would get them), which veend-tenant sends back when it
+ * calculates and creates a loan (`termPeriodFrequencyType.id`, `repaymentEvery`, `repaymentFrequencyType.id`,
  * `interestRatePerPeriod`, `amortizationType.id`, `interestType.id`, `interestCalculationPeriodType.id`,
  * `transactionProcessingStrategyId`, `charges[].{chargeId, amount}`).
  *
  * - `activeOnly=true` lists only products open on the business date. Product options include system
  *   (on-lending) products: hiding them is for customer-facing channels, not this API.
  * - Only `templateType=individual` is served; other types (group, jlg, collateral, ...) get 400.
- * - Loan officer options arrive with loans; `staffInSelectedOfficeOnly` is accepted and changes nothing.
- * Reads need READ_LOAN.
+ * - Loan officer options arrive with loans officers; `staffInSelectedOfficeOnly` is accepted and changes nothing.
+ * - An application is read and checked exactly as `calculateLoanSchedule` reads it (one 400 with every
+ *   problem), plus `datatables` (`loandata`: loanReason, channel); the command then checks the client,
+ *   the product's version and status, and the dates. `?strict=true` from OAuth2 callers refuses unknown
+ *   datatable columns (BR-EXT-01).
+ * - Not served yet: `PUT /loans/{id}` (modify an application), `editDisbursements` (multi-tranche),
+ *   top-ups, `undolastdisbursal`, `disburseToSavings` and loan officer assignment.
+ * Reads need READ_LOAN; each command checks its own permission.
  */
 
 import type { Request } from 'express';
@@ -36,19 +47,29 @@ import {
   INTEREST_TYPES,
   isActiveOn,
   isPercentage,
+  readLoan,
+  readLoanIdByExternalId,
   readLoanProducts,
+  readLoans,
   REPAYMENT_FREQUENCY_TYPES,
   TERM_FREQUENCY_TYPES,
   TRANSACTION_PROCESSING_STRATEGIES,
   type Charge,
-  type LoanProduct
+  type LoanProduct,
+  type LoanView
 } from '../../capabilities/lending/contract.js';
 import { readClient } from '../../kernel/clients/contract.js';
+import { commandBus } from '../../platform/commands/bus.js';
+import { hasPermission } from '../../platform/iam/permissions.js';
 import type { RouteSpec } from './access.js';
 import { currencyLookup, type CurrencyLookup } from './charges.js';
-import { notFound, parameterErrorWithValue, validationErrors } from './errors.js';
-import { badCommand, queryText, tenantKeyOf } from './inputs.js';
-import { calculateLoanSchedule } from './loan-schedule.js';
+import { commandDispatchRoute, sendCommandOutcome } from './commands.js';
+import { datatablesInput, strictRequested } from './datatables.js';
+import { IDEMPOTENCY_KEY_HEADER } from './error-handler.js';
+import { notFound, parameterError, parameterErrorWithValue, unAuthenticated, unAuthorized, validationErrors } from './errors.js';
+import { badCommand, commandInput, idParam, queryText, tenantKeyOf } from './inputs.js';
+import { loanAccountData, type LoanAssociation } from './loan-data.js';
+import { calculateLoanSchedule, readLoanApplication } from './loan-schedule.js';
 import { annualRate, productLookups, type ProductLookups } from './loanproducts.js';
 import { apiDecimal, fineractDate, type ApiDecimal, type EnumOption } from './serializers.js';
 
@@ -145,16 +166,103 @@ function queryId(req: Request, name: string, missing: (raw: string) => Error): n
   return Number(raw);
 }
 
+const loanNotFound = (id: string | number) => notFound('error.msg.loan.id.invalid', `Loan with identifier ${id} does not exist`, id);
+const loanId = (req: Request) => idParam(req, 'loanId', loanNotFound);
+
+/** `associations`: `all`, or a comma list of `repaymentSchedule`, `transactions` (others, e.g. `charges`, are not served yet and ignored). */
+function associationsOf(req: Request): Set<LoanAssociation> {
+  const wanted = new Set((queryText(req, 'associations') ?? '').split(',').map((a) => a.trim()).filter(Boolean));
+  const out = new Set<LoanAssociation>();
+  if (wanted.has('all') || wanted.has('repaymentSchedule')) out.add('repaymentSchedule');
+  if (wanted.has('all') || wanted.has('transactions')) out.add('transactions');
+  return out;
+}
+
+async function loanResponse(req: Request, view: LoanView, associations: ReadonlySet<LoanAssociation>) {
+  const lookups = await productLookups(tenantKeyOf(req));
+  return loanAccountData(view, currencyLookup(lookups.currencies)(view.loan.account.currency), lookups.businessDate, associations);
+}
+
+async function readOne(req: Request, id: number) {
+  const associations = associationsOf(req);
+  const view = await readLoan(tenantKeyOf(req), id, { transactions: associations.has('transactions') });
+  if (!view) throw loanNotFound(id);
+  return loanResponse(req, view, associations);
+}
+
+/** `POST /loans`: the application read as calculateLoanSchedule reads it, handed to CREATE_LOAN. */
+async function createLoanInput(req: Request): Promise<Record<string, unknown>> {
+  const a = await readLoanApplication(req, true);
+  const body = req.body as Record<string, unknown>;
+  const input: Record<string, unknown> = {
+    clientId: a.clientId,
+    productId: a.product.id,
+    productVersion: a.product.version,
+    submittedOnDate: a.submittedOnDate,
+    ...(a.externalId !== undefined ? { externalId: a.externalId } : {}),
+    ...(a.accountNo !== undefined ? { accountNo: a.accountNo } : {}),
+    ...(a.submittedOnNote !== undefined ? { submittedOnNote: a.submittedOnNote } : {}),
+    schedule: a.scheduleTerms,
+    charges: a.scheduleCharges,
+    strategy: a.strategyCode
+  };
+  if (body.datatables !== undefined && body.datatables !== null) input.datatables = await datatablesInput(req, body.datatables);
+  if (strictRequested(req)) input.strict = true;
+  return input;
+}
+
+const verbInput = (supported: string[], dates: string[], decimals: string[] = []) => (req: Request) =>
+  commandInput(req, { supported, dates, decimals, extra: { loanId: loanId(req) } });
+
+function pageNumber(req: Request, name: string): number | undefined {
+  const v = queryText(req, name);
+  if (v === undefined) return undefined;
+  if (!/^\d{1,9}$/.test(v)) throw validationErrors([parameterError(`validation.msg.loan.${name}.not.zero.or.greater`, `The parameter \`${name}\` must be a whole number.`, name, v)]);
+  return Number(v);
+}
+
 export const LOAN_ROUTES: readonly RouteSpec[] = [
   {
     method: 'post',
     path: '/',
-    access: { permission: 'CALCULATE_LOANSCHEDULE' },
+    // calculateLoanSchedule checks CALCULATE_LOANSCHEDULE here; an application's command checks CREATE_LOAN.
+    access: 'authenticated',
     handler: async (req, res) => {
-      // Loan applications (no command) arrive with the loan lifecycle; only the calculation is served.
+      if (!req.principal) throw unAuthenticated();
       const command = queryText(req, 'command');
-      if (command !== 'calculateLoanSchedule') throw badCommand('loan', command, ['calculateLoanSchedule']);
-      res.json(await calculateLoanSchedule(req));
+      if (command === 'calculateLoanSchedule') {
+        if (!hasPermission(req.principal.permissions, 'CALCULATE_LOANSCHEDULE')) throw unAuthorized('User has no authority to: CALCULATE_LOANSCHEDULE');
+        res.json(await calculateLoanSchedule(req));
+        return;
+      }
+      if (command !== undefined) throw badCommand('loan', command, ['calculateLoanSchedule']);
+      const outcome = await commandBus.execute('CREATE_LOAN', await createLoanInput(req), {
+        principal: req.principal,
+        idempotencyKey: req.get(IDEMPOTENCY_KEY_HEADER)
+      });
+      sendCommandOutcome(res, outcome);
+    }
+  },
+  {
+    method: 'get',
+    path: '/',
+    access: { permission: 'READ_LOAN' },
+    handler: async (req, res) => {
+      const clientRaw = queryText(req, 'clientId');
+      if (clientRaw !== undefined && !/^[1-9]\d{0,15}$/.test(clientRaw)) {
+        throw validationErrors([parameterError('validation.msg.loan.clientId.not.greater.than.zero', 'The parameter `clientId` must be a positive whole number.', 'clientId', clientRaw)]);
+      }
+      const limit = pageNumber(req, 'limit');
+      const page = await readLoans(tenantKeyOf(req), {
+        ...(clientRaw !== undefined ? { clientId: Number(clientRaw) } : {}),
+        ...(queryText(req, 'externalId') !== undefined ? { externalId: queryText(req, 'externalId') } : {}),
+        offset: pageNumber(req, 'offset') ?? 0,
+        limit: Math.min(limit === undefined || limit === 0 ? 200 : limit, 1000)
+      });
+      const none = new Set<LoanAssociation>();
+      const pageItems = [];
+      for (const view of page.views) pageItems.push(await loanResponse(req, view, none));
+      res.json({ totalFilteredRecords: page.total, pageItems });
     }
   },
   {
@@ -196,5 +304,45 @@ export const LOAN_ROUTES: readonly RouteSpec[] = [
         productOptions: options
       });
     }
-  }
+  },
+  {
+    method: 'get',
+    path: '/external-id/:externalId',
+    access: { permission: 'READ_LOAN' },
+    handler: async (req, res) => {
+      const externalId = req.params.externalId;
+      const id = await readLoanIdByExternalId(tenantKeyOf(req), externalId);
+      // [A version] Fineract 1.9: LoanNotFoundException for an external id.
+      if (id === undefined) throw notFound('error.msg.loan.external.id.invalid', `Loan with external identifier ${externalId} does not exist`, externalId);
+      res.json(await readOne(req, id));
+    }
+  },
+  {
+    method: 'get',
+    path: '/:loanId',
+    access: { permission: 'READ_LOAN' },
+    handler: async (req, res) => {
+      res.json(await readOne(req, loanId(req)));
+    }
+  },
+  commandDispatchRoute({
+    method: 'post',
+    path: '/:loanId',
+    resource: 'loan',
+    ignoreCase: true,
+    verbs: {
+      approve: {
+        command: 'APPROVE_LOAN',
+        input: verbInput(['approvedOnDate', 'approvedLoanAmount', 'expectedDisbursementDate', 'note'], ['approvedOnDate', 'expectedDisbursementDate'], ['approvedLoanAmount'])
+      },
+      undoapproval: { command: 'UNDOAPPROVAL_LOAN', input: verbInput(['note'], []) },
+      reject: { command: 'REJECT_LOAN', input: verbInput(['rejectedOnDate', 'note'], ['rejectedOnDate']) },
+      withdrawnByApplicant: { command: 'WITHDRAW_LOAN', input: verbInput(['withdrawnOnDate', 'note'], ['withdrawnOnDate']) },
+      disburse: {
+        command: 'DISBURSE_LOAN',
+        input: verbInput(['actualDisbursementDate', 'transactionAmount', 'paymentTypeId', 'externalId', 'note'], ['actualDisbursementDate'], ['transactionAmount'])
+      },
+      undodisbursal: { command: 'DISBURSALUNDO_LOAN', input: verbInput(['note'], []) }
+    }
+  })
 ];

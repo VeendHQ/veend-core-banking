@@ -32,6 +32,11 @@ import { uniqueViolation, withCapability, type TxHandle } from '../../platform/t
 import { findGlAccounts } from './gl-accounts.js';
 import { idOf } from './shared.js';
 
+/**
+ * The lending events seeded in `posting_rule`. Events are data: another product kind adds its own (a
+ * deposit's DEPOSIT, WITHDRAWAL, ...) with rows in the table and finance sign-off (hand-off §5.3). An event
+ * with no rule under any accounting rule is a programming error and fails the posting.
+ */
 export const POSTING_EVENTS = [
   'DISBURSEMENT',
   'FEE_AT_DISBURSEMENT',
@@ -44,7 +49,10 @@ export const POSTING_EVENTS = [
   'RECOVERY',
   'REFUND'
 ] as const;
-export type PostingEvent = (typeof POSTING_EVENTS)[number];
+export type LendingPostingEvent = (typeof POSTING_EVENTS)[number];
+/** A posting event: upper-case words, with rows in `posting_rule`. */
+export type PostingEvent = LendingPostingEvent | (string & NonNullable<unknown>);
+const EVENT_NAME = /^[A-Z][A-Z_]*$/;
 
 export const POSTING_PARTS = ['PRINCIPAL', 'INTEREST', 'FEE', 'PENALTY', 'OVERPAYMENT', 'TOTAL'] as const;
 export type PostingPartName = (typeof POSTING_PARTS)[number];
@@ -70,7 +78,9 @@ export interface PostingRequest {
   /** The source transaction's date (`YYYY-MM-DD`), which becomes the entry date. */
   valueDate: string;
   paymentTypeId?: number;
+  /** Sub-ledger dimensions: the loan or the savings-type account the posting belongs to, and the client. */
   loanId?: number;
+  savingsId?: number;
   clientId?: number;
   parts: PostingPart[];
   /** What caused the entry, e.g. `{ type: 'LOAN_TRANSACTION', id: 42 }`. */
@@ -132,6 +142,7 @@ export interface PostedLine {
 /** A line before it is written. */
 interface DraftLine extends PostedLine {
   loanId?: number;
+  savingsId?: number;
   clientId?: number;
 }
 
@@ -189,6 +200,11 @@ async function rulesFor(tx: TxHandle, accountingRule: Exclude<PostingAccountingR
       WHERE accounting_rule = $1 AND event = $2 ORDER BY part, version DESC`,
     [accountingRule, event]
   );
+  if (rows.length === 0) {
+    // Nothing under this accounting rule is fine (a cash book posts no accruals); no rule at all is a mistake.
+    const [known] = await tx.query('SELECT 1 FROM posting_rule WHERE event = $1 LIMIT 1', [event]);
+    if (!known) throw new Error(`No posting rule exists for event ${event}`);
+  }
   return new Map(rows.map((r) => [r.part, { part: r.part, debitRole: r.debit_role, creditRole: r.credit_role }]));
 }
 
@@ -295,7 +311,7 @@ async function writeEntry(ctx: PostingContext, header: EntryHeader, lines: Draft
   const id = idOf(entry!.id);
   for (const line of lines) {
     await tx.execute(
-      'INSERT INTO journal_line (entry_id, gl_account_id, debit, credit, role, loan_id, client_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      'INSERT INTO journal_line (entry_id, gl_account_id, debit, credit, role, loan_id, savings_id, client_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
       [
         id,
         line.glAccountId,
@@ -303,6 +319,7 @@ async function writeEntry(ctx: PostingContext, header: EntryHeader, lines: Draft
         line.side === 'CREDIT' ? line.amount.toDb() : '0',
         line.role ?? null,
         line.loanId ?? null,
+        line.savingsId ?? null,
         line.clientId ?? null
       ]
     );
@@ -347,7 +364,11 @@ async function linesFor(tx: TxHandle, request: PostingRequest): Promise<DraftLin
     if (id === undefined) throw mappingMissing(request.product.type, request.product.id, role);
     return id;
   };
-  const dimensions = { ...(request.loanId !== undefined ? { loanId: request.loanId } : {}), ...(request.clientId !== undefined ? { clientId: request.clientId } : {}) };
+  const dimensions = {
+    ...(request.loanId !== undefined ? { loanId: request.loanId } : {}),
+    ...(request.savingsId !== undefined ? { savingsId: request.savingsId } : {}),
+    ...(request.clientId !== undefined ? { clientId: request.clientId } : {})
+  };
   const lines: DraftLine[] = [];
   for (const p of parts) {
     const rule = rules.get(p.part)!;
@@ -358,7 +379,7 @@ async function linesFor(tx: TxHandle, request: PostingRequest): Promise<DraftLin
 }
 
 function checkRequest(request: PostingRequest): void {
-  if (!POSTING_EVENTS.includes(request.event)) throw new Error(`Unknown posting event ${String(request.event)}`);
+  if (!EVENT_NAME.test(request.event)) throw new Error(`Posting event ${String(request.event)} is not an upper-case name`);
   for (const p of request.parts) {
     if (!POSTING_PARTS.includes(p.part)) throw new Error(`Unknown posting part ${String(p.part)}`);
     if (p.amount.currency.code !== request.currency) {
@@ -449,8 +470,16 @@ export async function reverseEntry(ctx: PostingContext, entryId: number, options
     const closed = await closedUntil(tx, officeId);
     const entryDate = closed !== undefined && original.entry_date <= closed ? nextDay(closed) : original.entry_date;
     if (entryDate > ctx.businessDate) throw accountingClosed(officeId, closed!, original.entry_date);
-    const rows = await tx.query<{ gl_account_id: string; debit: string; credit: string; role: string | null; loan_id: string | null; client_id: string | null }>(
-      'SELECT gl_account_id, debit, credit, role, loan_id, client_id FROM journal_line WHERE entry_id = $1 ORDER BY id',
+    const rows = await tx.query<{
+      gl_account_id: string;
+      debit: string;
+      credit: string;
+      role: string | null;
+      loan_id: string | null;
+      savings_id: string | null;
+      client_id: string | null;
+    }>(
+      'SELECT gl_account_id, debit, credit, role, loan_id, savings_id, client_id FROM journal_line WHERE entry_id = $1 ORDER BY id',
       [entryId]
     );
     const currency = original.currency_code;
@@ -462,6 +491,7 @@ export async function reverseEntry(ctx: PostingContext, entryId: number, options
         amount: debit.isZero() ? Money.fromDb(r.credit, currency) : debit,
         ...(r.role !== null ? { role: r.role } : {}),
         ...(r.loan_id !== null ? { loanId: idOf(r.loan_id) } : {}),
+        ...(r.savings_id !== null ? { savingsId: idOf(r.savings_id) } : {}),
         ...(r.client_id !== null ? { clientId: idOf(r.client_id) } : {})
       };
     });
@@ -502,3 +532,22 @@ export const journalEntryNotFound = (id: number | string) =>
 
 export const transactionNotFound = (transactionId: string) =>
   new EntityNotFoundError('error.msg.journalEntries.transactionId.invalid', `Journal Entries with transaction Identifier ${transactionId} do not exist`, transactionId);
+
+/**
+ * Reverse every entry a source transaction posted that is not reversed yet (a loan transaction undone):
+ * newest first, each by its own mirror entry. Returns the reversals; none when nothing was posted.
+ */
+export async function reverseSourceEntries(ctx: PostingContext, source: { type: string; id: number }, options: Omit<ReverseOptions, 'source'> = {}): Promise<PostedEntry[]> {
+  const ids = await withCapability('kernel', async (tx) =>
+    tx.query<{ id: string }>(
+      `SELECT e.id FROM journal_entry e
+        WHERE e.source_type = $1 AND e.source_id = $2 AND e.reverses_entry_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM journal_entry r WHERE r.reverses_entry_id = e.id)
+        ORDER BY e.id DESC`,
+      [source.type, source.id]
+    )
+  );
+  const reversals: PostedEntry[] = [];
+  for (const row of ids) reversals.push(await reverseEntry(ctx, idOf(row.id), options));
+  return reversals;
+}

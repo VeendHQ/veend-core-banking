@@ -19,18 +19,11 @@
  * rounding tie. The golden fixtures (ADR-009) are the check.
  */
 
-import { Dec, ROUNDING_MODES, type RoundingMode } from '../../platform/money/index.js';
+import { ROUNDING_MODES, type RoundingMode } from '../../platform/money/index.js';
+import { exact, MathContext, type Decimal } from '../interest/contract.js';
 
-export type Decimal = InstanceType<typeof Dec>;
-
-/** Exact arithmetic: no product or sum the engine forms comes near 100 significant digits. */
-const Exact = Dec.clone({ precision: 100, rounding: ROUNDING_MODES.HALF_EVEN });
-
-export function exact(value: Decimal | string | number): Decimal {
-  return new Exact(value);
-}
-
-export const ZERO = exact(0);
+/** The exact, MathContext and double-conversion helpers now live in InterestMath; re-exported for the engine. */
+export { exact, fromDouble, ZERO, type Decimal } from '../interest/contract.js';
 
 /** The currency as the schedule sees it: the product's digits and multiple. */
 export interface ScheduleCurrency {
@@ -41,24 +34,25 @@ export interface ScheduleCurrency {
 
 export class ScheduleArithmetic {
   private readonly rm: (typeof ROUNDING_MODES)[RoundingMode];
-  private readonly Mc: typeof Dec;
+  /** `MoneyHelper.getMathContext()`: 12 digits, the product's rounding mode. */
+  readonly mc: MathContext;
 
   constructor(
     readonly currency: ScheduleCurrency,
     readonly rounding: RoundingMode
   ) {
     this.rm = ROUNDING_MODES[rounding];
-    this.Mc = Dec.clone({ precision: 12, rounding: this.rm });
+    this.mc = new MathContext(12, rounding);
   }
 
   /** `BigDecimal.divide(divisor, MathContext(12, mode))`. */
   mcDivide(a: Decimal, b: Decimal | number): Decimal {
-    return exact(new this.Mc(a).dividedBy(new this.Mc(b)));
+    return this.mc.divide(a, b);
   }
 
   /** `BigDecimal.multiply(factor, MathContext(12, mode))`. */
   mcMultiply(a: Decimal, b: Decimal | number): Decimal {
-    return exact(new this.Mc(a).times(new this.Mc(b)));
+    return this.mc.multiply(a, b);
   }
 
   /** `Money.of(currency, amount)`. */
@@ -127,8 +121,3 @@ export function pmtDouble(rateDouble: number, periods: number, balanceDouble: nu
   return (pv * Math.pow(r1, periods) * rateDouble) / (1 - Math.pow(r1, periods));
 }
 
-/** `BigDecimal.valueOf(double)`: the double's shortest decimal form. */
-export function fromDouble(value: number): Decimal {
-  if (!Number.isFinite(value)) throw new RangeError(`${value} is not a finite number`);
-  return exact(String(value));
-}

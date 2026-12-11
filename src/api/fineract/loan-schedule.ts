@@ -43,7 +43,9 @@ import {
   ScheduleDateError,
   ScheduleError,
   type LoanSchedule,
-  type ScheduleCharge
+  type ScheduleCharge,
+  type ScheduleOptions,
+  type ScheduleTerms
 } from '../../kernel/schedule/contract.js';
 import { currencyLookup } from './charges.js';
 import { domainRuleViolation, invalidJson, notFound, parameterError, parameterErrorWithValue, validationErrors, type ApiParameterError } from './errors.js';
@@ -154,12 +156,19 @@ function readCharges(body: Record<string, unknown>, request: FineractRequest): R
 interface ValidatedLoan {
   loan: LoanScheduleRequest;
   charges: RequestedCharge[];
+  /** The application fields the schedule does not use. */
+  clientId: number;
+  submittedOnDate: string;
+  strategyCode: string;
+  externalId?: string;
+  accountNo?: string;
+  submittedOnNote?: string;
 }
 
-/** Steps 2 to 4 of the module comment. */
-function validate(body: Record<string, unknown>, product: LoanProduct): ValidatedLoan {
+/** Steps 2 to 4 of the module comment. A loan application (`POST /loans`) also takes `datatables`. */
+function validate(body: Record<string, unknown>, product: LoanProduct, application = false): ValidatedLoan {
   // 2. The loan application fields.
-  const r = new FineractRequest(body).supportedParameters(...SUPPORTED);
+  const r = new FineractRequest(body).supportedParameters(...SUPPORTED, ...(application ? ['datatables'] : []));
   const rule = (name: string, value: unknown = body[name]) => r.parameter(RESOURCE, name, value);
 
   const loanType = body.loanType;
@@ -296,9 +305,16 @@ function validate(body: Record<string, unknown>, product: LoanProduct): Validate
   } else if (minR !== undefined) limit('interestRatePerPeriod', interestRatePerPeriod).notLessThanMin(minR);
   limits.throwIfErrors();
 
-  void clientId;
-  void submittedOnDate;
+  const strategyCode =
+    typeof code === 'string' && code !== '' ? code : (TRANSACTION_PROCESSING_STRATEGIES.find((s) => s.id === Number(id))?.code as string);
+  const optionalText = (name: string) => (typeof body[name] === 'string' && (body[name] as string).trim() !== '' ? (body[name] as string).trim() : undefined);
   return {
+    clientId: clientId as number,
+    submittedOnDate: submittedOnDate as string,
+    strategyCode,
+    ...(optionalText('externalId') ? { externalId: optionalText('externalId') } : {}),
+    ...(optionalText('accountNo') ? { accountNo: optionalText('accountNo') } : {}),
+    ...(optionalText('submittedOnNote') ? { submittedOnNote: optionalText('submittedOnNote') } : {}),
     loan: {
       principal: principal as string,
       expectedDisbursementDate: expectedDisbursementDate as string,
@@ -471,8 +487,18 @@ export function loanScheduleData(s: LoanSchedule, currency: CurrencyData, busine
   };
 }
 
-/** Handle `POST /loans?command=calculateLoanSchedule`. */
-export async function calculateLoanSchedule(req: Request): Promise<LoanScheduleData> {
+/** A loan application read and checked as `calculateLoanSchedule` checks it, ready to schedule or submit. */
+export interface LoanApplication extends ValidatedLoan {
+  product: LoanProduct;
+  scheduleCharges: ScheduleCharge[];
+  scheduleTerms: ScheduleTerms;
+  options: ScheduleOptions;
+  currency: CurrencyData;
+  businessDate: string;
+}
+
+/** Steps 1 to 5 of the module comment; `application` serves `POST /loans` (creation), which also takes datatables. */
+export async function readLoanApplication(req: Request, application = false): Promise<LoanApplication> {
   const raw: unknown = req.body;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).length === 0) throw invalidJson();
   const body = raw as Record<string, unknown>;
@@ -490,13 +516,23 @@ export async function calculateLoanSchedule(req: Request): Promise<LoanScheduleD
     throw validationErrors([parameterError(`validation.msg.${RESOURCE}.productId.cannot.be.blank`, 'The parameter `productId` is mandatory.', 'productId', null)]);
   }
 
-  const { loan, charges } = validate(body, product);
+  const validated = validate(body, product, application);
   const [lookups, calendar] = await Promise.all([productLookups(tenantKey), readWorkingDayCalendar(tenantKey)]);
-  const scheduleChargesList = scheduleCharges(charges, lookups.charges, product);
+  return {
+    ...validated,
+    product,
+    scheduleCharges: scheduleCharges(validated.charges, lookups.charges, product),
+    scheduleTerms: scheduleTermsFor(product, validated.loan),
+    options: { calendar, applyHolidays: false },
+    currency: currencyLookup(lookups.currencies)(product.terms.currency.code),
+    businessDate: lookups.businessDate
+  };
+}
 
-  let schedule: LoanSchedule;
+/** The schedule of an application, or Fineract's 403 when the engine cannot build one. */
+export function scheduleOf(application: Pick<LoanApplication, 'scheduleTerms' | 'scheduleCharges' | 'options'>): LoanSchedule {
   try {
-    schedule = generateSchedule(scheduleTermsFor(product, loan), scheduleChargesList, { calendar, applyHolidays: false });
+    return generateSchedule(application.scheduleTerms, application.scheduleCharges, application.options);
   } catch (err) {
     if (err instanceof ScheduleError || err instanceof ScheduleDateError || err instanceof DateError) {
       // [A] Fineract has no single code for a schedule it cannot build (ScheduleDateException and others).
@@ -504,5 +540,10 @@ export async function calculateLoanSchedule(req: Request): Promise<LoanScheduleD
     }
     throw err;
   }
-  return loanScheduleData(schedule, currencyLookup(lookups.currencies)(product.terms.currency.code), lookups.businessDate);
+}
+
+/** Handle `POST /loans?command=calculateLoanSchedule`. */
+export async function calculateLoanSchedule(req: Request): Promise<LoanScheduleData> {
+  const application = await readLoanApplication(req);
+  return loanScheduleData(scheduleOf(application), application.currency, application.businessDate);
 }

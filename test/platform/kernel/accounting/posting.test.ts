@@ -281,6 +281,11 @@ describe('kernel/accounting posting engine (P3)', function () {
       expect(err.code).to.equal('error.msg.glJournalEntry.invalid.future.date');
     });
 
+    it('refuses an event no posting rule knows (a programming error), but books nothing for one this rule does not post', async function () {
+      expect((await failure(posting([request_({ event: 'DISBURSMENT' })]))).message).to.match(/No posting rule exists for event DISBURSMENT/);
+      expect((await failure(posting([request_({ event: 'disbursement' })]))).message).to.match(/upper-case/);
+    });
+
     it('refuses a disabled account', async function () {
       await owner((tx) => tx.execute('UPDATE gl_account SET disabled = true WHERE id = 11'));
       try {

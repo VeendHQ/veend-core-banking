@@ -258,7 +258,7 @@ export class CommandBus {
 
   /**
    * Whether the command waits for a checker: its permission has maker-checker enabled and the amount is
-   * over the threshold, or it is over a transaction limit (FR-PLT-11, held instead of refused when the
+   * over the threshold, the command's own rule says so (`requiresChecker`), or it is over a transaction limit (FR-PLT-11, held instead of refused when the
    * permission has maker-checker). Platform principals are never held, nor principals granted
    * CHECKER_SUPER_USER itself (Fineract's `isCheckerSuperUser`, security-tenancy §3; ALL_FUNCTIONS alone
    * does not count, so an administrator cannot skip four-eyes by accident).
@@ -268,6 +268,7 @@ export class CommandBus {
     const exempt = principal.actorType === 'PLATFORM' || principal.permissions.includes(CHECKER_SUPER_USER);
     const policy = exempt ? { enabled: false } : await readPolicy(tx, definition.permission);
     if (needsApproval(policy, amount)) return true;
+    if (!exempt && definition.requiresChecker && (await definition.requiresChecker(tx, prepared.payload, businessDate))) return true;
     if (!amount) return false;
     try {
       await checkTransactionLimits(tx, principal.tenantKey, principal, definition.permission, amount, businessDate);

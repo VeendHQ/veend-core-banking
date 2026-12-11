@@ -5,8 +5,8 @@
  *   `POST /datatables/register/{name}/{apptable}`, `POST /datatables/deregister/{name}`. They are rows and
  *   JSON Schemas, not tables; the shapes are Fineract's.
  * - Entries (one-to-one): `GET/POST/PUT/DELETE /datatables/{name}/{apptableId}`; the datatable's
- *   application table picks the entity. Clients now; loans and loan products return 404 for their id
- *   until those modules exist. Reading needs the entity's READ_ permission, writing its UPDATE_ one
+ *   application table picks the entity: clients and loans (compat L10, `loandata`); loan products return
+ *   404 for their id until they take attributes. Reading needs the entity's READ_ permission, writing its UPDATE_ one
  *   (spec §10), not Fineract's per-datatable codes.
  * - `GET /datatables/{name}/query?columnFilter=&valueFilter=&resultColumns=` searches indexed or unique
  *   columns (FR-EXT-03). [A version] Fineract 1.9 added a POST form with a filter body; it waits for D12.
@@ -24,9 +24,11 @@ import {
   readDatatableQuery,
   readDatatables,
   type Datatable,
-  type DatatableColumn
+  type DatatableColumn,
+  type QueriedEntry
 } from '../../kernel/attributes/contract.js';
 import { readClient } from '../../kernel/clients/contract.js';
+import { readLoanAttributes, readLoanDatatableQuery } from '../../capabilities/lending/contract.js';
 import { hasPermission } from '../../platform/iam/permissions.js';
 import { commandBus } from '../../platform/commands/index.js';
 import type { RouteSpec } from './access.js';
@@ -226,7 +228,10 @@ interface EntityAdapter {
   /** The entity's row: its attributes and promoted columns, or undefined. */
   read(tenantKey: string, id: number): Promise<{ attributes: Record<string, unknown>; tableColumns: Record<string, unknown> } | undefined>;
   notFound(id: number | string): ReturnType<typeof notFound>;
-  commands?: { create: string; update: string; delete: string };
+  /** The entry commands and the input key that names the entity. */
+  commands?: { create: string; update: string; delete: string; idKey: string };
+  /** `/query` against the entity's table, when it is not the kernel's. */
+  query?: (tenantKey: string, datatable: Datatable, column: string, value: unknown, limit: number) => Promise<QueriedEntry[]>;
 }
 
 const ENTITIES: Record<Datatable['apptable'], EntityAdapter> = {
@@ -237,14 +242,20 @@ const ENTITIES: Record<Datatable['apptable'], EntityAdapter> = {
       return client ? { attributes: client.attributes, tableColumns: { email: client.emailAddress } } : undefined;
     },
     notFound: (id) => notFound('error.msg.client.id.invalid', `Client with identifier ${id} does not exist`, id),
-    commands: { create: 'CREATE_CLIENT_DATATABLE_ENTRY', update: 'UPDATE_CLIENT_DATATABLE_ENTRY', delete: 'DELETE_CLIENT_DATATABLE_ENTRY' }
+    commands: { create: 'CREATE_CLIENT_DATATABLE_ENTRY', update: 'UPDATE_CLIENT_DATATABLE_ENTRY', delete: 'DELETE_CLIENT_DATATABLE_ENTRY', idKey: 'clientId' }
   },
-  // Loans and loan products arrive in P2: until then no id exists.
+  // Loan rows live on the lending capability's `loan` table (compat L10: PUT /datatables/loandata/{loanId}).
   m_loan: {
     readPermission: 'READ_LOAN',
-    read: async () => undefined,
-    notFound: (id) => notFound('error.msg.loan.id.invalid', `Loan with identifier ${id} does not exist`, id)
+    read: async (tenantKey, id) => {
+      const attributes = await readLoanAttributes(tenantKey, id);
+      return attributes ? { attributes, tableColumns: {} } : undefined;
+    },
+    notFound: (id) => notFound('error.msg.loan.id.invalid', `Loan with identifier ${id} does not exist`, id),
+    commands: { create: 'CREATE_LOAN_DATATABLE_ENTRY', update: 'UPDATE_LOAN_DATATABLE_ENTRY', delete: 'DELETE_LOAN_DATATABLE_ENTRY', idKey: 'loanId' },
+    query: readLoanDatatableQuery
   },
+  // Loan products have no attributes yet: no id exists.
   m_product_loan: {
     readPermission: 'READ_LOANPRODUCT',
     read: async () => undefined,
@@ -282,7 +293,7 @@ function entryWrite(method: 'post' | 'put' | 'delete', verb: 'create' | 'update'
       if (!adapter.commands) throw adapter.notFound(id);
       const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as Record<string, unknown>) : {};
       const input = {
-        clientId: id,
+        [adapter.commands.idKey]: id,
         datatable: datatable.name,
         data: verb === 'delete' ? {} : entryData(datatable, body),
         ...(strictRequested(req) ? { strict: true } : {})
@@ -393,7 +404,7 @@ export const DATATABLE_ROUTES: readonly RouteSpec[] = [
         if (!known.has(name)) errors.push(parameterError('validation.msg.datatable.resultColumns.unknown', `\`${name}\` is not a column of \`${datatable.name}\`.`, 'resultColumns', name));
       }
       if (errors.length) throw validationErrors(errors);
-      const rows = await readDatatableQuery(tenantKeyOf(req), datatable, column!.name, queryValue(column!, valueFilter!), QUERY_LIMIT);
+      const rows = await (adapter.query ?? readDatatableQuery)(tenantKeyOf(req), datatable, column!.name, queryValue(column!, valueFilter!), QUERY_LIMIT);
       res.json(rows.map(({ id, entry }) => entryRow(datatable, id, entry, wanted)));
     }
   },

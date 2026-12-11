@@ -9,7 +9,7 @@
  * As in Fineract, a "journal entry" here is one line; the lines of one posting share a `transactionId`.
  * - Default order: transaction date, then id. `orderBy` takes id, transactionDate, transactionId,
  *   glAccountId or officeId. `limit` defaults to 200 and is capped at 1000 (Fineract has no cap).
- * - `entityType` 1 is loans; savings (2) have no entries yet, so `savingsId` or entityType 2 match nothing.
+ * - `entityType` 1 is loans, 2 savings-type accounts (savings, deposits).
  * - `runningBalance=true` computes each line's running balances (organisation and office) on the fly;
  *   Fineract fills them by a periodic job, so `runningBalanceComputed` is true only when asked.
  * - Not served yet: manual entries (`POST /journalentries`) and reversal (`?command=reverse`), with the
@@ -72,8 +72,9 @@ const ENTRY_TYPES = {
   DEBIT: enumOption(2, 'journalEntryType.debit', 'DEBIT')
 } as const;
 
-// [A] Fineract's PortfolioProductType code for loans; confirm against the D12 version.
+// [A] Fineract's PortfolioProductType codes; confirm against the D12 version.
 const LOAN_ENTITY = enumOption(1, 'portfolioProductType.loan', 'LOAN');
+const SAVING_ENTITY = enumOption(2, 'portfolioProductType.saving', 'SAVING');
 
 export function journalEntryData(l: JournalLine, currency: CurrencyLookup): JournalEntryData {
   const computed = l.organizationRunningBalance !== undefined;
@@ -91,7 +92,11 @@ export function journalEntryData(l: JournalLine, currency: CurrencyLookup): Jour
     currency: currency(l.currencyCode),
     transactionId: l.transactionId,
     manualEntry: l.manualEntry,
-    ...(l.loanId !== undefined ? { entityType: LOAN_ENTITY, entityId: l.loanId } : {}),
+    ...(l.loanId !== undefined
+      ? { entityType: LOAN_ENTITY, entityId: l.loanId }
+      : l.savingsId !== undefined
+        ? { entityType: SAVING_ENTITY, entityId: l.savingsId }
+        : {}),
     createdByUserName: l.createdBy,
     createdDate: fineractDate(l.createdDate)!,
     submittedOnDate: fineractDate(l.submittedOnDate)!,
@@ -128,7 +133,13 @@ function entityType(req: Request): number | undefined {
   if (raw === undefined) return undefined;
   if (raw !== '1' && raw !== '2') {
     throw validationErrors([
-      parameterErrorWithValue(`validation.msg.${RESOURCE}.entityType.is.not.one.of.expected.enumerations`, 'The parameter `entityType` must be 1 or 2.', 'entityType', raw, [1, 2])
+      parameterErrorWithValue(
+        `validation.msg.${RESOURCE}.entityType.is.not.one.of.expected.enumerations`,
+        'The parameter `entityType` must be 1 or 2.',
+        'entityType',
+        raw,
+        [1, 2]
+      )
     ]);
   }
   return Number(raw);

@@ -30,7 +30,7 @@ export interface AppTable {
   entity: AttributeEntity;
   /** Fineract's key column in a one-to-one datatable: the application table without `m_`, plus `_id`. */
   idColumn: string;
-  /** The entity's table in the kernel schema, once it exists (loans arrive in P2/P3). */
+  /** The entity's table, once it exists: in the kernel schema, or the owning capability's (loan). */
   table?: string;
   /**
    * Datatable columns kept in a column of the entity's table instead of `attributes` (FR-EXT-05: the
@@ -41,7 +41,8 @@ export interface AppTable {
 
 export const APP_TABLES: Readonly<Record<AppTableName, AppTable>> = {
   m_client: { name: 'm_client', entity: 'client', idColumn: 'client_id', table: 'client', promoted: { userdata: { email: 'email' } } },
-  m_loan: { name: 'm_loan', entity: 'loan', idColumn: 'loan_id' },
+  // The loan table is the lending capability's: only lending commands and reads reach it.
+  m_loan: { name: 'm_loan', entity: 'loan', idColumn: 'loan_id', table: 'loan' },
   m_product_loan: { name: 'm_product_loan', entity: 'loan_product', idColumn: 'product_loan_id' }
 };
 export const APP_TABLE_NAMES = Object.keys(APP_TABLES) as AppTableName[];

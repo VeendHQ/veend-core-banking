@@ -137,7 +137,7 @@ All lines carry `loan_id` and `client_id`. The entry date is the value date.
 
 ## 14. Status & gaps
 
-- Not implemented.
+- [V] P3 2026-12-11: the LoanEngine has the allocation of BR-TXN-04 for the three product strategies, overpayment, refund, interest waiver and write-off as pure events with their postings. Transaction storage, replay, reversal and the API are not built yet.
 - [A] The strategy codes of live products.
 - [A] Whether any loans in production use interest recalculation (which changes allocation semantics).
 - [A] Finance policy on reversal windows and thresholds.

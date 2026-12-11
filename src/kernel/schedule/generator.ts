@@ -24,8 +24,9 @@
  */
 
 import { REPAYMENT_RESCHEDULE_TYPES } from '../organisation/contract.js';
+import { annualNominalRate, periodsInOneYear, ratePerPeriodInYear } from '../interest/contract.js';
 import { exact, fromDouble, pmtDouble, roundToMultipleDouble, ScheduleArithmetic, ZERO, type Decimal } from './arithmetic.js';
-import { chargesDueWithin, disbursementCharges, isAppliedAfterSchedule } from './charges.js';
+import { chargesDueWithin, disbursementChargeAmounts, isAppliedAfterSchedule } from './charges.js';
 import { assertDate, daysBetween, isAfter, isBefore, monthsBetween, plus, plusMonths, weeksBetween, adjustToSeedDay } from './dates.js';
 import { DueDates } from './due-dates.js';
 import type { LoanSchedule, RepaymentPeriod, ScheduleCharge, ScheduleOptions, ScheduleTerms } from './types.js';
@@ -42,7 +43,6 @@ export class ScheduleError extends Error {
   }
 }
 
-const PERIODS_PER_YEAR = { DAYS: 365, WEEKS: 52, MONTHS: 12 } as const;
 
 interface PrincipalInterest {
   principal: Decimal;
@@ -100,7 +100,7 @@ class Terms {
   ) {
     this.math = new ScheduleArithmetic(t.currency, t.rounding);
     this.principal = this.math.of(exact(t.principal));
-    this.annualRate = exact(t.interestRatePerPeriod).times(t.interestRatePer === 'MONTH' ? 12 : 1);
+    this.annualRate = annualNominalRate(t.interestRatePerPeriod, t.interestRatePer);
     this.n = t.numberOfRepayments;
     const range = (count: number) => new Set(Array.from({ length: count }, (_, i) => i + 1));
     this.principalGrace = range(t.grace.principalPayment);
@@ -114,10 +114,7 @@ class Terms {
 
   /** `calculatePeriodsInOneYear`. */
   periodsInOneYear(): number {
-    const { repaymentFrequency, daysInYear, interestCalculationPeriod } = this.t;
-    let ppy: number = repaymentFrequency === 'DAYS' && daysInYear !== 'ACTUAL' ? daysInYear : PERIODS_PER_YEAR[repaymentFrequency];
-    if (interestCalculationPeriod === 'DAILY') ppy = daysInYear !== 'ACTUAL' ? daysInYear : PERIODS_PER_YEAR.DAYS;
-    return ppy;
+    return periodsInOneYear(this.t);
   }
 
   /** `calculatePeriodsBetweenDates`: whole periods plus the fraction of the next, the fraction in doubles. */
@@ -149,7 +146,7 @@ class Terms {
   /** `calculateTotalFlatInterestDueWithoutGrace`. */
   totalFlatInterestWithoutGrace(): Decimal {
     const { math } = this;
-    const rate = math.mcDivide(math.mcDivide(this.annualRate, this.periodsInOneYear()), 100).times(this.periodsInLoanTerm());
+    const rate = ratePerPeriodInYear(this.annualRate, this.periodsInOneYear(), math.mc).times(this.periodsInLoanTerm());
     return math.multiplyRetainScale(this.principal, rate);
   }
 
@@ -184,7 +181,7 @@ class Terms {
       : t.interestCalculationPeriod === 'DAILY' || t.allowPartialPeriodInterest
         ? this.periodsBetweenDates(start, end)
         : exact(t.repaymentEvery);
-    const perPeriodInYear = math.mcDivide(math.mcDivide(this.annualRate, ppy), 100);
+    const perPeriodInYear = ratePerPeriodInYear(this.annualRate, ppy, math.mc);
     if (t.interestCalculationPeriod === 'SAME_AS_REPAYMENT_PERIOD') return perPeriodInYear.times(periodsInTerm);
     let days = exact(daysBetween(start, end));
     if (t.repaymentFrequency === 'MONTHS' && daysInMonth === 30) days = math.mcMultiply(periodsInTerm, 30);
@@ -352,7 +349,8 @@ export function generateSchedule(t: ScheduleTerms, charges: readonly ScheduleCha
 
   const duringSchedule = charges.filter((c) => !isAppliedAfterSchedule(c));
   const afterSchedule = charges.filter(isAppliedAfterSchedule);
-  const atDisbursement = disbursementCharges(math, charges, exact(t.principal));
+  const chargesAtDisbursement = disbursementChargeAmounts(math, charges, exact(t.principal));
+  const atDisbursement = chargesAtDisbursement.reduce((sum, c) => sum.plus(c.amount), ZERO);
 
   let totalFees = math.of(atDisbursement);
   let totalPenalties = ZERO;
@@ -463,7 +461,12 @@ export function generateSchedule(t: ScheduleTerms, charges: readonly ScheduleCha
   return {
     currency: t.currency,
     loanTermInDays,
-    disbursement: { date: t.expectedDisbursementDate, principal: terms.principal, charges: atDisbursement },
+    disbursement: {
+      date: t.expectedDisbursementDate,
+      principal: terms.principal,
+      charges: atDisbursement,
+      chargeAmounts: chargesAtDisbursement
+    },
     periods,
     totalPrincipalDisbursed: terms.principal,
     totalPrincipalExpected: cumulativePrincipal,

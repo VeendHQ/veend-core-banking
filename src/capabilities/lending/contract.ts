@@ -8,13 +8,20 @@
  * - `chargeAmount` is the charge calculator loan commands use (FR-CHG-03).
  * - `scheduleTermsFor` / `scheduleChargeFor` map a product and a loan's terms onto the kernel schedule
  *   engine's inputs (CalculateScheduleQuery, loan-schedule-engine §7).
+ * - The LoanEngine (`loanEngine`, registered for LOAN accounts) and its pure event builders: the loan
+ *   lifecycle and transaction commands hand their results to the account kernel's `applyEvent`.
+ * - Loans (05-modules/loan-lifecycle.md): the read model's data (`readLoan`, `readLoans`), and the loan's
+ *   custom fields for `/datatables` (`readLoanAttributes`, `readLoanDatatableQuery`).
  */
 
 import './register.js';
 import { capabilityReader } from '../../platform/tx/index.js';
+import { queryEntries, type Datatable, type QueriedEntry } from '../../kernel/attributes/contract.js';
 import { findCharge, listCharges } from './charges/store.js';
 import type { Charge } from './charges/types.js';
 import { findProduct, listProducts, listVersions, type LoanProduct, type LoanProductVersion } from './products/store.js';
+import { findLoan } from './loans/store.js';
+import { loanIdByExternalId, loanView, loanViews, type LoanView, type LoanViewOptions } from './loans/view.js';
 
 export { chargeAmount, ChargeCalculationError, type ChargeBase, type ChargeTerms } from './charges/calculator.js';
 export {
@@ -51,6 +58,46 @@ export {
   type ProductTermFields
 } from './products/terms.js';
 export { LENDING_COMMANDS } from './register.js';
+export { accruedToDate, accrualBetween, type AccruedComponents } from './engine/accrual.js';
+export { allocateRepayment, COMPONENT_ORDER, outstandingOf, SCHEDULE_COMPONENTS, type ScheduleComponent } from './engine/allocation.js';
+export { LOAN_COMPONENTS, loanEngine, loanPostings } from './engine/engine.js';
+export {
+  accrualEvent,
+  disbursementEvent,
+  LOAN_EVENT_TYPES,
+  LoanEventError,
+  refundEvent,
+  repaymentEvent,
+  statusMoveAfter,
+  totalOutstanding,
+  transitionEvent,
+  undoDisbursalEvent,
+  waiveInterestEvent,
+  writeOffEvent,
+  type DisbursementData,
+  type LoanAccount,
+  type LoanEventType
+} from './engine/events.js';
+export { LOAN_STATUS, LOAN_STATUS_ENUM, LOAN_STATUS_MACHINE, REPAYABLE_STATUSES, type LoanStatusCode } from './engine/status.js';
+export {
+  ALLOCATION_STRATEGY_CODES,
+  installmentsOf,
+  LOAN_ACCOUNTING_RULES,
+  loanSchedule,
+  LoanTermsError,
+  validateLoanTerms,
+  type AllocationStrategyCode,
+  type LoanTerms
+} from './engine/terms.js';
+export {
+  LOAN_TRANSACTION_TYPE,
+  LOAN_TRANSACTION_TYPES,
+  type Loan,
+  type LoanRecord,
+  type LoanTransaction,
+  type StoredInstallment
+} from './loans/store.js';
+export type { LoanView, LoanViewOptions } from './loans/view.js';
 export { isScheduleCharge, scheduleChargeFor, scheduleTermsFor, type LoanScheduleRequest } from './schedule/terms.js';
 
 const lendingRead = capabilityReader('lending');
@@ -65,3 +112,22 @@ export const readLoanProduct = (tenantKey: string, id: number): Promise<LoanProd
 
 export const readProductVersions = (tenantKey: string, id: number): Promise<LoanProductVersion[] | undefined> =>
   lendingRead(tenantKey, async (tx) => ((await findProduct(tx, id)) ? listVersions(tx, id) : undefined));
+
+export const readLoan = (tenantKey: string, id: number, options: LoanViewOptions = {}): Promise<LoanView | undefined> =>
+  lendingRead(tenantKey, (tx) => loanView(tx, id, options));
+
+export const readLoanIdByExternalId = (tenantKey: string, externalId: string): Promise<number | undefined> =>
+  lendingRead(tenantKey, (tx) => loanIdByExternalId(tx, externalId));
+
+export const readLoans = (
+  tenantKey: string,
+  filter: { clientId?: number; externalId?: string; limit?: number; offset?: number }
+): Promise<{ total: number; views: LoanView[] }> => lendingRead(tenantKey, (tx) => loanViews(tx, filter));
+
+/** The loan's custom fields (the `loan.attributes` document), or undefined when there is no such loan. */
+export const readLoanAttributes = (tenantKey: string, id: number): Promise<Record<string, unknown> | undefined> =>
+  lendingRead(tenantKey, async (tx) => (await findLoan(tx, id))?.attributes);
+
+/** `/datatables/{name}/query` for a loan datatable: the `loan` table is the lending capability's. */
+export const readLoanDatatableQuery = (tenantKey: string, datatable: Datatable, column: string, value: unknown, limit: number): Promise<QueriedEntry[]> =>
+  lendingRead(tenantKey, (tx) => queryEntries(tx, datatable, column, value, limit));

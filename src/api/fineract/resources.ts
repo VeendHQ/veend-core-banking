@@ -12,6 +12,7 @@ import type { RouteSpec } from './access.js';
 import { AUTHENTICATION_ROUTES, USERDETAILS_ROUTES } from './authentication.js';
 import { TENANT_ROUTES } from './tenants.js';
 import { BUSINESS_DATE_ROUTES } from './businessdate.js';
+import { CONFIGURATION_ROUTES } from './configurations.js';
 import { PERMISSION_ROUTES } from './permissions.js';
 import { MAKERCHECKER_ROUTES } from './makercheckers.js';
 import { ROLE_ROUTES } from './roles.js';
@@ -64,6 +65,7 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/authentication', routes: AUTHENTICATION_ROUTES, scope: 'platform' },
   { path: '/userdetails', routes: USERDETAILS_ROUTES },
   { path: '/businessdate', routes: BUSINESS_DATE_ROUTES },
+  { path: '/configurations', routes: CONFIGURATION_ROUTES },
   { path: '/permissions', routes: PERMISSION_ROUTES },
   { path: '/makercheckers', routes: MAKERCHECKER_ROUTES },
   // Users, roles and the audit trail (P1).

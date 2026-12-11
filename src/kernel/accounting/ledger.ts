@@ -36,8 +36,9 @@ export interface JournalLine {
   currencyCode: string;
   transactionId: string;
   manualEntry: boolean;
-  /** Fineract's entity: the loan the line belongs to. */
+  /** Fineract's entity: the loan or savings-type account the line belongs to. */
   loanId?: number;
+  savingsId?: number;
   clientId?: number;
   event: string;
   role?: string;
@@ -72,7 +73,7 @@ export interface JournalQuery {
   submittedOnDateFrom?: string;
   submittedOnDateTo?: string;
   transactionId?: string;
-  /** 1 loans; 2 savings, which have no lines yet. */
+  /** 1 loans, 2 savings. */
   entityType?: number;
   loanId?: number;
   savingsId?: number;
@@ -93,7 +94,7 @@ const SIGN = `CASE WHEN a.type IN (1, 5) THEN 1 ELSE -1 END`;
 const SELECT_LINE = `
   l.id, l.entry_id, e.office_id, o.name AS office_name, l.gl_account_id, a.name AS gl_account_name, a.gl_code, a.type AS gl_account_type,
   to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date, to_char(e.submitted_on_date, 'YYYY-MM-DD') AS submitted_on_date,
-  l.debit, l.credit, e.currency_code, e.transaction_ref, e.manual, l.loan_id, l.client_id, e.event, l.role, e.created_by,
+  l.debit, l.credit, e.currency_code, e.transaction_ref, e.manual, l.loan_id, l.savings_id, l.client_id, e.event, l.role, e.created_by,
   to_char(e.created_at, 'YYYY-MM-DD') AS created_date, e.comments, e.reference_number, e.reverses_entry_id, e.payment_type_id,
   (e.reverses_entry_id IS NOT NULL OR EXISTS (SELECT 1 FROM journal_entry r WHERE r.reverses_entry_id = e.id)) AS reversed`;
 
@@ -125,6 +126,7 @@ interface LineRow {
   transaction_ref: string;
   manual: boolean;
   loan_id: string | null;
+  savings_id: string | null;
   client_id: string | null;
   event: string;
   role: string | null;
@@ -165,6 +167,7 @@ function line(row: LineRow): JournalLine {
     transactionId: row.transaction_ref,
     manualEntry: row.manual,
     ...(row.loan_id !== null ? { loanId: idOf(row.loan_id) } : {}),
+    ...(row.savings_id !== null ? { savingsId: idOf(row.savings_id) } : {}),
     ...(row.client_id !== null ? { clientId: idOf(row.client_id) } : {}),
     event: row.event,
     ...(row.role !== null ? { role: row.role } : {}),
@@ -197,9 +200,9 @@ function where(query: JournalQuery): { sql: string; params: BindValue[] } {
   if (query.submittedOnDateTo !== undefined) add('e.submitted_on_date <= ?', query.submittedOnDateTo);
   if (query.transactionId !== undefined) add('e.transaction_ref = ?', query.transactionId);
   if (query.entityType === 1) clauses.push('l.loan_id IS NOT NULL');
-  if (query.entityType !== undefined && query.entityType !== 1) clauses.push('false');
+  if (query.entityType === 2) clauses.push('l.savings_id IS NOT NULL');
   if (query.loanId !== undefined) add('l.loan_id = ?', query.loanId);
-  if (query.savingsId !== undefined) clauses.push('false');
+  if (query.savingsId !== undefined) add('l.savings_id = ?', query.savingsId);
   if (query.entryId !== undefined) add('l.entry_id = ?', query.entryId);
   return { sql: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params };
 }

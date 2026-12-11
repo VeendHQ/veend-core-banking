@@ -47,6 +47,8 @@ export const BASELINE_ROLES: ReadonlyArray<{ name: string; description: string; 
       'UNDOAPPROVAL_LOAN',
       'REJECT_LOAN',
       'DISBURSE_LOAN',
+      // P3: loandata rows (compat L3 datatables, L10).
+      'UPDATE_LOAN',
       'REPAYMENT_LOAN',
       'ADJUST_LOAN',
       // P2: veend-tenant keeps its products and charges in step with Fineract (compat P2-P6).

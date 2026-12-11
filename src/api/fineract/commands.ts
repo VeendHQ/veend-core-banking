@@ -55,6 +55,8 @@ export interface CommandDispatchOptions {
   resource: string;
   /** `?command=` verb → the command it runs and its input. */
   verbs: Record<string, { command: string; input: (req: Request) => unknown }>;
+  /** Match `?command=` ignoring case, as Fineract's `LoansApiResource` does (`undoApproval` = `undoapproval`). */
+  ignoreCase?: boolean;
   bus?: CommandBus;
   registry?: CommandRegistry;
 }
@@ -75,7 +77,8 @@ export function commandDispatchRoute(options: CommandDispatchOptions): RouteSpec
     access: 'authenticated',
     handler: async (req, res) => {
       if (!req.principal) throw unAuthenticated();
-      const verb = typeof req.query.command === 'string' ? req.query.command : undefined;
+      const raw = typeof req.query.command === 'string' ? req.query.command.trim() : undefined;
+      const verb = raw !== undefined && options.ignoreCase ? verbs.find((v) => v.toLowerCase() === raw.toLowerCase()) : raw;
       const target = verb !== undefined && Object.prototype.hasOwnProperty.call(options.verbs, verb) ? options.verbs[verb] : undefined;
       if (!target) throw badCommand(options.resource, req.query.command, verbs);
       const outcome = await bus.execute(target.command, await target.input(req), {

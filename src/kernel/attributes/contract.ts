@@ -22,6 +22,7 @@ export {
   findDatatable,
   getRegisteredDatatable,
   promotedColumns,
+  queryEntries,
   splitEntry,
   type AppTable,
   type AppTableName,

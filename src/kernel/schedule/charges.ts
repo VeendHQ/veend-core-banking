@@ -32,21 +32,25 @@ function percentageOf(math: ScheduleArithmetic, value: Decimal, percentage: stri
   return math.mcMultiply(value, math.mcDivide(exact(percentage), 100));
 }
 
-/** The sum of the charges due at disbursement, unrounded (period 0's `feeChargesDue`). */
-export function disbursementCharges(math: ScheduleArithmetic, charges: readonly ScheduleCharge[], requestedPrincipal: Decimal): Decimal {
-  let sum = ZERO;
+/** Each charge due at disbursement and its amount, unrounded as Fineract computes it. */
+export function disbursementChargeAmounts(
+  math: ScheduleArithmetic,
+  charges: readonly ScheduleCharge[],
+  requestedPrincipal: Decimal
+): { chargeId: number; amount: Decimal }[] {
+  const amounts: { chargeId: number; amount: Decimal }[] = [];
   for (const c of charges) {
     if (c.time !== 'DISBURSEMENT') continue;
     if (!isPercentage(c)) {
-      sum = sum.plus(exact(c.amount));
+      amounts.push({ chargeId: c.chargeId, amount: exact(c.amount) });
       continue;
     }
     let value = percentageOf(math, requestedPrincipal, c.amount);
     if (c.minCap !== undefined && value.lessThan(exact(c.minCap))) value = exact(c.minCap);
     else if (c.maxCap !== undefined && value.greaterThan(exact(c.maxCap))) value = exact(c.maxCap);
-    sum = sum.plus(value);
+    amounts.push({ chargeId: c.chargeId, amount: value });
   }
-  return sum;
+  return amounts;
 }
 
 export interface PeriodBase {

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.14.0-p3",
+    "version": "0.17.0-p3",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -3794,7 +3794,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "The id in the application table (a client id for m_client)"
+            "description": "The id in the application table: a client id for m_client, a loan id for m_loan"
           },
           {
             "name": "genericResultSet",
@@ -3878,7 +3878,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "The id in the application table (a client id for m_client)"
+            "description": "The id in the application table: a client id for m_client, a loan id for m_loan"
           },
           {
             "name": "strict",
@@ -3935,7 +3935,7 @@
         "tags": [
           "DataTables"
         ],
-        "summary": "Update an entity's row; veend-tenant's userdata email update (UPDATE_CLIENT)",
+        "summary": "Update an entity's row; veend-tenant's userdata email update (UPDATE_CLIENT) and loandata mandate reference (UPDATE_LOAN; compat L10)",
         "security": [
           {
             "oauth2": []
@@ -3968,7 +3968,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "The id in the application table (a client id for m_client)"
+            "description": "The id in the application table: a client id for m_client, a loan id for m_loan"
           },
           {
             "name": "strict",
@@ -4034,7 +4034,7 @@
         "tags": [
           "DataTables"
         ],
-        "summary": "Delete an entity's row (UPDATE_CLIENT)",
+        "summary": "Delete an entity's row (the entity's UPDATE_ permission)",
         "security": [
           {
             "oauth2": []
@@ -4067,7 +4067,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "The id in the application table (a client id for m_client)"
+            "description": "The id in the application table: a client id for m_client, a loan id for m_loan"
           }
         ],
         "responses": {
@@ -6006,8 +6006,8 @@
         "tags": [
           "Loans"
         ],
-        "summary": "Calculate a repayment schedule without saving a loan (CALCULATE_LOANSCHEDULE; compat L2)",
-        "description": "Only `command=calculateLoanSchedule` is served so far; creating a loan arrives with the loan lifecycle. [A version] Fineract 1.9 checks no permission here; this server requires CALCULATE_LOANSCHEDULE (granted to the lending service role). A 403 also covers a charge that cannot be added and terms the engine cannot schedule (error.msg.loan.schedule.cannot.be.generated in errors[0]).",
+        "summary": "Submit a loan application (CREATE_LOAN; compat L3), or with command=calculateLoanSchedule calculate a schedule without saving (CALCULATE_LOANSCHEDULE; L2)",
+        "description": "Without `command`: a loan application, read and checked exactly as the calculation reads it (every problem in one 400), then submitted: the client must be active, the product open, dates not in the future and not before the client's activation. Answers `{officeId, clientId, loanId, resourceId}`. Duplicate `externalId`: 403 with error.msg.loan.duplicate.externalId in errors[0]. `?strict=true` (OAuth2 callers) refuses unknown datatable columns. With `command=calculateLoanSchedule`: the schedule, not stored. [A version] Fineract 1.9 checks no permission for the calculation; this server requires CALCULATE_LOANSCHEDULE. A 403 also covers a charge that cannot be added and terms the engine cannot schedule (error.msg.loan.schedule.cannot.be.generated in errors[0]).",
         "security": [
           {
             "oauth2": []
@@ -6021,16 +6021,28 @@
             "$ref": "#/components/parameters/TenantId"
           },
           {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
             "name": "command",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "enum": [
                 "calculateLoanSchedule"
               ]
             },
-            "description": "Mandatory (400 for any other value)"
+            "description": "Absent to submit an application; any other value is a 400"
+          },
+          {
+            "name": "strict",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "[Extension] OAuth2 callers only (BR-EXT-01): refuse datatable keys that are not columns"
           }
         ],
         "requestBody": {
@@ -6038,18 +6050,32 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LoanScheduleCalculationRequest"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LoanApplicationRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanScheduleCalculationRequest"
+                  }
+                ]
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "The schedule",
+            "description": "The application's ids, or the calculated schedule",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LoanScheduleData"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CommandProcessingResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LoanScheduleData"
+                    }
+                  ]
                 }
               }
             }
@@ -6065,6 +6091,86 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Loans"
+        ],
+        "summary": "Loans, newest first (READ_LOAN)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "clientId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The client's loans"
+          },
+          {
+            "name": "externalId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The loan with this external id"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Default 0"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Default 200, at most 1000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -6901,7 +7007,7 @@
                 2
               ]
             },
-            "description": "1 loans, 2 savings (none yet)"
+            "description": "1 loans, 2 savings-type accounts"
           },
           {
             "name": "loanId",
@@ -6921,7 +7027,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "Savings have no entries yet: matches nothing"
+            "description": "Lines of one savings-type account (savings, deposits)"
           },
           {
             "name": "offset",
@@ -7069,6 +7175,457 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JournalEntryData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/loans/{loanId}": {
+      "get": {
+        "tags": [
+          "Loans"
+        ],
+        "summary": "A loan (READ_LOAN; compat L8, L9)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "loanId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan id (404 when unknown)"
+          },
+          {
+            "name": "associations",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`all`, or a comma list of `repaymentSchedule`, `transactions`; others (charges, guarantors, ...) are ignored for now"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanAccountData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Loans"
+        ],
+        "summary": "Approve, undo approval, reject, withdraw, disburse or undo disbursal (compat L4 to L7)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "loanId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Loan id (404 when unknown)"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "approve",
+                "undoapproval",
+                "reject",
+                "withdrawnByApplicant",
+                "disburse",
+                "undodisbursal"
+              ]
+            },
+            "description": "Mandatory; case is ignored, as in Fineract (veend-tenant sends `undoApproval`). Permissions: APPROVE_LOAN, UNDOAPPROVAL_LOAN, REJECT_LOAN, WITHDRAW_LOAN, DISBURSE_LOAN, DISBURSALUNDO_LOAN"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done; `changes.status` is the new status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LoanApproveRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanUndoRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanRejectRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanWithdrawRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoanDisburseRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "description": "A state the command does not apply to is a 403 (e.g. error.msg.loan.disbursal.not.allowed in errors[0]) [A version: codes]. Disbursing collects the fees due at disbursement and, under accrual-upfront, recognises the interest and fees; undoing it (no repayments yet) reverses every posting and transaction. A disbursement `externalId` another loan transaction has: 403 error.msg.loan.transaction.duplicate.externalId. A disbursement dated more than `max-backdate-days` (GET /configurations/name/max-backdate-days; default 3) before the business date is held for a checker: the answer is `{commandId}` only, and the loan stays approved until a holder of DISBURSE_LOAN_CHECKER approves it with POST /makercheckers/{commandId}?command=approve. Platform principals and CHECKER_SUPER_USER holders are never held."
+      }
+    },
+    "/api/v1/loans/external-id/{externalId}": {
+      "get": {
+        "tags": [
+          "Loans"
+        ],
+        "summary": "A loan by its external id (READ_LOAN) [A version]",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "externalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The loan's externalId (404 error.msg.loan.external.id.invalid when none)"
+          },
+          {
+            "name": "associations",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "`all`, or a comma list of `repaymentSchedule`, `transactions`; others (charges, guarantors, ...) are ignored for now"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanAccountData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/configurations": {
+      "get": {
+        "tags": [
+          "Global Configuration"
+        ],
+        "summary": "The tenant's settings (READ_CONFIGURATION)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalConfigurationData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "description": "Settings so far: `max-backdate-days` [Extension] (BR-LN-04): a loan disbursement dated more than `value` days before the business date waits for a checker with DISBURSE_LOAN_CHECKER, whatever DISBURSE_LOAN's maker-checker setting; seeded enabled with 3. Disabled: no limit."
+      }
+    },
+    "/api/v1/configurations/{configId}": {
+      "get": {
+        "tags": [
+          "Global Configuration"
+        ],
+        "summary": "A setting (READ_CONFIGURATION)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "configId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Configuration id (404 when unknown)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalConfigurationPropertyData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Global Configuration"
+        ],
+        "summary": "Change a setting (UPDATE_CONFIGURATION)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "configId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Configuration id (404 when unknown)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlobalConfigurationUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated; `changes` lists what changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/configurations/name/{name}": {
+      "get": {
+        "tags": [
+          "Global Configuration"
+        ],
+        "summary": "A setting by name (READ_CONFIGURATION) [A version]",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "e.g. max-backdate-days (404 error.msg.configuration.name.invalid when unknown)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalConfigurationPropertyData"
                 }
               }
             }
@@ -13617,7 +14174,7 @@
           },
           "entityType": {
             "$ref": "#/components/schemas/EnumOption",
-            "description": "1 LOAN (portfolioProductType.loan [A]); left out when the line has no loan"
+            "description": "1 LOAN (portfolioProductType.loan), 2 SAVING (portfolioProductType.saving) [A codes]; left out when the line has no account"
           },
           "entityId": {
             "type": "integer",
@@ -13716,6 +14273,1352 @@
           "totalFilteredRecords",
           "pageItems"
         ]
+      },
+      "LoanApplicationRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LoanScheduleCalculationRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "datatables": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "registeredTableName": {
+                      "type": "string",
+                      "example": "loandata"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "registeredTableName",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "description": "As calculateLoanSchedule, plus `datatables` (veend-tenant's `loandata`: loanReason, channel). `externalId` is unique per tenant (BR-LN-07)."
+      },
+      "LoanApproveRequest": {
+        "type": "object",
+        "properties": {
+          "approvedOnDate": {
+            "type": "string",
+            "description": "Mandatory; not before submission, not after the business date or the expected disbursement date"
+          },
+          "approvedLoanAmount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "At most the proposed principal; the schedule is regenerated from it"
+          },
+          "expectedDisbursementDate": {
+            "type": "string",
+            "description": "Moves the expected disbursement (and the schedule)"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "approvedOnDate"
+        ]
+      },
+      "LoanDisburseRequest": {
+        "type": "object",
+        "properties": {
+          "actualDisbursementDate": {
+            "type": "string",
+            "description": "Mandatory; not before approval, not after the business date. The schedule is regenerated from it (BR-LN-06)"
+          },
+          "transactionAmount": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "At most the approved principal; default the approved principal"
+          },
+          "paymentTypeId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The rail the money left by (404 when unknown)"
+          },
+          "externalId": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The rail's transfer reference; unique per tenant among loan transactions"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "actualDisbursementDate"
+        ]
+      },
+      "LoanRejectRequest": {
+        "type": "object",
+        "properties": {
+          "rejectedOnDate": {
+            "type": "string",
+            "description": "Read with `dateFormat` and `locale`"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "rejectedOnDate"
+        ]
+      },
+      "LoanWithdrawRequest": {
+        "type": "object",
+        "properties": {
+          "withdrawnOnDate": {
+            "type": "string",
+            "description": "Read with `dateFormat` and `locale`"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "withdrawnOnDate"
+        ]
+      },
+      "LoanUndoRequest": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      },
+      "LoanStatusData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "enum": [
+              100,
+              200,
+              300,
+              400,
+              500,
+              600,
+              601,
+              700
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "pendingApproval": {
+            "type": "boolean"
+          },
+          "waitingForDisbursal": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "closedObligationsMet": {
+            "type": "boolean"
+          },
+          "closedWrittenOff": {
+            "type": "boolean"
+          },
+          "closedRescheduled": {
+            "type": "boolean"
+          },
+          "closed": {
+            "type": "boolean",
+            "description": "Closed with obligations met or written off"
+          },
+          "overpaid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "value",
+          "pendingApproval",
+          "waitingForDisbursal",
+          "active",
+          "closed",
+          "overpaid"
+        ]
+      },
+      "LoanTimelineData": {
+        "type": "object",
+        "properties": {
+          "submittedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "submittedByUsername": {
+            "type": "string"
+          },
+          "expectedDisbursementDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "approvedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]; absent until it happens"
+          },
+          "approvedByUsername": {
+            "type": "string"
+          },
+          "rejectedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]; absent until it happens"
+          },
+          "rejectedByUsername": {
+            "type": "string"
+          },
+          "withdrawnOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]; absent until it happens"
+          },
+          "withdrawnByUsername": {
+            "type": "string"
+          },
+          "actualDisbursementDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]; absent until it happens"
+          },
+          "disbursedByUsername": {
+            "type": "string"
+          },
+          "expectedMaturityDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "closedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]; absent until it happens"
+          }
+        },
+        "required": [
+          "submittedOnDate",
+          "expectedDisbursementDate"
+        ]
+      },
+      "LoanSummaryData": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "principalDisbursed": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalOverdue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestCharged": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestWaived": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestOverdue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesCharged": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesDueAtDisbursementCharged": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesWaived": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesOverdue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesCharged": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesWaived": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesOverdue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalExpectedRepayment": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalRepayment": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalExpectedCostOfLoan": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalCostOfLoan": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalWaived": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOverdue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "overdueSinceDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "The oldest past-due installment not paid in full; absent when nothing is overdue"
+          }
+        },
+        "description": "Present once the loan is disbursed. Fee figures include the fees due at disbursement."
+      },
+      "LoanSchedulePeriodData": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "integer"
+          },
+          "fromDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "dueDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "obligationsMetOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "When it was paid in full; absent until then"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "daysInPeriod": {
+            "type": "integer"
+          },
+          "principalOriginalDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalLoanBalanceOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestOriginalDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestWaived": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesWaived": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesWaived": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOriginalDueForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalDueForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalPaidForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalWaivedForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalWrittenOffForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOutstandingForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalActualCostOfLoanForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalInstallmentAmountForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalCredits": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOverdue": {
+            "type": "number",
+            "description": "Present when the due date is before the business date"
+          },
+          "downPaymentPeriod": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "period",
+          "fromDate",
+          "dueDate",
+          "complete",
+          "totalDueForPeriod",
+          "totalOutstandingForPeriod"
+        ]
+      },
+      "LoanDisbursementPeriodData": {
+        "type": "object",
+        "properties": {
+          "dueDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "principalDisbursed": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalLoanBalanceOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesDue": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOriginalDueForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalDueForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalPaidForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOutstandingForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalActualCostOfLoanForPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalCredits": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "downPaymentPeriod": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dueDate",
+          "principalDisbursed"
+        ]
+      },
+      "LoanRepaymentScheduleData": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "loanTermInDays": {
+            "type": "integer"
+          },
+          "totalPrincipalDisbursed": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalPrincipalExpected": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalPrincipalPaid": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalInterestCharged": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalFeeChargesCharged": {
+            "type": "number",
+            "description": "Includes the disbursement fees"
+          },
+          "totalPenaltyChargesCharged": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalWaived": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalWrittenOff": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalRepaymentExpected": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalRepayment": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalOutstanding": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "totalCredits": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/LoanDisbursementPeriodData"
+                },
+                {
+                  "$ref": "#/components/schemas/LoanSchedulePeriodData"
+                }
+              ]
+            },
+            "description": "The disbursement period first (no `period` number), then the installments"
+          }
+        },
+        "required": [
+          "currency",
+          "totalPrincipalDisbursed",
+          "totalRepaymentExpected",
+          "totalOutstanding",
+          "periods"
+        ]
+      },
+      "LoanTransactionTypeData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Fineract's LoanTransactionType: 1 disbursement, 2 repayment, 4 waive interest, 5 repayment at disbursement, 6 write-off, 10 accrual"
+          },
+          "code": {
+            "type": "string",
+            "example": "loanTransactionType.repayment"
+          },
+          "value": {
+            "type": "string"
+          },
+          "disbursement": {
+            "type": "boolean"
+          },
+          "repaymentAtDisbursement": {
+            "type": "boolean"
+          },
+          "repayment": {
+            "type": "boolean"
+          },
+          "waiveInterest": {
+            "type": "boolean"
+          },
+          "waiveCharges": {
+            "type": "boolean"
+          },
+          "accrual": {
+            "type": "boolean"
+          },
+          "writeOff": {
+            "type": "boolean"
+          },
+          "recoveryRepayment": {
+            "type": "boolean"
+          },
+          "contra": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "value"
+        ]
+      },
+      "LoanTransactionData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "type": {
+            "$ref": "#/components/schemas/LoanTransactionTypeData"
+          },
+          "date": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "paymentDetailData": {
+            "type": "object",
+            "properties": {
+              "paymentType": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "integer",
+                    "format": "int64"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            }
+          },
+          "amount": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "principalPortion": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestPortion": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "feeChargesPortion": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "penaltyChargesPortion": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "overpaymentPortion": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "outstandingLoanBalance": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "submittedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "manuallyReversed": {
+            "type": "boolean",
+            "description": "Reversed (e.g. by an undone disbursal); kept, never deleted"
+          },
+          "reversedOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]; absent until it happens"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "date",
+          "amount",
+          "manuallyReversed"
+        ]
+      },
+      "LoanAccountData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accountNo": {
+            "type": "string",
+            "pattern": "^[0-9]{9}$",
+            "description": "The id zero-padded to 9 digits (BR-LN-10)"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LoanStatusData"
+          },
+          "clientId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "clientAccountNo": {
+            "type": "string"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "clientOfficeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "loanProductId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "loanProductName": {
+            "type": "string"
+          },
+          "loanProductDescription": {
+            "type": "string"
+          },
+          "isLoanProductLinkedToFloatingRate": {
+            "type": "boolean"
+          },
+          "loanType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyData"
+          },
+          "principal": {
+            "type": "number",
+            "description": "Disbursed, else approved, else proposed"
+          },
+          "approvedPrincipal": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "proposedPrincipal": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "netDisbursalAmount": {
+            "type": "number",
+            "description": "principal less the fees due at disbursement"
+          },
+          "termFrequency": {
+            "type": "integer"
+          },
+          "termPeriodFrequencyType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "numberOfRepayments": {
+            "type": "integer"
+          },
+          "repaymentEvery": {
+            "type": "integer"
+          },
+          "repaymentFrequencyType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "expectedFirstRepaymentOnDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "[year, month, day]"
+          },
+          "interestRatePerPeriod": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "interestRateFrequencyType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "annualInterestRate": {
+            "type": "number",
+            "description": "Exact decimal as a JSON number"
+          },
+          "isFloatingInterestRate": {
+            "type": "boolean"
+          },
+          "amortizationType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "interestType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "interestCalculationPeriodType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "allowPartialPeriodInterestCalcualtion": {
+            "type": "boolean"
+          },
+          "transactionProcessingStrategyCode": {
+            "type": "string"
+          },
+          "transactionProcessingStrategyName": {
+            "type": "string"
+          },
+          "graceOnPrincipalPayment": {
+            "type": "integer"
+          },
+          "graceOnInterestPayment": {
+            "type": "integer"
+          },
+          "graceOnInterestCharged": {
+            "type": "integer"
+          },
+          "daysInMonthType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "daysInYearType": {
+            "$ref": "#/components/schemas/EnumOption"
+          },
+          "isInterestRecalculationEnabled": {
+            "type": "boolean"
+          },
+          "multiDisburseLoan": {
+            "type": "boolean"
+          },
+          "canDisburse": {
+            "type": "boolean"
+          },
+          "canUseForTopup": {
+            "type": "boolean"
+          },
+          "isTopup": {
+            "type": "boolean"
+          },
+          "timeline": {
+            "$ref": "#/components/schemas/LoanTimelineData"
+          },
+          "feeChargesAtDisbursementCharged": {
+            "type": "number",
+            "description": "Fees due at disbursement (collected once disbursed); veend-tenant's net disbursement"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/LoanSummaryData"
+          },
+          "inArrears": {
+            "type": "boolean"
+          },
+          "isNPA": {
+            "type": "boolean"
+          },
+          "repaymentSchedule": {
+            "$ref": "#/components/schemas/LoanRepaymentScheduleData",
+            "description": "With associations=all or repaymentSchedule"
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoanTransactionData"
+            },
+            "description": "With associations=all or transactions"
+          }
+        },
+        "required": [
+          "id",
+          "accountNo",
+          "status",
+          "clientId",
+          "loanProductId",
+          "currency",
+          "principal",
+          "timeline",
+          "feeChargesAtDisbursementCharged"
+        ],
+        "description": "Fineract's LoanAccountData, with the fields veend-tenant reads (02-current-state/lendlot-endpoint-inventory.md §4). Not shown yet: charges, guarantors, collateral, notes, per-period paid-in-advance and paid-late totals, loan officers."
+      },
+      "LoanPage": {
+        "type": "object",
+        "properties": {
+          "totalFilteredRecords": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pageItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoanAccountData"
+            }
+          }
+        },
+        "required": [
+          "totalFilteredRecords",
+          "pageItems"
+        ]
+      },
+      "GlobalConfigurationPropertyData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string",
+            "example": "max-backdate-days"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Absent when the setting has none"
+          },
+          "dateValue": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              4
+            ],
+            "description": "Absent when the setting has none"
+          },
+          "stringValue": {
+            "type": "string",
+            "description": "Absent when the setting has none"
+          },
+          "description": {
+            "type": "string"
+          },
+          "trapDoor": {
+            "type": "boolean",
+            "description": "Once enabled, cannot be disabled"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "description",
+          "trapDoor"
+        ]
+      },
+      "GlobalConfigurationData": {
+        "type": "object",
+        "properties": {
+          "globalConfiguration": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GlobalConfigurationPropertyData"
+            }
+          }
+        },
+        "required": [
+          "globalConfiguration"
+        ]
+      },
+      "GlobalConfigurationUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "A trap-door setting cannot be disabled once enabled (403)"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole number; `max-backdate-days` takes 0 to 3650 (403 validation.msg.globalConfiguration.value.out.of.range otherwise)"
+          },
+          "dateValue": {
+            "type": "string",
+            "description": "Read with `dateFormat` and `locale`"
+          },
+          "stringValue": {
+            "type": "string"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        }
       }
     },
     "parameters": {

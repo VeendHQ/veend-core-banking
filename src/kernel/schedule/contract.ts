@@ -6,7 +6,7 @@
 
 export { generateSchedule, ScheduleError, type ScheduleErrorCode } from './generator.js';
 export { ScheduleDateError } from './due-dates.js';
-export { DateError } from './dates.js';
+export { DateError, daysBetween } from './dates.js';
 export type {
   Amortization,
   Frequency,

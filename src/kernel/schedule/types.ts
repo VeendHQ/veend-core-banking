@@ -101,6 +101,8 @@ export interface LoanSchedule {
      * percentage charge can carry more decimals than the currency (the totals are rounded).
      */
     readonly charges: Decimal;
+    /** The same charges one by one, unrounded, for postings that name the charge. */
+    readonly chargeAmounts: readonly { readonly chargeId: number; readonly amount: Decimal }[];
   };
   readonly periods: readonly RepaymentPeriod[];
   readonly totalPrincipalDisbursed: Decimal;

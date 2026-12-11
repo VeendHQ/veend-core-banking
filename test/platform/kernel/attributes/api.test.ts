@@ -199,13 +199,15 @@ describe('kernel/attributes /datatables over HTTP (P1)', function () {
       expect(firstCode(strict)).to.equal('error.msg.parameter.unsupported');
     });
 
-    it('answers 404 for a client without a row, an unknown client, and a loan until loans exist', async function () {
+    it('answers 404 for a client without a row, an unknown client, and an unknown loan', async function () {
       const bare = await newClient('08030000001');
       const missing = await lender.put(`/datatables/userdata/${bare}`, { email: 'x@y.z' }).expect(404);
       expect(firstCode(missing)).to.equal('error.msg.datatable.entry.not.found');
       expect((await lender.get(`/datatables/userdata/${bare}`).expect(200)).body).to.deep.equal([]);
       expect(firstCode(await lender.get('/datatables/userdata/999').expect(404))).to.equal('error.msg.client.id.invalid');
-      expect(firstCode(await lender.put('/datatables/loandata/5', { channel: 'web' }).expect(404))).to.equal('error.msg.loan.id.invalid');
+      expect(firstCode(await admin.put('/datatables/loandata/5', { channel: 'web' }).expect(404))).to.equal('error.msg.loan.id.invalid');
+      // A loan's row needs UPDATE_LOAN, checked before the loan is looked up.
+      await lender.put('/datatables/loandata/5', { channel: 'web' }).expect(403);
     });
 
     it('needs READ_CLIENT to read and UPDATE_CLIENT to write', async function () {

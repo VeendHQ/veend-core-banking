@@ -35,6 +35,7 @@ import { loanScheduleData } from '../../../src/api/fineract/loan-schedule.js';
 import { glAccountData, templateOptions } from '../../../src/api/fineract/glaccounts.js';
 import { glClosureData } from '../../../src/api/fineract/glclosures.js';
 import { journalEntryData } from '../../../src/api/fineract/journalentries.js';
+import { configurationData } from '../../../src/api/fineract/configurations.js';
 import { generateSchedule } from '../../../src/kernel/schedule/contract.js';
 import { toTerms, type Charge, type LoanProduct } from '../../../src/capabilities/lending/contract.js';
 import {
@@ -238,6 +239,11 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       const { GL_ROLES } = await import('../../../src/capabilities/lending/contract.js');
       expect(props('LoanProductAccountingMappings')).to.deep.equal(GL_ROLES.map((r) => r.mappingKey).sort());
     });
+  });
+
+  it('GlobalConfigurationPropertyData lists exactly the fields the serializer emits (every optional field set)', () => {
+    const c = { id: 1, name: 'x', enabled: true, value: 3, dateValue: '2026-12-11', stringValue: 's', trapDoor: false, description: 'd' };
+    expect(props('GlobalConfigurationPropertyData')).to.deep.equal(keys(configurationData(c)));
   });
 
   it('TenantData lists exactly the fields GET /tenants/{key} returns', () => {
@@ -445,7 +451,7 @@ describe('Provisional OpenAPI document (docs/api)', () => {
       }
     }
     // A resource is documented by its own path or, while only some of its routes exist, by paths under it
-    // (/loans has only /loans/template so far).
+    // (e.g. /datatables/{name}/{id} for /datatables).
     for (const resource of FINERACT_RESOURCES) {
       const base = `/api/v1${resource.path}`;
       expect(paths.some((p) => p === base || p.startsWith(`${base}/`)), resource.path).to.equal(true);

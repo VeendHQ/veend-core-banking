@@ -124,13 +124,13 @@ describe('platform/capabilities naming (unit)', function () {
 describe('platform/capabilities boundaries (S11)', function () {
   const pool = () => getPool();
   const registry = new CommandRegistry().register(
-    probe('READ_OWN_LENDING', 'lending', 'SELECT * FROM loan'),
+    probe('READ_OWN_LENDING', 'lending', 'SELECT * FROM probe_loan'),
     probe('READ_KERNEL_LENDING', 'lending', 'SELECT * FROM party'),
     probe('READ_DEPOSITS_LENDING', 'lending', 'SELECT * FROM t_alpha__deposits.savings_account'),
     probe('READ_DEPOSITS_UNQUALIFIED_LENDING', 'lending', 'SELECT * FROM savings_account'),
     probe('READ_CORE_LENDING', 'lending', 'SELECT * FROM t_alpha.command_log'),
-    probe('READ_OTHER_TENANT_LENDING', 'lending', 'SELECT * FROM t_beta__lending.loan'),
-    probe('READ_LENDING_CORE', undefined, 'SELECT * FROM t_alpha__lending.loan'),
+    probe('READ_OTHER_TENANT_LENDING', 'lending', 'SELECT * FROM t_beta__lending.probe_loan'),
+    probe('READ_LENDING_CORE', undefined, 'SELECT * FROM t_alpha__lending.probe_loan'),
     defineCommand({
       type: 'WRITE_OWN_LENDING',
       permission: 'CREATE_CLIENT',
@@ -138,7 +138,7 @@ describe('platform/capabilities boundaries (S11)', function () {
       idempotency: 'optional',
       schema: z.object({ name: z.string() }).strict(),
       async handle({ tx, payload, audit, emit }) {
-        const [row] = await tx.query<{ id: string }>('INSERT INTO loan (name) VALUES ($1) RETURNING id', [payload.name]);
+        const [row] = await tx.query<{ id: string }>('INSERT INTO probe_loan (name) VALUES ($1) RETURNING id', [payload.name]);
         const id = Number(row.id);
         audit({ entity: 'loan', entityId: id, after: { name: payload.name } });
         emit({ type: 'loan.created', aggregate: { type: 'loan', id }, data: { loanId: id } });
@@ -163,7 +163,7 @@ describe('platform/capabilities boundaries (S11)', function () {
     // Created by the migration role, as capability migrations would: default privileges grant the owner.
     for (const t of ['alpha', 'beta']) {
       await pool().query(`CREATE TABLE t_${t}__kernel.party (id BIGSERIAL PRIMARY KEY, name TEXT)`);
-      await pool().query(`CREATE TABLE t_${t}__lending.loan (id BIGSERIAL PRIMARY KEY, name TEXT)`);
+      await pool().query(`CREATE TABLE t_${t}__lending.probe_loan (id BIGSERIAL PRIMARY KEY, name TEXT)`);
       await pool().query(`CREATE TABLE t_${t}__deposits.savings_account (id BIGSERIAL PRIMARY KEY, name TEXT)`);
       await pool().query(`INSERT INTO t_${t}__kernel.party (name) VALUES ('p')`);
     }
@@ -256,7 +256,7 @@ describe('platform/capabilities boundaries (S11)', function () {
     it('writes command_log, entity_audit and the outbox as the tenant role after the handler', async function () {
       const outcome = await bus.execute('WRITE_OWN_LENDING', { name: 'L1' }, { principal: principal() });
       const id = outcome.commandId;
-      const { rows: loans } = await pool().query("SELECT 1 FROM t_alpha__lending.loan WHERE name = 'L1'");
+      const { rows: loans } = await pool().query("SELECT 1 FROM t_alpha__lending.probe_loan WHERE name = 'L1'");
       expect(loans).to.have.length(1);
       const { rows: log } = await pool().query('SELECT status FROM t_alpha.command_log WHERE id = $1', [id]);
       expect(log[0]).to.deep.equal({ status: 'SUCCEEDED' });
@@ -326,7 +326,7 @@ describe('platform/capabilities boundaries (S11)', function () {
       const err = await rejection(
         withTenantTx('alpha', async (tx) => {
           await Promise.all([
-            withCapability('lending', () => tx.query('SELECT pg_sleep(0.05), * FROM loan')),
+            withCapability('lending', () => tx.query('SELECT pg_sleep(0.05), * FROM probe_loan')),
             withCapability('deposits', () => tx.query('SELECT * FROM savings_account'))
           ]);
         })
@@ -380,10 +380,10 @@ describe('platform/capabilities boundaries (S11)', function () {
 
     it("keeps capability migrations out of other capabilities' schemas", async function () {
       const dir = scratchMigrations();
-      writeMigration(dir, 'deposits', '0001_peek', 'SELECT * FROM loan;');
+      writeMigration(dir, 'deposits', '0001_peek', 'SELECT * FROM probe_loan;');
       const err = await rejection(migrateTenant('beta', { migrationsDir: dir }));
       expect(err).to.be.instanceOf(MigrationError);
-      expect(err.message).to.match(/t_beta__deposits.*relation "loan" does not exist/);
+      expect(err.message).to.match(/t_beta__deposits.*relation "probe_loan" does not exist/);
     });
 
     it('lets a kernel migration narrow a privilege for every capability at once', async function () {

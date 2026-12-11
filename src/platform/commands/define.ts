@@ -101,6 +101,13 @@ export interface CommandDefinition<S extends ZodTypeAny = ZodTypeAny> {
   readonly deriveKey?: (payload: z.output<S>) => unknown;
   /** The amount the command moves, for transaction limits (FR-PLT-11). */
   readonly amountOf?: (payload: z.output<S>) => Money | undefined;
+  /**
+   * True when this request must wait for a checker whatever its permission's maker-checker setting, e.g. a
+   * disbursement dated further back than the tenant allows (BR-LN-04). Runs in the command's transaction
+   * before the handler, under the tenant's core role; the exemptions of maker-checker apply (platform
+   * principals and CHECKER_SUPER_USER are never held).
+   */
+  readonly requiresChecker?: (tx: TxHandle, payload: z.output<S>, businessDate: string) => Promise<boolean>;
   readonly handle: (ctx: CommandContext<z.output<S>>) => Promise<CommandOutput>;
 }
 

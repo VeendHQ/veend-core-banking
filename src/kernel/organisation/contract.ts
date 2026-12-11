@@ -21,6 +21,7 @@ import { findStaff, listStaff, type Staff, type StaffQuery } from './staff.js';
 import { readWorkingDays, workingDaysOf, type WorkingDaysSettings } from './working-days.js';
 import { loadCalendar } from './calendar-store.js';
 import type { Calendar } from './calendar.js';
+import type { TxHandle } from '../../platform/tx/index.js';
 
 export {
   adjustDueDate,
@@ -63,5 +64,5 @@ export const readHoliday = (tenantKey: string, id: number): Promise<Holiday | un
 export const readWorkingDaysSettings = (tenantKey: string): Promise<WorkingDaysSettings> => kernelRead(tenantKey, readWorkingDays);
 export const readCalendar = (tenantKey: string, officeId: number): Promise<Calendar> => kernelRead(tenantKey, (tx) => loadCalendar(tx, officeId));
 /** The tenant's working days as a calendar with no holidays: for schedules, which do not move off holidays unless asked to. */
-export const readWorkingDayCalendar = (tenantKey: string): Promise<Calendar> =>
-  kernelRead(tenantKey, async (tx) => ({ workingDays: workingDaysOf(await readWorkingDays(tx)), holidays: [] }));
+export const workingDayCalendar = async (tx: TxHandle): Promise<Calendar> => ({ workingDays: workingDaysOf(await readWorkingDays(tx)), holidays: [] });
+export const readWorkingDayCalendar = (tenantKey: string): Promise<Calendar> => kernelRead(tenantKey, workingDayCalendar);

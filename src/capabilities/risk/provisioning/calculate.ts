@@ -2,9 +2,10 @@
  * The provisioning calculation (05-modules/writeoff-provisioning.md FR-WO-06, BR-WO-04/04a/05): pure, so
  * the run command and the property tests share it.
  *
- * - Each active loan whose product is in a criteria is put in the category whose inclusive days-past-due
- *   range holds the loan's days past due at the run date (Fineract: the run date less the oldest unpaid
- *   instalment's due date, at least 0). A loan in no range is not provisioned, as in Fineract.
+ * - Each active loan whose product is in a criteria takes the provision of its class in the classification
+ *   snapshot of the run date (ADR-011: the classification engine is the only one that classes a loan; a
+ *   criteria's definitions repeat the classes' days-past-due ranges, which the commands check). A loan in a
+ *   class its criteria does not define is not provisioned, as a loan in no range is not in Fineract.
  * - Its exposure is the criteria's basis (BR-WO-04a [Extension]): outstanding principal (the default),
  *   total outstanding (principal, interest, fees and penalties: Fineract's `total_outstanding_derived`),
  *   or the past-due amount only.
@@ -41,14 +42,16 @@ export interface CriteriaTerms {
 }
 
 /**
- * Active loans at the run date with the same office, currency, product and days past due (the run reads
- * them grouped, so a run over a million loans holds thousands of rows, not a million).
+ * Active loans at the run date with the same office, currency, product, class and days past due (the run
+ * reads them grouped, so a run over a million loans holds thousands of rows, not a million).
  */
 export interface LoanPosition {
   loanCount: number;
   officeId: number;
   currency: string;
   productId: number;
+  /** The class (a provision category) from the classification snapshot. */
+  categoryId: number;
   daysPastDue: number;
   principalOutstanding: Money;
   totalOutstanding: Money;
@@ -89,9 +92,9 @@ export interface PreviousLine extends LineKey {
 export const lineKey = (k: LineKey): string =>
   `${k.officeId}|${k.currency}|${k.productId}|${k.categoryId}|${k.liabilityAccountId}|${k.expenseAccountId}`;
 
-/** The definition whose range holds `days`; definitions of one criteria never overlap. */
-export function definitionFor(definitions: readonly ProvisioningDefinition[], days: number): ProvisioningDefinition | undefined {
-  return definitions.find((d) => d.minAge <= days && days <= d.maxAge);
+/** The criteria's definition for a class; a criteria defines each category at most once. */
+export function definitionFor(definitions: readonly ProvisioningDefinition[], categoryId: number): ProvisioningDefinition | undefined {
+  return definitions.find((d) => d.categoryId === categoryId);
 }
 
 /** Whether two inclusive ranges share a day (Fineract's ProvisioningCriteriaDefinition.isOverlapping). */
@@ -113,8 +116,8 @@ export const reservedFor = (exposure: Money, percentage: string): Money =>
   exposure.times(new Dec(percentage).dividedBy(100)).round('HALF_EVEN');
 
 /**
- * This run's own lines: the positions classified and summed per key, with nothing previous yet. Positions
- * of products in no criteria, or in no range of theirs, are left out.
+ * This run's own lines: the positions summed per key, with nothing previous yet. Positions of products in
+ * no criteria, or of a class their criteria does not define, are left out.
  */
 export function classifyPositions(positions: Iterable<LoanPosition>, criteriaByProduct: ReadonlyMap<number, CriteriaTerms>): ProvisionLine[] {
   interface Acc {
@@ -129,7 +132,7 @@ export function classifyPositions(positions: Iterable<LoanPosition>, criteriaByP
   for (const p of positions) {
     const criteria = criteriaByProduct.get(p.productId);
     if (!criteria) continue;
-    const definition = definitionFor(criteria.definitions, p.daysPastDue);
+    const definition = definitionFor(criteria.definitions, p.categoryId);
     if (!definition) continue;
     const key: LineKey = {
       officeId: p.officeId,

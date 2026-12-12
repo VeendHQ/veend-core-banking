@@ -812,6 +812,10 @@ export const writeOffLoan = defineCommand({
   async handle(ctx) {
     const { tx, payload: p, businessDate, audit, commandId, principal } = ctx;
     const loan = await lockLoan(tx, p.loanId);
+    // FR-WO-08: a bulk write-off resent with the same externalIds answers each loan as it was first written
+    // off, so a retried batch writes nothing twice (BR-TXN-01, as repayments do).
+    const duplicate = await sameTransaction(tx, { loanId: p.loanId, externalId: p.externalId }, [LOAN_TRANSACTION_TYPE.WRITEOFF]);
+    if (duplicate) return duplicate;
     if (loan.account.status !== LOAN_STATUS.ACTIVE) {
       throw new DomainRuleError('error.msg.loan.writeoff.not.allowed', `Loan ${loan.id} is not active; it cannot be written off.`, loan.id, loan.account.status); // [A version]
     }
@@ -827,7 +831,6 @@ export const writeOffLoan = defineCommand({
         last.date
       );
     }
-    if (p.externalId && (await findTransactionByExternalId(tx, p.externalId))) throw duplicateExternalId(p.externalId);
 
     // What each installment still owes, by component.
     const owedBy = (await loanInstallments(tx, loan.id, currency)).map((i) => ({

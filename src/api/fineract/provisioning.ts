@@ -18,7 +18,11 @@
  *   POST   /provisioningentries/{id}?command=createjournalentry | recreateprovisioningentry
  *
  * [Extension] `exposureBasis` on criteria (BR-WO-04a), and on runs and lines; on runs `runDate`, `status`
- * and `source`; on lines `exposure`, `previousAmount`, `deltaAmount`, `loanCount`, `percentage`.
+ * and `source`; on lines `exposure`, `previousAmount`, `deltaAmount`, `loanCount`, `percentage`; on
+ * categories `minDaysPastDue` and `maxDaysPastDue` for the classification classes.
+ *
+ * Provisioning is Credit risk's (ADR-011). A run reads the classification snapshot of its date, so it is
+ * for a date whose close of business has run; a criteria's definitions repeat the classes' ranges.
  * Fineract reads these for any signed-in user; READ_PROVISIONCATEGORY, READ_PROVISIONCRITERIA and
  * READ_PROVISIONENTRIES are asked for here [A version].
  */
@@ -36,10 +40,11 @@ import {
   readProvisioningEntry,
   readProvisioningLines,
   readProvisioningTemplate,
+  type ProvisionCategory,
   type ProvisioningCriteria,
   type ProvisioningEntry,
   type StoredLine
-} from '../../capabilities/lending/contract.js';
+} from '../../capabilities/risk/contract.js';
 import type { RouteSpec } from './access.js';
 import { commandDispatchRoute, commandRoute } from './commands.js';
 import { parameterError, parameterErrorWithValue, validationErrors } from './errors.js';
@@ -63,6 +68,9 @@ export interface ProvisioningCategoryData {
   id: number;
   categoryName: string;
   categoryDescription?: string;
+  /** [Extension] A classification class's inclusive days-past-due range. */
+  minDaysPastDue?: number;
+  maxDaysPastDue?: number;
 }
 
 export interface ProvisioningDefinitionData {
@@ -131,10 +139,11 @@ export interface ProvisioningLineData {
   journalEntryId?: number;
 }
 
-const categoryData = (c: { id: number; name: string; description?: string }): ProvisioningCategoryData => ({
+const categoryData = (c: ProvisionCategory): ProvisioningCategoryData => ({
   id: c.id,
   categoryName: c.name,
-  ...(c.description !== undefined ? { categoryDescription: c.description } : {})
+  ...(c.description !== undefined ? { categoryDescription: c.description } : {}),
+  ...(c.classRange ? { minDaysPastDue: c.classRange.minDaysPastDue, maxDaysPastDue: c.classRange.maxDaysPastDue } : {})
 });
 
 export const criteriaData = (c: ProvisioningCriteria): ProvisioningCriteriaData => ({

@@ -368,7 +368,8 @@ describe('platform/capabilities boundaries (S11)', function () {
           .map((f) => f.replace(/\.sql$/, ''));
       expect(rows).to.deep.equal([
         ...['0001_journal', ...repo('kernel')].sort().map((version) => ({ schema_name: 't_alpha__kernel', version })),
-        ...[...repo('lending'), '9001_product'].sort().map((version) => ({ schema_name: 't_alpha__lending', version }))
+        ...[...repo('lending'), '9001_product'].sort().map((version) => ({ schema_name: 't_alpha__lending', version })),
+        ...repo('risk').sort().map((version) => ({ schema_name: 't_alpha__risk', version }))
       ]);
 
       // Development rollback works per capability schema.

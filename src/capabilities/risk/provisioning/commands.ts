@@ -34,8 +34,8 @@ import { defineCommand, type CommandContext } from '../../../platform/commands/d
 import { DomainRuleError } from '../../../platform/commands/errors.js';
 import { uniqueViolation } from '../../../platform/tx/index.js';
 import { findGlAccounts, glAccountNotFound, GL_ACCOUNT_TYPES, GL_ACCOUNT_USAGES, postSystemEntry } from '../../../kernel/accounting/contract.js';
-import { findProduct, listProducts, productNotFound } from '../products/store.js';
-import { entityId, idOf, nonNegativeDecimal, plainDecimal } from '../shared.js';
+import { readExposureProducts } from '../../../kernel/account/contract.js';
+import { entityId, idOf, loanProductNotFound, nonNegativeDecimal, plainDecimal } from '../shared.js';
 import { againstPrevious, classifyPositions, EXPOSURE_BASES, rangesOverlap, type ProvisionLine } from './calculate.js';
 import {
   alreadyPosted,
@@ -83,7 +83,7 @@ export const createProvisionCategory = defineCommand({
   type: 'CREATE_PROVISIONCATEGORY',
   permission: 'CREATE_PROVISIONCATEGORY',
   resource: CATEGORY,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z.object({ categoryName: z.string().trim().min(1).max(100), categoryDescription: z.string().max(300).nullish() }).strict(),
   async handle({ tx, payload, audit }) {
@@ -108,7 +108,7 @@ export const updateProvisionCategory = defineCommand({
   type: 'UPDATE_PROVISIONCATEGORY',
   permission: 'UPDATE_PROVISIONCATEGORY',
   resource: CATEGORY,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z
     .object({ categoryId: entityId, categoryName: z.string().trim().min(1).max(100).optional(), categoryDescription: z.string().max(300).nullish() })
@@ -142,12 +142,16 @@ export const deleteProvisionCategory = defineCommand({
   type: 'DELETE_PROVISIONCATEGORY',
   permission: 'DELETE_PROVISIONCATEGORY',
   resource: CATEGORY,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z.object({ categoryId: entityId }).strict(),
   async handle({ tx, payload, audit }) {
     const current = await findCategory(tx, payload.categoryId, { lock: true });
     if (!current) throw categoryNotFound(payload.categoryId);
+    if (current.classRange) {
+      // [Extension] the classification engine classes loans into it.
+      throw new DomainRuleError('error.msg.provisioningcategory.is.classification.class', `Provisioning category ${current.name} is a classification class`, current.id);
+    }
     const [use] = await tx.query<{ used: boolean }>(
       `SELECT EXISTS (SELECT 1 FROM provisioning_criteria_definition WHERE category_id = $1)
            OR EXISTS (SELECT 1 FROM provisioning_entry_line WHERE category_id = $1) AS used`,
@@ -207,7 +211,26 @@ const accountInvalid = (id: number, reason: string) =>
 async function checkDefinitions(tx: CommandContext<unknown>['tx'], definitions: readonly DefinitionInput[]): Promise<void> {
   const seen = new Set<number>();
   for (const d of definitions) {
-    if (!(await findCategory(tx, d.categoryId))) throw categoryNotFound(d.categoryId);
+    const category = await findCategory(tx, d.categoryId);
+    if (!category) throw categoryNotFound(d.categoryId);
+    // [Extension] ADR-011: the classification engine classes the loans; a definition only prices a class,
+    // so it must be one and repeat its range (a criteria cannot class loans differently from CBN 761).
+    if (!category.classRange) {
+      throw new DomainRuleError(
+        'error.msg.provisioning.criteria.category.not.a.classification.class',
+        `Provisioning category ${category.id} (${category.name}) has no days-past-due range, so no loan is classed in it`,
+        category.id
+      );
+    }
+    if (d.minAge !== category.classRange.minDaysPastDue || d.maxAge !== category.classRange.maxDaysPastDue) {
+      throw new DomainRuleError(
+        'error.msg.provisioning.criteria.range.differs.from.classification',
+        `Category ${category.name} classes loans ${category.classRange.minDaysPastDue} to ${category.classRange.maxDaysPastDue} days past due, not ${d.minAge} to ${d.maxAge}`,
+        category.id,
+        d.minAge,
+        d.maxAge
+      );
+    }
     if (seen.has(d.categoryId)) {
       throw new DomainRuleError('error.msg.provisioning.criteria.category.duplicated', `Provisioning category ${d.categoryId} is defined twice`, d.categoryId);
     }
@@ -244,7 +267,8 @@ async function checkDefinitions(tx: CommandContext<unknown>['tx'], definitions: 
 
 async function checkProducts(tx: CommandContext<unknown>['tx'], productIds: readonly number[], criteriaId?: number): Promise<number[]> {
   const ids = [...new Set(productIds)].sort((a, b) => a - b);
-  for (const id of ids) if (!(await findProduct(tx, id))) throw productNotFound(id);
+  const known = new Set((await readExposureProducts('LOAN')).map((p) => p.id));
+  for (const id of ids) if (!known.has(id)) throw loanProductNotFound(id);
   const elsewhere = await productsMappedElsewhere(tx, ids, criteriaId);
   if (elsewhere.length > 0) throw productsInOtherCriteria(elsewhere);
   return ids;
@@ -284,7 +308,7 @@ export const createProvisionCriteria = defineCommand({
   type: 'CREATE_PROVISIONCRITERIA',
   permission: 'CREATE_PROVISIONCRITERIA',
   resource: CRITERIA,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z.object({ ...criteriaFields, definitions: z.array(definitionInput).min(1).max(100) }).strict(),
   async handle(ctx) {
@@ -292,7 +316,7 @@ export const createProvisionCriteria = defineCommand({
     if ((await criteriaIdByName(tx, payload.criteriaName)) !== undefined) throw duplicateCriteria(payload.criteriaName);
     await checkDefinitions(tx, payload.definitions as DefinitionInput[]);
     // [V] Without `loanProducts`, every loan product.
-    const products = await checkProducts(tx, payload.loanProducts ?? (await listProducts(tx)).map((p) => p.id));
+    const products = await checkProducts(tx, payload.loanProducts ?? (await readExposureProducts('LOAN')).map((p) => p.id));
     let id: number;
     try {
       const [row] = await tx.query<{ id: string }>('INSERT INTO provisioning_criteria (name, exposure_basis, created_by) VALUES ($1, $2, $3) RETURNING id', [
@@ -316,7 +340,7 @@ export const updateProvisionCriteria = defineCommand({
   type: 'UPDATE_PROVISIONCRITERIA',
   permission: 'UPDATE_PROVISIONCRITERIA',
   resource: CRITERIA,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z
     .object({
@@ -401,7 +425,7 @@ export const deleteProvisionCriteria = defineCommand({
   type: 'DELETE_PROVISIONCRITERIA',
   permission: 'DELETE_PROVISIONCRITERIA',
   resource: CRITERIA,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z.object({ criteriaId: entityId }).strict(),
   async handle({ tx, payload, audit }) {
@@ -427,8 +451,8 @@ export const deleteProvisionCriteria = defineCommand({
 const ENTRY = 'provisioningentry';
 
 /** This run's own lines, computed from the loans at its date (BR-WO-04/05), set against the latest posted run before it. */
-async function computeLines(tx: CommandContext<unknown>['tx'], runDate: string, businessDate: string) {
-  const found = await positionsAt(tx, runDate, businessDate);
+async function computeLines(tx: CommandContext<unknown>['tx'], runDate: string) {
+  const found = await positionsAt(tx, runDate);
   if (!found) throw noSnapshot(runDate);
   const own = classifyPositions(found.positions, await criteriaByProduct(tx));
   const previous = await latestPosted(tx, runDate);
@@ -500,7 +524,7 @@ export const createProvisioningEntries = defineCommand({
   type: 'CREATE_PROVISIONENTRIES',
   permission: 'CREATE_PROVISIONENTRIES',
   resource: ENTRY,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z.object({ date: isoDate, createjournalentries: z.boolean().optional() }).strict(),
   // Posting always waits for a checker (FR-WO-06): a run asked to post at once is held as a whole.
@@ -513,7 +537,7 @@ export const createProvisioningEntries = defineCommand({
     if (!(await anyDefinition(tx))) throw noCriteria();
     const existing = await entryIdOn(tx, payload.date);
     if (existing !== undefined) throw entryExists(existing, payload.date);
-    const { source, previous, lines } = await computeLines(tx, payload.date, businessDate);
+    const { source, previous, lines } = await computeLines(tx, payload.date);
     const actor = actorOf(ctx);
     let id: number;
     try {
@@ -539,15 +563,15 @@ export const recreateProvisioningEntries = defineCommand({
   type: 'RECREATE_PROVISIONENTRIES',
   permission: 'RECREATE_PROVISIONENTRIES',
   resource: ENTRY,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z.object({ entryId: entityId }).strict(),
   async handle(ctx) {
-    const { tx, payload, businessDate, audit } = ctx;
+    const { tx, payload, audit } = ctx;
     const entry = await findEntry(tx, payload.entryId, { lock: true });
     if (!entry) throw entryNotFound(payload.entryId);
     if (entry.status === 'POSTED') throw alreadyPosted(entry.id);
-    const { source, previous, lines } = await computeLines(tx, entry.runDate, businessDate);
+    const { source, previous, lines } = await computeLines(tx, entry.runDate);
     await replaceLines(tx, entry.id, lines);
     const actor = actorOf(ctx);
     await tx.execute('UPDATE provisioning_entry SET source = $2, previous_entry_id = $3, modified_by = $4, modified_by_id = $5, modified_at = now() WHERE id = $1', [
@@ -566,7 +590,7 @@ export const createProvisioningJournalEntries = defineCommand({
   type: 'CREATE_PROVISIONJOURNALENTRIES',
   permission: 'CREATE_PROVISIONJOURNALENTRIES',
   resource: ENTRY,
-  capability: 'lending',
+  capability: 'risk',
   idempotency: 'optional',
   schema: z.object({ entryId: entityId }).strict(),
   requiresChecker: () => Promise.resolve(true),

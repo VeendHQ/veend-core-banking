@@ -12,6 +12,8 @@
  *   lifecycle and transaction commands hand their results to the account kernel's `applyEvent`.
  * - Loans (05-modules/loan-lifecycle.md): the read model's data (`readLoan`, `readLoans`), and the loan's
  *   custom fields for `/datatables` (`readLoanAttributes`, `readLoanDatatableQuery`).
+ * - Loans are an exposure kind for Credit risk's classification engine (kernel `registerExposureSource`,
+ *   loans/exposure.ts); provisioning lives in Credit risk (src/capabilities/risk).
  */
 
 import './register.js';
@@ -24,20 +26,6 @@ import { findLoan, findTransactionByExternalId } from './loans/store.js';
 import { loanIdByExternalId, loanView, loanViews, type LoanView, type LoanViewOptions } from './loans/view.js';
 import { activeLoansSummary, agingDetail, type ActiveLoansSummaryParams, type ReportResult } from './loans/snapshots.js';
 import { findBucket, findRange, listBuckets, listRanges, tagHistory, type DelinquencyBucket, type DelinquencyRange, type DelinquencyTag } from './delinquency/store.js';
-import {
-  findCategory,
-  findCriteria,
-  findEntry,
-  listCategories,
-  listCriteria,
-  listEntries,
-  queryLines,
-  type LineQuery,
-  type ProvisionCategory,
-  type ProvisioningCriteria,
-  type ProvisioningEntry,
-  type StoredLine
-} from './provisioning/store.js';
 
 export { chargeAmount, ChargeCalculationError, type ChargeBase, type ChargeTerms } from './charges/calculator.js';
 export {
@@ -77,26 +65,6 @@ export { LENDING_COMMANDS } from './register.js';
 export { arrearsOf, installmentOutstanding, overlaps, rangeFor, type Arrears, type ArrearsSettings, type DelinquencyRangeBand } from './engine/arrears.js';
 export type { DelinquencyBucket, DelinquencyRange, DelinquencyTag } from './delinquency/store.js';
 export { isNonPerforming } from './loans/npa.js';
-export {
-  againstPrevious,
-  classifyPositions,
-  definitionFor,
-  EXPOSURE_BASES,
-  exposureOf,
-  lineKey,
-  provisionLines,
-  rangesOverlap,
-  reservedFor,
-  type CriteriaTerms,
-  type ExposureBasis,
-  type LineKey,
-  type LoanPosition,
-  type PreviousLine,
-  type ProvisionLine,
-  type ProvisioningDefinition
-} from './provisioning/calculate.js';
-export type { CriteriaDefinition, LineQuery, ProvisionCategory, ProvisioningCriteria, ProvisioningEntry, StoredLine } from './provisioning/store.js';
-export { categoryNotFound, criteriaNotFound, entryNotFound } from './provisioning/store.js';
 export { integrityIssues, type IntegrityIssue } from './engine/integrity.js';
 export {
   installmentHolding,
@@ -241,29 +209,3 @@ export const readAgingDetail = (tenantKey: string, params: { officeId: number; b
 export const readActiveLoansSummary = (tenantKey: string, params: ActiveLoansSummaryParams): Promise<ReportResult> =>
   lendingRead(tenantKey, (tx) => activeLoansSummary(tx, params));
 
-export const readProvisionCategories = (tenantKey: string): Promise<ProvisionCategory[]> => lendingRead(tenantKey, listCategories);
-
-export const readProvisionCategory = (tenantKey: string, id: number): Promise<ProvisionCategory | undefined> => lendingRead(tenantKey, (tx) => findCategory(tx, id));
-
-export const readProvisioningCriteriaList = (tenantKey: string): Promise<ProvisioningCriteria[]> => lendingRead(tenantKey, listCriteria);
-
-export const readProvisioningCriteria = (tenantKey: string, id: number): Promise<ProvisioningCriteria | undefined> =>
-  lendingRead(tenantKey, (tx) => findCriteria(tx, id));
-
-/** The provisioning criteria template: every category, and the loan products not yet in a criteria. */
-export const readProvisioningTemplate = (tenantKey: string): Promise<{ categories: ProvisionCategory[]; products: { id: number; name: string }[] }> =>
-  lendingRead(tenantKey, async (tx) => {
-    const mapped = new Set((await listCriteria(tx)).flatMap((c) => c.products.map((p) => p.id)));
-    return {
-      categories: await listCategories(tx),
-      products: (await listProducts(tx)).filter((p) => !mapped.has(p.id)).map((p) => ({ id: p.id, name: p.name }))
-    };
-  });
-
-export const readProvisioningEntries = (tenantKey: string, page: { offset: number; limit: number }): Promise<{ total: number; items: ProvisioningEntry[] }> =>
-  lendingRead(tenantKey, (tx) => listEntries(tx, page));
-
-export const readProvisioningEntry = (tenantKey: string, id: number): Promise<ProvisioningEntry | undefined> => lendingRead(tenantKey, (tx) => findEntry(tx, id));
-
-export const readProvisioningLines = (tenantKey: string, query: LineQuery): Promise<{ total: number; items: StoredLine[] }> =>
-  lendingRead(tenantKey, (tx) => queryLines(tx, query));

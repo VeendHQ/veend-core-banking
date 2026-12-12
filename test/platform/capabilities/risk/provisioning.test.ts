@@ -33,7 +33,7 @@ import {
   type LoanPosition,
   type PreviousLine,
   type ProvisionLine
-} from '../../../../src/capabilities/lending/contract.js';
+} from '../../../../src/capabilities/risk/contract.js';
 import { profileNamed } from '../../../../src/config/profiles.js';
 import { installCob } from '../../../../src/jobs/cob.js';
 import { readBusinessDates } from '../../../../src/platform/business-date/index.js';
@@ -70,7 +70,10 @@ const CBN: CriteriaTerms = {
     { categoryId: 5, minAge: 91, maxAge: 99999, percentage: '100', liabilityAccountId: ALLOWANCE, expenseAccountId: EXPENSE }
   ]
 };
+/** The CBN class of a day count, as the classification engine's seeded classes give it (0: none). */
+const classOf = (days: number) => CBN.definitions.find((d) => d.minAge <= days && days <= d.maxAge)?.categoryId ?? 0;
 const position = (o: Partial<LoanPosition> & { daysPastDue: number }): LoanPosition => ({
+  categoryId: classOf(o.daysPastDue),
   loanCount: 1,
   officeId: 1,
   currency: 'NGN',
@@ -82,7 +85,7 @@ const position = (o: Partial<LoanPosition> & { daysPastDue: number }): LoanPosit
 });
 const asPrevious = (lines: readonly ProvisionLine[]): PreviousLine[] => lines.filter((l) => l.reserved.isPositive()).map((l) => ({ ...l }));
 
-describe('capabilities/lending provisioning (P4)', function () {
+describe('capabilities/risk provisioning (P4)', function () {
   describe('the calculation', function () {
     it('puts each loan in the CBN category of its days past due, at the band edges (BR-WO-04)', function () {
       const days = [0, 1, 30, 31, 60, 61, 90, 91, 4000];
@@ -222,7 +225,7 @@ describe('capabilities/lending provisioning (P4)', function () {
       const result = await scheduler.catchUp(TENANT);
       expect(result.stopped ?? 'CAUGHT_UP', JSON.stringify(result)).to.not.equal('FAILED');
     };
-    const owner = <T>(capability: 'kernel' | 'lending', fn: (tx: TxHandle) => Promise<T>) => withTenantTx(TENANT, () => withCapability(capability, fn));
+    const owner = <T>(capability: 'kernel' | 'lending' | 'risk', fn: (tx: TxHandle) => Promise<T>) => withTenantTx(TENANT, () => withCapability(capability, fn));
     /** The allowance account's balance (credit positive) and the trial balance. */
     const ledger = () =>
       owner('kernel', async (tx) => {
@@ -345,17 +348,22 @@ describe('capabilities/lending provisioning (P4)', function () {
         res = await admin.put(`/provisioningcategory/${id}`, { categoryname: 'WATCH_LIST' }).expect(200);
         expect(res.body.changes).to.deep.equal({ categoryname: 'WATCH_LIST' });
         res = await admin.delete('/provisioningcategory/1').expect(403);
-        expect(firstCode(res)).to.equal('error.msg.provisioningcategory.cannot.be.deleted.it.is.already.used.in.loanproduct');
+        expect(firstCode(res)).to.equal('error.msg.provisioningcategory.is.classification.class');
         await admin.delete(`/provisioningcategory/${id}`).expect(200);
         res = await admin.delete(`/provisioningcategory/${id}`).expect(404);
         expect(firstCode(res)).to.equal('error.msg.provisioning.id.invalid');
       });
 
-      it('refuses criteria that overlap, reuse a product, or name the wrong accounts', async function () {
-        const def = (o: object = {}) => ({ categoryId: 1, minAge: 0, maxAge: 30, provisioningPercentage: 2, liabilityAccount: ALLOWANCE, expenseAccount: EXPENSE, ...o });
+      it('refuses criteria that class loans differently, reuse a product, or name the wrong accounts', async function () {
+        const def = (o: object = {}) => ({ categoryId: 2, minAge: 1, maxAge: 30, provisioningPercentage: 2, liabilityAccount: ALLOWANCE, expenseAccount: EXPENSE, ...o });
         const criteria = (o: object = {}) => ({ criteriaName: 'Finance company', locale: 'en', loanProducts: [{ id: 1 }], definitions: [def()], ...o });
-        let res = await admin.post('/provisioningcriteria', criteria({ definitions: [def(), def({ categoryId: 2, minAge: 30, maxAge: 60 })] })).expect(404);
-        expect(firstCode(res)).to.equal('error.msg.provisioning.criteria.definitions.are.overlapping');
+        // ADR-011: a definition prices a classification class and must repeat its range.
+        let res = await admin.post('/provisioningcriteria', criteria({ definitions: [def({ minAge: 0, maxAge: 30 })] })).expect(403);
+        expect(firstCode(res)).to.equal('error.msg.provisioning.criteria.range.differs.from.classification');
+        const custom = (await admin.post('/provisioningcategory', { categoryname: 'RESTRUCTURED' }).expect(200)).body.resourceId as number;
+        res = await admin.post('/provisioningcriteria', criteria({ definitions: [def({ categoryId: custom, minAge: 31, maxAge: 60 })] })).expect(403);
+        expect(firstCode(res)).to.equal('error.msg.provisioning.criteria.category.not.a.classification.class');
+        await admin.delete(`/provisioningcategory/${custom}`).expect(200);
         res = await admin.post('/provisioningcriteria', criteria({ definitions: [def({ liabilityAccount: 3 })] })).expect(403);
         expect(firstCode(res)).to.equal('error.msg.provisioning.criteria.account.invalid');
         res = await admin.post('/provisioningcriteria', criteria({ definitions: [def({ expenseAccount: ALLOWANCE })] })).expect(403);
@@ -406,22 +414,26 @@ describe('capabilities/lending provisioning (P4)', function () {
         await travelTo(addDays(firstDue, 10));
       });
 
-      it('drafts a live run on the business date: one loan performing, one passing and watching', async function () {
-        first = await run(addDays(firstDue, 10));
+      it('drafts a run from the last close of business: one loan performing, one passing and watching', async function () {
+        // The business date has no classification snapshot until its own close of business.
+        const res = await admin.post('/provisioningentries', { date: addDays(firstDue, 10), ...dated }).expect(403);
+        expect(firstCode(res)).to.equal('error.msg.provisioningentry.no.cob.snapshot.for.date');
+        first = await run(addDays(firstDue, 9));
         const entry = (await admin.get(`/provisioningentries/${first}`).expect(200)).body;
-        expect(entry).to.include({ id: first, journalEntry: false, status: 'DRAFT', source: 'LIVE', createdUser: 'SERVICE:ops' });
-        expect(iso(entry.createdDate)).to.equal(addDays(firstDue, 10));
+        expect(entry).to.include({ id: first, journalEntry: false, status: 'DRAFT', source: 'SNAPSHOT', createdUser: 'SERVICE:ops' });
+        expect(iso(entry.createdDate)).to.equal(addDays(firstDue, 9));
         const want = await expected([current, late]);
         const got = await lines(first);
         expect(got.map((l) => [l.categoryId, l.amountreserved, l.previousAmount, l.deltaAmount, l.loanCount])).to.deep.equal(
           [...want].sort(([a], [b]) => a - b).map(([c, r]) => [c, r, 0, r, 1])
         );
         expect(got.map((l) => l.categoryName)).to.deep.equal(['PERFORMING', 'PASS_AND_WATCH']);
-        expect(got[1]!.overdueInDays).to.equal(10);
+        // Days past due as of the run date (the COB date), a day fewer than GET /loans shows the next morning.
+        expect(got[1]!.overdueInDays).to.equal(9);
         expect(entry.reservedAmount).to.equal(Number(got.reduce((s, l) => s + l.amountreserved, 0).toFixed(2)));
         // One run per date.
-        const res = await admin.post('/provisioningentries', { date: addDays(firstDue, 10), ...dated }).expect(404);
-        expect(firstCode(res)).to.equal('error.msg.provisioningentry.already.exists.for.this.date');
+        const again = await admin.post('/provisioningentries', { date: addDays(firstDue, 9), ...dated }).expect(404);
+        expect(firstCode(again)).to.equal('error.msg.provisioningentry.already.exists.for.this.date');
         expect((await ledger()).allowance).to.equal(0);
       });
 
@@ -480,7 +492,7 @@ describe('capabilities/lending provisioning (P4)', function () {
         expect((await admin.get(`/provisioningentries/${older}`).expect(200)).body.modifiedUser).to.equal('SERVICE:controller');
 
         const gone = addDays(firstDue, 30);
-        await owner('lending', (tx) => tx.execute('DELETE FROM rpt_loan_snapshot WHERE cob_date = $1', [gone]));
+        await owner('risk', (tx) => tx.execute('DELETE FROM classification_run WHERE cob_date = $1', [gone]));
         res = await admin.post('/provisioningentries', { date: gone, ...dated }).expect(403);
         expect(firstCode(res)).to.equal('error.msg.provisioningentry.no.cob.snapshot.for.date');
 
@@ -492,6 +504,7 @@ describe('capabilities/lending provisioning (P4)', function () {
       it('releases a written-off loan’s allowance (BR-WO-05)', async function () {
         const date = addDays(firstDue, 41);
         await admin.post(`/loans/${late}/transactions?command=writeoff`, { transactionDate: date, note: 'Uncollectable', ...dated }).expect(200);
+        await travelTo(addDays(date, 1));
         const third = await run(date);
         const got = await lines(third);
         const releases = got.filter((l) => l.loanCount === 0);

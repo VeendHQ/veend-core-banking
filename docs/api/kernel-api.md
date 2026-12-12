@@ -12,19 +12,20 @@ The kernel API is frozen since gate G3 (ADR-011, "Kernel API freeze"). CI runs `
   and the next minor version.
 - Either way: regenerate this report in the same change, bump the version below and add a changelog line.
 
-**Version:** 1.2.0
+**Version:** 1.3.0
 
 ## Changelog
 
 | Version | Date | Change |
 |---|---|---|
+| 1.3.0 | 2026-12-12 | Additive (P4): `registerExposureSource`, `readExposure`, `readExposureProducts`, `exposureKinds`, `Exposure`, `ExposureProduct`, `ExposureSource` (account): the capability owning an account kind publishes its credit exposure, which Credit risk's classification engine reads under the owner's role |
 | 1.2.0 | 2026-12-12 | Additive (P4): `postSystemEntry`, `SystemEntryRequest`, `ManualEntryRequest`, `ManualLine` (accounting): a system journal entry to explicit GL accounts, for provisioning runs |
 | 1.1.0 | 2026-12-11 | Additive (P4): `listAccountIds` (account), the populations close of business walks |
 | 1.0.0 | 2026-12-11 | Frozen at G3: account, interest, accounting, schedule, organisation, clients, attributes |
 
 ## account (`src/kernel/account/contract.ts`)
 
-54 exports.
+61 exports.
 
 ```ts
 // Account from src/kernel/account/engine.ts
@@ -159,6 +160,37 @@ class EngineRegistry {
   unregister: (kind: AccountKind) => void;
 }
 
+// Exposure from src/kernel/account/exposure.ts
+interface Exposure {
+    kind: AccountKind;
+    accountId: number;
+    productId: number;
+    officeId: number;
+    currency: string;
+    daysPastDue: number;
+    principalOutstanding: Money;
+    totalOutstanding: Money;
+    pastDue: Money;
+    npa: boolean;
+}
+
+// exposureKinds from src/kernel/account/exposure.ts
+function exposureKinds(): AccountKind[];
+
+// ExposureProduct from src/kernel/account/exposure.ts
+interface ExposureProduct {
+    id: number;
+    name: string;
+}
+
+// ExposureSource from src/kernel/account/exposure.ts
+interface ExposureSource {
+    kind: AccountKind;
+    capability: Capability;
+    read(tx: TxHandle, accountId: number, asOf: string): Promise<Exposure | undefined>;
+    products(tx: TxHandle): Promise<ExposureProduct[]>;
+}
+
 // findAccount from src/kernel/account/accounts.ts
 function findAccount<T = unknown>(tx: TxHandle, ref: AccountRef, options?: { lock?: boolean; }): Promise<Account<T> | undefined>;
 
@@ -258,6 +290,12 @@ const readAccount: <T = unknown>(tenantKey: string, ref: AccountRef) => Promise<
 // readAccountBalances from src/kernel/account/contract.ts
 const readAccountBalances: (tenantKey: string, ref: AccountRef, currency: string) => Promise<Map<string, Money>>;
 
+// readExposure from src/kernel/account/exposure.ts
+function readExposure(kind: AccountKind, accountId: number, asOf: string): Promise<Exposure | undefined>;
+
+// readExposureProducts from src/kernel/account/exposure.ts
+function readExposureProducts(kind: AccountKind): Promise<ExposureProduct[]>;
+
 // readHolds from src/kernel/account/contract.ts
 const readHolds: (tenantKey: string, ref: AccountRef, options?: { activeOn?: string; }) => Promise<Hold[]>;
 
@@ -276,6 +314,9 @@ interface Reconciliation {
     components: Money;
     matches: boolean;
 }
+
+// registerExposureSource from src/kernel/account/exposure.ts
+function registerExposureSource(source: ExposureSource): void;
 
 // releaseHold from src/kernel/account/holds.ts
 function releaseHold(ctx: AccountContext, holdId: number): Promise<Hold>;

@@ -7,7 +7,7 @@
 
 import { commandRegistry, type AnyCommandDefinition } from '../../platform/commands/define.js';
 import { registerGlAccountUser, registerGlMappingSource } from '../../kernel/accounting/contract.js';
-import { productEngines } from '../../kernel/account/contract.js';
+import { productEngines, registerExposureSource } from '../../kernel/account/contract.js';
 import { loanEngine } from './engine/engine.js';
 import { CHARGE_COMMANDS } from './charges/commands.js';
 import { LOAN_PRODUCT_COMMANDS } from './products/commands.js';
@@ -18,7 +18,7 @@ import { LOAN_DATATABLE_COMMANDS } from './loans/datatables.js';
 import { LOAN_COB } from './loans/cob.js';
 import { DELINQUENCY_COMMANDS } from './delinquency/commands.js';
 import { classifyLoan } from './delinquency/classify.js';
-import { PROVISIONING_COMMANDS } from './provisioning/commands.js';
+import { loanExposure, loanExposureProducts } from './loans/exposure.js';
 
 /**
  * A loan command closes its loan's lagging COB dates first (inline COB, FR-COB-05), and when it has run
@@ -41,7 +41,6 @@ export const LENDING_COMMANDS = [
   ...CHARGE_COMMANDS,
   ...LOAN_PRODUCT_COMMANDS,
   ...DELINQUENCY_COMMANDS,
-  ...PROVISIONING_COMMANDS,
   ...[...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS, releaseIntegrityHold].map(forLoan),
   ...LOAN_DATATABLE_COMMANDS
 ];
@@ -59,14 +58,7 @@ registerGlAccountUser({
   }
 });
 
-registerGlAccountUser({
-  name: 'provisioning criteria',
-  capability: 'lending',
-  async uses(tx, glAccountId) {
-    const [row] = await tx.query('SELECT 1 FROM provisioning_criteria_definition WHERE liability_account_id = $1 OR expense_account_id = $1 LIMIT 1', [glAccountId]);
-    return Boolean(row);
-  }
-});
+registerExposureSource({ kind: 'LOAN', capability: 'lending', read: loanExposure, products: loanExposureProducts });
 
 registerGlMappingSource({
   productType: 'LOAN',

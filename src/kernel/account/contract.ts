@@ -60,6 +60,15 @@ export {
 } from './accounts.js';
 export { availableBalance, findHold, listHolds, placeHold, releaseHold, type Hold, type PlaceHoldInput } from './holds.js';
 export { accountStatement, reconcileAccount, type Reconciliation, type Statement, type StatementLine } from './statements.js';
+export {
+  exposureKinds,
+  readExposure,
+  readExposureProducts,
+  registerExposureSource,
+  type Exposure,
+  type ExposureProduct,
+  type ExposureSource
+} from './exposure.js';
 
 export const readAccount = <T = unknown>(tenantKey: string, ref: AccountRef): Promise<Account<T> | undefined> =>
   kernelRead(tenantKey, (tx) => findAccount<T>(tx, ref));

@@ -1,17 +1,23 @@
 /**
- * Provisioning categories, criteria and runs (migration capability/lending/0012_provisioning.sql).
+ * Provisioning categories, criteria and runs (tables from capability/lending/0012_provisioning.sql, moved
+ * to Credit risk by capability/risk/0001_classification.sql). A run's loans are the classification
+ * snapshot's (classification/store.ts): each loan's class and exposures as of the run date, never
+ * recomputed here. Loan product names come from lending through the kernel (`readExposureProducts`).
  */
 
 import { DataIntegrityViolationError, DomainRuleError, EntityNotFoundError } from '../../../platform/commands/errors.js';
 import { Money } from '../../../platform/money/index.js';
 import type { BindValue, TxHandle } from '../../../platform/tx/index.js';
-import { LOAN_POSITIONS_SQL } from '../loans/snapshots.js';
+import { readExposureProducts } from '../../../kernel/account/contract.js';
+import { snapshotComplete } from '../classification/store.js';
 import type { CriteriaTerms, ExposureBasis, LoanPosition, PreviousLine, ProvisionLine } from './calculate.js';
 
 export interface ProvisionCategory {
   id: number;
   name: string;
   description?: string;
+  /** [Extension] A classification class's inclusive days-past-due range (classification/store.ts). */
+  classRange?: { minDaysPastDue: number; maxDaysPastDue: number };
 }
 
 export interface CriteriaDefinition {
@@ -126,7 +132,7 @@ export const alreadyPosted = (id: number): DomainRuleError =>
 export const noSnapshot = (date: string): DomainRuleError =>
   new DomainRuleError(
     'error.msg.provisioningentry.no.cob.snapshot.for.date',
-    `There is no close-of-business snapshot for ${date}: a run is for the business date or a date whose COB snapshot is kept`,
+    `There is no classification snapshot for ${date}: a run is for a date whose close of business has run and whose snapshot is kept`,
     date
   );
 
@@ -138,16 +144,25 @@ interface CategoryRow {
   id: string;
   name: string;
   description: string | null;
+  min_days_past_due: number | null;
+  max_days_past_due: number | null;
 }
 
-const category = (r: CategoryRow): ProvisionCategory => ({ id: Number(r.id), name: r.name, ...(r.description !== null ? { description: r.description } : {}) });
+const category = (r: CategoryRow): ProvisionCategory => ({
+  id: Number(r.id),
+  name: r.name,
+  ...(r.description !== null ? { description: r.description } : {}),
+  ...(r.min_days_past_due !== null && r.max_days_past_due !== null ? { classRange: { minDaysPastDue: r.min_days_past_due, maxDaysPastDue: r.max_days_past_due } } : {})
+});
+
+const CATEGORY_COLUMNS = 'id, name, description, min_days_past_due, max_days_past_due';
 
 export async function listCategories(tx: TxHandle): Promise<ProvisionCategory[]> {
-  return (await tx.query<CategoryRow>('SELECT id, name, description FROM provision_category ORDER BY id')).map(category);
+  return (await tx.query<CategoryRow>(`SELECT ${CATEGORY_COLUMNS} FROM provision_category ORDER BY id`)).map(category);
 }
 
 export async function findCategory(tx: TxHandle, id: number, options: { lock?: boolean } = {}): Promise<ProvisionCategory | undefined> {
-  const [row] = await tx.query<CategoryRow>(`SELECT id, name, description FROM provision_category WHERE id = $1${options.lock ? ' FOR UPDATE' : ''}`, [id]);
+  const [row] = await tx.query<CategoryRow>(`SELECT ${CATEGORY_COLUMNS} FROM provision_category WHERE id = $1${options.lock ? ' FOR UPDATE' : ''}`, [id]);
   return row ? category(row) : undefined;
 }
 
@@ -209,16 +224,21 @@ async function definitionsOf(tx: TxHandle, criteriaIds: readonly number[]): Prom
   return out;
 }
 
+/** Loan product names by id, from lending through the kernel. */
+export async function loanProductNames(): Promise<Map<number, string>> {
+  return new Map((await readExposureProducts('LOAN')).map((p) => [p.id, p.name]));
+}
+
 async function productsOf(tx: TxHandle, criteriaIds: readonly number[]): Promise<Map<number, { id: number; name: string }[]>> {
-  const rows = await tx.query<{ criteria_id: string; id: string; name: string }>(
-    `SELECT m.criteria_id, p.id, p.name FROM provisioning_criteria_product m JOIN loan_product p ON p.id = m.product_id
-      WHERE m.criteria_id = ANY($1::bigint[]) ORDER BY m.criteria_id, p.id`,
+  const rows = await tx.query<{ criteria_id: string; product_id: string }>(
+    `SELECT criteria_id, product_id FROM provisioning_criteria_product WHERE criteria_id = ANY($1::bigint[]) ORDER BY criteria_id, product_id`,
     [criteriaIds.map(String)]
   );
+  const names = rows.length > 0 ? await loanProductNames() : new Map<number, string>();
   const out = new Map<number, { id: number; name: string }[]>();
   for (const r of rows) {
     const list = out.get(Number(r.criteria_id)) ?? [];
-    list.push({ id: Number(r.id), name: r.name });
+    list.push({ id: Number(r.product_id), name: names.get(Number(r.product_id)) ?? '' });
     out.set(Number(r.criteria_id), list);
   }
   return out;
@@ -297,66 +317,40 @@ export async function anyDefinition(tx: TxHandle): Promise<boolean> {
 // ---------------------------------------------------------------------------------------- positions
 
 /**
- * The active loans of mapped products at `runDate`, grouped by office, currency, product and days past
- * due: from the COB snapshot of `runDate` (the state at its close), or, when `runDate` is the business
- * date, the loans as they stand. Undefined when a past date has no snapshot.
- *
- * Days past due are the run date less the oldest overdue instalment's due date (0 when none is overdue),
- * Fineract's provisioning age.
+ * The active loans of mapped products at `runDate`, from the classification snapshot of that COB date,
+ * grouped by office, currency, product, class and days past due. Undefined when the date has no complete
+ * snapshot (its close of business has not run, or the snapshot was pruned).
  */
-export async function positionsAt(
-  tx: TxHandle,
-  runDate: string,
-  businessDate: string
-): Promise<{ source: 'SNAPSHOT' | 'LIVE'; positions: LoanPosition[] } | undefined> {
-  let from: string;
-  let params: BindValue[];
-  let source: 'SNAPSHOT' | 'LIVE';
-  if (runDate >= businessDate) {
-    from = `(${LOAN_POSITIONS_SQL}) p`;
-    params = [businessDate];
-    source = 'LIVE';
-  } else {
-    const [found] = await tx.query<{ found: boolean }>('SELECT EXISTS (SELECT 1 FROM rpt_loan_snapshot WHERE cob_date = $1) AS found', [runDate]);
-    if (!found!.found) {
-      // A tenant with no loans has no snapshot rows either: nothing to provision, not an error.
-      const [any] = await tx.query<{ found: boolean }>("SELECT EXISTS (SELECT 1 FROM loan WHERE disbursed_on IS NOT NULL AND disbursed_on <= $1) AS found", [runDate]);
-      if (any!.found) return undefined;
-      return { source: 'SNAPSHOT', positions: [] };
-    }
-    from = '(SELECT * FROM rpt_loan_snapshot WHERE cob_date = $1::date) p';
-    params = [runDate];
-    source = 'SNAPSHOT';
-  }
+export async function positionsAt(tx: TxHandle, runDate: string): Promise<{ source: 'SNAPSHOT'; positions: LoanPosition[] } | undefined> {
+  if (!(await snapshotComplete(tx, runDate))) return undefined;
   const rows = await tx.query<{
     office_id: string;
     currency_code: string;
     product_id: string;
+    category_id: string;
     dpd: number;
     loans: string;
     principal: string;
     total: string;
     past_due: string;
   }>(
-    `SELECT p.office_id, p.currency_code, p.product_id,
-            CASE WHEN p.overdue_since IS NOT NULL AND p.overdue_since < $2::date THEN $2::date - p.overdue_since ELSE 0 END AS dpd,
-            count(*) AS loans,
-            sum(p.principal_outstanding) AS principal,
-            sum(p.principal_outstanding + p.interest_outstanding + p.fee_outstanding + p.penalty_outstanding) AS total,
-            sum(p.principal_overdue + p.interest_overdue + p.fee_overdue + p.penalty_overdue) AS past_due
-       FROM ${from}
-      WHERE p.product_id IN (SELECT product_id FROM provisioning_criteria_product)
-      GROUP BY 1, 2, 3, 4
-      ORDER BY 1, 2, 3, 4`,
-    [...params, runDate]
+    `SELECT s.office_id, s.currency_code, s.product_id, s.category_id, s.days_past_due AS dpd, count(*) AS loans,
+            sum(s.principal_outstanding) AS principal, sum(s.total_outstanding) AS total, sum(s.past_due) AS past_due
+       FROM classification_snapshot s
+      WHERE s.cob_date = $1 AND s.account_kind = 'LOAN' AND s.category_id IS NOT NULL
+        AND s.product_id IN (SELECT product_id FROM provisioning_criteria_product)
+      GROUP BY 1, 2, 3, 4, 5
+      ORDER BY 1, 2, 3, 4, 5`,
+    [runDate]
   );
   return {
-    source,
+    source: 'SNAPSHOT',
     positions: rows.map((r) => ({
       loanCount: Number(r.loans),
       officeId: Number(r.office_id),
       currency: r.currency_code,
       productId: Number(r.product_id),
+      categoryId: Number(r.category_id),
       daysPastDue: r.dpd,
       principalOutstanding: Money.fromDb(r.principal, r.currency_code),
       totalOutstanding: Money.fromDb(r.total, r.currency_code),
@@ -439,7 +433,6 @@ interface LineRow {
   office_name: string;
   currency_code: string;
   product_id: string;
-  product_name: string;
   category_id: string;
   category_name: string;
   liability_account_id: string;
@@ -462,19 +455,18 @@ interface LineRow {
 
 const LINE_FROM = `provisioning_entry_line l
   JOIN office o ON o.id = l.office_id
-  JOIN loan_product p ON p.id = l.product_id
   JOIN provision_category c ON c.id = l.category_id
   JOIN gl_account la ON la.id = l.liability_account_id
   JOIN gl_account ea ON ea.id = l.expense_account_id`;
 
-const LINE_COLUMNS = `l.entry_id, l.office_id, o.name AS office_name, l.currency_code, l.product_id, p.name AS product_name,
+const LINE_COLUMNS = `l.entry_id, l.office_id, o.name AS office_name, l.currency_code, l.product_id,
   l.category_id, c.name AS category_name, l.liability_account_id, la.gl_code AS liability_code, la.name AS liability_name,
   l.expense_account_id, ea.gl_code AS expense_code, ea.name AS expense_name, l.criteria_id, l.exposure_basis, l.provision_pct,
   l.loan_count, l.overdue_days, l.exposure, l.reserved, l.previous, l.delta, l.journal_entry_id`;
 
 const LINE_ORDER = 'l.entry_id, l.office_id, l.currency_code, l.product_id, l.category_id, l.liability_account_id, l.expense_account_id';
 
-const line = (r: LineRow): StoredLine => {
+const line = (r: LineRow, names: ReadonlyMap<number, string>): StoredLine => {
   const money = (v: string) => Money.fromDb(v, r.currency_code);
   return {
     entryId: Number(r.entry_id),
@@ -482,7 +474,7 @@ const line = (r: LineRow): StoredLine => {
     officeName: r.office_name,
     currency: r.currency_code,
     productId: Number(r.product_id),
-    productName: r.product_name,
+    productName: names.get(Number(r.product_id)) ?? '',
     categoryId: Number(r.category_id),
     categoryName: r.category_name,
     liabilityAccountId: Number(r.liability_account_id),
@@ -503,7 +495,9 @@ const line = (r: LineRow): StoredLine => {
 };
 
 export async function entryLines(tx: TxHandle, entryId: number): Promise<StoredLine[]> {
-  return (await tx.query<LineRow>(`SELECT ${LINE_COLUMNS} FROM ${LINE_FROM} WHERE l.entry_id = $1 ORDER BY ${LINE_ORDER}`, [entryId])).map(line);
+  const rows = await tx.query<LineRow>(`SELECT ${LINE_COLUMNS} FROM ${LINE_FROM} WHERE l.entry_id = $1 ORDER BY ${LINE_ORDER}`, [entryId]);
+  const names = rows.length > 0 ? await loanProductNames() : new Map<number, string>();
+  return rows.map((r) => line(r, names));
 }
 
 export interface LineQuery {
@@ -535,7 +529,8 @@ export async function queryLines(tx: TxHandle, q: LineQuery): Promise<{ total: n
       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, q.limit, q.offset]
   );
-  return { total: Number(count!.total), items: rows.map(line) };
+  const names = rows.length > 0 ? await loanProductNames() : new Map<number, string>();
+  return { total: Number(count!.total), items: rows.map((r) => line(r, names)) };
 }
 
 /** A posted run's lines as the next run's previous figures (lines with an allowance only). */

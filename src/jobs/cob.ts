@@ -17,6 +17,7 @@ import { CobRunner, CobScheduler, installInlineCob } from '../platform/cob/index
 export async function loadCobRegistrations(profile: DeploymentProfile = activeProfile()): Promise<void> {
   await import('../kernel/accounting/contract.js');
   if (capabilityEnabled('lending', profile)) await import('../capabilities/lending/contract.js');
+  if (capabilityEnabled('risk', profile)) await import('../capabilities/risk/contract.js');
 }
 
 export async function installCob(profile: DeploymentProfile = activeProfile()): Promise<void> {

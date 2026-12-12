@@ -55,6 +55,7 @@ export {
   closedUntil,
   journalEntryNotFound,
   post,
+  postSystemEntry,
   POSTING_EVENTS,
   type LendingPostingEvent,
   POSTING_PARTS,
@@ -73,7 +74,10 @@ export {
   type PostingPartName,
   type PostingRequest,
   type ProductGlMapping,
-  type ReverseOptions
+  type ManualEntryRequest,
+  type ManualLine,
+  type ReverseOptions,
+  type SystemEntryRequest
 } from './posting.js';
 
 export const readGlAccounts = (tenantKey: string, query?: GlAccountQuery): Promise<GlAccount[]> => kernelRead(tenantKey, (tx) => listGlAccounts(tx, query));

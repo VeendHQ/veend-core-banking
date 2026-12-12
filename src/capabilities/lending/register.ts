@@ -18,6 +18,7 @@ import { LOAN_DATATABLE_COMMANDS } from './loans/datatables.js';
 import { LOAN_COB } from './loans/cob.js';
 import { DELINQUENCY_COMMANDS } from './delinquency/commands.js';
 import { classifyLoan } from './delinquency/classify.js';
+import { PROVISIONING_COMMANDS } from './provisioning/commands.js';
 
 /**
  * A loan command closes its loan's lagging COB dates first (inline COB, FR-COB-05), and when it has run
@@ -40,6 +41,7 @@ export const LENDING_COMMANDS = [
   ...CHARGE_COMMANDS,
   ...LOAN_PRODUCT_COMMANDS,
   ...DELINQUENCY_COMMANDS,
+  ...PROVISIONING_COMMANDS,
   ...[...LOAN_COMMANDS, ...LOAN_TRANSACTION_COMMANDS, releaseIntegrityHold].map(forLoan),
   ...LOAN_DATATABLE_COMMANDS
 ];
@@ -53,6 +55,15 @@ registerGlAccountUser({
   capability: 'lending',
   async uses(tx, glAccountId) {
     const [row] = await tx.query('SELECT 1 FROM loan_product_gl_mapping WHERE gl_account_id = $1 LIMIT 1', [glAccountId]);
+    return Boolean(row);
+  }
+});
+
+registerGlAccountUser({
+  name: 'provisioning criteria',
+  capability: 'lending',
+  async uses(tx, glAccountId) {
+    const [row] = await tx.query('SELECT 1 FROM provisioning_criteria_definition WHERE liability_account_id = $1 OR expense_account_id = $1 LIMIT 1', [glAccountId]);
     return Boolean(row);
   }
 });

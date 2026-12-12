@@ -591,6 +591,28 @@ export interface ManualEntryRequest {
  * given, not merged, as Fineract keeps them.
  */
 export async function postManual(ctx: PostingContext, request: ManualEntryRequest): Promise<PostedEntry> {
+  return postExplicit(ctx, request, { event: 'MANUAL', manual: true });
+}
+
+/**
+ * A system journal entry to explicit GL accounts (kernel API 1.2.0): what a capability posts when the
+ * accounts come from its own configuration rather than a product's role mappings, such as provisioning
+ * (writeoff-provisioning FR-WO-06), whose criteria name a liability and an expense account per category.
+ *
+ * The checks are a manual entry's, in its order, except that an account need not allow manual entries:
+ * the date (not future, not closed), at least one debit and one credit, debits equal to credits, each
+ * account an enabled detail account. `event` names it in the ledger (`^[A-Z][A-Z_]*$`, not `MANUAL`).
+ */
+export interface SystemEntryRequest extends ManualEntryRequest {
+  event: string;
+}
+
+export async function postSystemEntry(ctx: PostingContext, request: SystemEntryRequest): Promise<PostedEntry> {
+  if (!EVENT_NAME.test(request.event) || request.event === 'MANUAL') throw new Error(`A system entry's event must be an upper-case name other than MANUAL, not ${request.event}`);
+  return postExplicit(ctx, request, { event: request.event, manual: false });
+}
+
+async function postExplicit(ctx: PostingContext, request: ManualEntryRequest, kind: { event: string; manual: boolean }): Promise<PostedEntry> {
   return withCapability('kernel', async (tx) => {
     await checkDate(tx, request.officeId, request.date, ctx.businessDate);
     if (request.debits.length === 0 || request.credits.length === 0) {
@@ -598,7 +620,7 @@ export async function postManual(ctx: PostingContext, request: ManualEntryReques
     }
     const sum = (lines: readonly ManualLine[]) => lines.reduce((total, l) => total.plus(l.amount), Money.zero(request.currency));
     for (const line of [...request.debits, ...request.credits]) {
-      if (line.amount.currency.code !== request.currency) throw new Error(`A manual line is in ${line.amount.currency.code}, the entry in ${request.currency}`);
+      if (line.amount.currency.code !== request.currency) throw new Error(`A line is in ${line.amount.currency.code}, the entry in ${request.currency}`);
       if (!line.amount.isPositive()) throw journalEntryInvalid('empty.account.or.amount', 'Both account and amount must be specified for all Debits and Credits');
     }
     if (!sum(request.debits).equals(sum(request.credits))) {
@@ -612,10 +634,12 @@ export async function postManual(ctx: PostingContext, request: ManualEntryReques
     });
     const lines = [...request.debits.map(draft('DEBIT')), ...request.credits.map(draft('CREDIT'))];
     await checkAccounts(tx, lines);
-    const accounts = await findGlAccounts(tx, [...new Set(lines.map((l) => l.glAccountId))]);
-    for (const account of accounts.values()) {
-      if (!account.manualEntriesAllowed) {
-        throw journalEntryInvalid('account.manual.adjustments.not.permitted', 'Target account does not allow manual adjustments', account.name, account.glCode);
+    if (kind.manual) {
+      const accounts = await findGlAccounts(tx, [...new Set(lines.map((l) => l.glAccountId))]);
+      for (const account of accounts.values()) {
+        if (!account.manualEntriesAllowed) {
+          throw journalEntryInvalid('account.manual.adjustments.not.permitted', 'Target account does not allow manual adjustments', account.name, account.glCode);
+        }
       }
     }
     return writeEntry(
@@ -626,10 +650,10 @@ export async function postManual(ctx: PostingContext, request: ManualEntryReques
         valueDate: request.date,
         officeId: request.officeId,
         currency: request.currency,
-        event: 'MANUAL',
+        event: kind.event,
         sourceType: request.source.type,
         sourceId: request.source.id,
-        manual: true,
+        manual: kind.manual,
         paymentTypeId: request.paymentTypeId,
         referenceNumber: request.referenceNumber,
         comments: request.comments

@@ -36,6 +36,8 @@ import { glAccountData, templateOptions } from '../../../src/api/fineract/glacco
 import { glClosureData } from '../../../src/api/fineract/glclosures.js';
 import { journalEntryData } from '../../../src/api/fineract/journalentries.js';
 import { cobRunData } from '../../../src/api/fineract/cobruns.js';
+import { criteriaData, entryData, lineData } from '../../../src/api/fineract/provisioning.js';
+import { Money } from '../../../src/platform/money/index.js';
 import { configurationData } from '../../../src/api/fineract/configurations.js';
 import { generateSchedule } from '../../../src/kernel/schedule/contract.js';
 import { toTerms, type Charge, type LoanProduct } from '../../../src/capabilities/lending/contract.js';
@@ -407,6 +409,53 @@ describe('Provisional OpenAPI document (docs/api)', () => {
     it('CobPartitionData and CobItemFailureData', () => {
       expect(props('CobPartitionData')).to.deep.equal(keys({ runId: 1, target: 'LOAN', idx: 0, fromId: 1, toId: 2, items: 2, status: 'SUCCEEDED', attempts: 1 }));
       expect(props('CobItemFailureData')).to.deep.equal(keys({ target: 'LOAN', itemId: 1, step: 'ACCRUAL', code: 'x', message: 'x', attempts: 1 }));
+    });
+  });
+
+  describe('Provisioning schemas list exactly the fields the serializers emit (every optional field set)', () => {
+    const account = { id: 37, glCode: '12900', name: 'Allowance for loan losses' };
+    it('ProvisioningCriteriaData', () =>
+      expect(props('ProvisioningCriteriaData')).to.deep.equal(
+        keys(
+          criteriaData({
+            id: 1,
+            name: 'CBN',
+            exposureBasis: 'TOTAL_OUTSTANDING_PRINCIPAL',
+            createdBy: 'system',
+            products: [{ id: 1, name: 'Advance' }],
+            definitions: [{ id: 1, categoryId: 1, categoryName: 'PERFORMING', minAge: 0, maxAge: 0, percentage: '1', liabilityAccount: account, expenseAccount: { ...account, id: 25 } }]
+          })
+        )
+      ));
+    it('ProvisioningDefinitionData and ProvisioningLoanProductData', () => {
+      const c = criteriaData({
+        id: 1, name: 'CBN', exposureBasis: 'TOTAL_OUTSTANDING', createdBy: 'system', products: [{ id: 1, name: 'Advance' }],
+        definitions: [{ id: 1, categoryId: 1, categoryName: 'PERFORMING', minAge: 0, maxAge: 0, percentage: '1', liabilityAccount: account, expenseAccount: account }]
+      });
+      expect(props('ProvisioningDefinitionData')).to.deep.equal(keys(c.definitions![0]!));
+      expect(props('ProvisioningLoanProductData')).to.deep.equal(keys(c.loanProducts![0]!));
+    });
+    it('ProvisioningEntryData', () =>
+      expect(props('ProvisioningEntryData')).to.deep.equal(
+        keys(
+          entryData(
+            {
+              id: 1, runDate: '2027-01-31', status: 'POSTED', source: 'SNAPSHOT', previousEntryId: 0, createdBy: 'ops', createdById: 1, modifiedBy: 'ops', modifiedById: 1,
+              postedBy: 'ops', postedOn: '2027-02-01',
+              reserved: [{ currency: 'NGN', amount: '10' }, { currency: 'USD', amount: '1' }]
+            },
+            true
+          )
+        )
+      ));
+    it('ProvisioningLineData', () => {
+      const NGN = (v: number) => Money.of(v, 'NGN');
+      const line = {
+        entryId: 1, officeId: 1, officeName: 'Head Office', currency: 'NGN', productId: 1, productName: 'Advance', categoryId: 1, categoryName: 'PERFORMING',
+        liabilityAccountId: 37, liabilityAccount: account, expenseAccountId: 25, expenseAccount: account, criteriaId: 1, exposureBasis: 'TOTAL_OUTSTANDING_PRINCIPAL' as const,
+        percentage: '1', loanCount: 1, overdueDays: 0, exposure: NGN(100), reserved: NGN(1), previous: NGN(0), delta: NGN(1), journalEntryId: 9
+      };
+      expect(props('ProvisioningLineData')).to.deep.equal(keys(lineData(line)));
     });
   });
 

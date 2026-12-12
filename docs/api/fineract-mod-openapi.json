@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Fineract-Mod API (provisional)",
-    "version": "0.29.0-p4",
+    "version": "0.30.0-p4",
     "description": "Fineract-Mod serves the Apache Fineract API as-is (ADR-012). Paths are relative to /fineract-provider. This document is PROVISIONAL: it records what Fineract-Mod serves so far and the shared shapes every route uses, taken from current Apache Fineract (develop, read 2026-12-09). The contract is the Fineract version LendLot runs, pinned by discovery task D12 as docs/api/fineract-openapi-<version>.yaml; until then every path is [A version]. From later slices this document is generated from the route schemas.",
     "x-fineract-mod-status": "provisional; [A version] until D12"
   },
@@ -9804,6 +9804,926 @@
           }
         }
       }
+    },
+    "/api/v1/provisioningcategory": {
+      "get": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Provisioning categories (READ_PROVISIONCATEGORY [A version]; Fineract: any signed-in user)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProvisioningCategoryData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Create a provisioning category (CREATE_PROVISIONCATEGORY)",
+        "description": "Maker-checker can be switched on",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update), or the commandId of a request waiting for a checker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisioningCategoryRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/provisioningcategory/{categoryId}": {
+      "put": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Update a provisioning category (UPDATE_PROVISIONCATEGORY)",
+        "description": "changes keyed categoryname / categorydescription",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "categoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.provisioning.id.invalid when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update), or the commandId of a request waiting for a checker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisioningCategoryRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Delete a provisioning category (DELETE_PROVISIONCATEGORY)",
+        "description": "403 error.msg.provisioningcategory.cannot.be.deleted.it.is.already.used.in.loanproduct while a criteria or a run uses it",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "categoryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.provisioning.id.invalid when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update), or the commandId of a request waiting for a checker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/provisioningcriteria": {
+      "get": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Provisioning criteria (READ_PROVISIONCRITERIA [A version])",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProvisioningCriteriaData"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Create a provisioning criteria (CREATE_PROVISIONCRITERIA)",
+        "description": "FR-WO-05",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update), or the commandId of a request waiting for a checker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisioningCriteriaRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/provisioningcriteria/template": {
+      "get": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "The criteria template (READ_PROVISIONCRITERIA)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningCriteriaTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/provisioningcriteria/{criteriaId}": {
+      "get": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "One provisioning criteria (READ_PROVISIONCRITERIA)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "criteriaId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.provisioning.criteria.id.invalid when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningCriteriaData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Update a provisioning criteria (UPDATE_PROVISIONCRITERIA)",
+        "description": "Definitions sent change the one with their id (or category), or add a category; loanProducts replaces the mapping. Runs already made keep their figures",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "criteriaId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.provisioning.criteria.id.invalid when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update), or the commandId of a request waiting for a checker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisioningCriteriaRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Delete a provisioning criteria (DELETE_PROVISIONCRITERIA)",
+        "description": "403 error.msg.provisioningcriteria.id.usedin.provisioning.entries once a run has used it",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "criteriaId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.provisioning.criteria.id.invalid when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update), or the commandId of a request waiting for a checker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/provisioningentries": {
+      "get": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Provisioning runs, newest first (READ_PROVISIONENTRIES [A version])",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Default 0"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Default 200, at most 1000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningEntryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Make a provisioning run (CREATE_PROVISIONENTRIES)",
+        "description": "A DRAFT run: every active loan of a mapped product classified by its days past due at the date (written-off loans carry none, BR-WO-05), its allowance per line, and the delta against the latest posted run before it",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update), or the commandId of a request waiting for a checker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisioningEntryRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/provisioningentries/entries": {
+      "get": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Run lines (READ_PROVISIONENTRIES)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "entryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "One run"
+          },
+          {
+            "name": "officeId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "One office"
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "One loan product"
+          },
+          {
+            "name": "categoryId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "One category"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Default 0"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Default 200, at most 1000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningLinePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/provisioningentries/{entryId}": {
+      "get": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "One provisioning run with its reservedAmount (READ_PROVISIONENTRIES)",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.provisioningentry.id.invalid when unknown"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningEntryData"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Provisioning"
+        ],
+        "summary": "Post or rebuild a run (?command=createjournalentry | recreateprovisioningentry)",
+        "description": "createjournalentry (CREATE_PROVISIONJOURNALENTRIES) always waits for a checker. [Extension] It posts each line's delta against the latest posted run as one journal entry (transactionId P<entryId>; Dr expense / Cr allowance, or the reverse), where Fineract reverses the previous run and posts in full. 404 error.msg.provisioning.journalentries.cannot.be.created for a run dated on or before the latest posted one. recreateprovisioningentry (RECREATE_PROVISIONENTRIES) rebuilds a DRAFT run (BR-WO-06). Either is 403 error.msg.provisioningentry.already.posted [Extension] on a posted run; another command is 400",
+        "security": [
+          {
+            "oauth2": []
+          },
+          {
+            "basicAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "404 error.msg.provisioningentry.id.invalid when unknown"
+          },
+          {
+            "name": "command",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createjournalentry",
+                "recreateprovisioningentry"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done: resourceId (and changes on update), or the commandId of a request waiting for a checker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandProcessingResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -18912,6 +19832,610 @@
             "$ref": "#/components/schemas/JobDetailHistoryData"
           }
         }
+      },
+      "ProvisioningCategoryData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "categoryName": {
+            "type": "string"
+          },
+          "categoryDescription": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "categoryName"
+        ],
+        "description": "A provisioning category. Seeded with the CBN MFB classes: 1 PERFORMING, 2 PASS_AND_WATCH, 3 SUBSTANDARD, 4 DOUBTFUL, 5 LOST"
+      },
+      "ProvisioningCategoryRequest": {
+        "type": "object",
+        "properties": {
+          "categoryname": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Unique, case ignored (403 error.msg.provisioning.duplicate.categoryname)"
+          },
+          "categorydescription": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "categoryname"
+        ],
+        "description": "Fineract's lower-case parameter names. On update either may be sent"
+      },
+      "ProvisioningDefinitionData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "categoryName": {
+            "type": "string"
+          },
+          "minAge": {
+            "type": "integer",
+            "description": "Days past due from (inclusive)"
+          },
+          "maxAge": {
+            "type": "integer",
+            "description": "Days past due to (inclusive)"
+          },
+          "provisioningPercentage": {
+            "type": "number"
+          },
+          "liabilityAccount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The allowance account credited (Fineract's name): an asset (contra-asset) or liability detail account"
+          },
+          "liabilityCode": {
+            "type": "string"
+          },
+          "liabilityName": {
+            "type": "string"
+          },
+          "expenseAccount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The expense account debited"
+          },
+          "expenseCode": {
+            "type": "string"
+          },
+          "expenseName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "categoryId",
+          "categoryName"
+        ],
+        "description": "One category's range, rate and accounts in a criteria; the template gives categoryId and categoryName only"
+      },
+      "ProvisioningLoanProductData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "includeInBorrowerCycle": {
+            "type": "boolean",
+            "description": "[A version] Always false: loan products have no borrower cycle yet"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "includeInBorrowerCycle"
+        ]
+      },
+      "ProvisioningCriteriaData": {
+        "type": "object",
+        "properties": {
+          "criteriaId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "criteriaName": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "exposureBasis": {
+            "type": "string",
+            "enum": [
+              "TOTAL_OUTSTANDING_PRINCIPAL",
+              "TOTAL_OUTSTANDING",
+              "PAST_DUE_ONLY"
+            ],
+            "description": "[Extension] BR-WO-04a: what a loan's allowance is a percentage of: outstanding principal (default); principal, interest, fees and penalties outstanding; or the past-due amount"
+          },
+          "loanProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningLoanProductData"
+            }
+          },
+          "definitions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningDefinitionData"
+            }
+          }
+        },
+        "required": [
+          "criteriaId",
+          "criteriaName"
+        ],
+        "description": "A provisioning criteria. The list gives criteriaId, criteriaName and createdBy. Seeded on the default chart: 1 'CBN MFB prudential' (1/5/20/50/100% on 12900 and 52000, BR-WO-04), mapping no product"
+      },
+      "ProvisioningCriteriaTemplate": {
+        "type": "object",
+        "properties": {
+          "definitions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningDefinitionData"
+            }
+          },
+          "loanProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningLoanProductData"
+            }
+          },
+          "glAccounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "glCode": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "integer"
+                },
+                "disabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "glCode",
+                "type",
+                "disabled"
+              ]
+            }
+          }
+        },
+        "required": [
+          "definitions",
+          "loanProducts",
+          "glAccounts"
+        ],
+        "description": "Every category, the loan products in no criteria, and the enabled detail GL accounts"
+      },
+      "ProvisioningCriteriaRequest": {
+        "type": "object",
+        "properties": {
+          "criteriaName": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Unique, case ignored (403 error.msg.provisioning.duplicate.criterianame)"
+          },
+          "exposureBasis": {
+            "type": "string",
+            "enum": [
+              "TOTAL_OUTSTANDING_PRINCIPAL",
+              "TOTAL_OUTSTANDING",
+              "PAST_DUE_ONLY"
+            ],
+            "description": "[Extension] BR-WO-04a: what a loan's allowance is a percentage of: outstanding principal (default); principal, interest, fees and penalties outstanding; or the past-due amount"
+          },
+          "loanProducts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "includeInBorrowerCycle": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            },
+            "minItems": 1,
+            "description": "Left out on create: every loan product, as in Fineract. A product may be in one criteria only (403 error.msg.provisioning.product.id(s).already.associated.existing.criteria)"
+          },
+          "definitions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "On update: the definition to change (its category cannot change); leave out to add a category"
+                },
+                "categoryId": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "categoryName": {
+                  "type": "string"
+                },
+                "minAge": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "maxAge": {
+                  "type": "integer",
+                  "description": "At least minAge ([Extension]: Fineract wants it greater)"
+                },
+                "provisioningPercentage": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "liabilityAccount": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "expenseAccount": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "required": [
+                "categoryId",
+                "minAge",
+                "maxAge",
+                "provisioningPercentage",
+                "liabilityAccount",
+                "expenseAccount"
+              ]
+            },
+            "minItems": 1,
+            "description": "Ranges may not overlap (404 error.msg.provisioning.criteria.definitions.are.overlapping, Fineract's status); one per category"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "criteriaName",
+          "definitions"
+        ],
+        "description": "Create (criteriaName and definitions required), or update any of them. 403 error.msg.provisioning.criteria.account.invalid [Extension] for a header, disabled or wrongly typed account"
+      },
+      "ProvisioningEntryData": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "journalEntry": {
+            "type": "boolean",
+            "description": "Posted"
+          },
+          "createdById": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdUser": {
+            "type": "string"
+          },
+          "createdDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              31
+            ],
+            "description": "The run date, as Fineract gives it"
+          },
+          "modifiedById": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "modifiedUser": {
+            "type": "string"
+          },
+          "reservedAmount": {
+            "type": "number",
+            "description": "On GET /provisioningentries/{id}: the required allowance summed over the run's lines"
+          },
+          "runDate": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "example": [
+              2027,
+              1,
+              31
+            ],
+            "description": "[Extension]"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "POSTED"
+            ],
+            "description": "[Extension]"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "SNAPSHOT",
+              "LIVE"
+            ],
+            "description": "[Extension] Where the loans came from: the COB snapshot of the run date, or the loans as they stood on the business date"
+          },
+          "reservedAmounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "currencyCode": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "currencyCode",
+                "amount"
+              ]
+            },
+            "description": "[Extension] Per currency, when a run has more than one"
+          }
+        },
+        "required": [
+          "id",
+          "journalEntry",
+          "createdUser",
+          "createdDate",
+          "runDate",
+          "status",
+          "source"
+        ],
+        "description": "A provisioning run"
+      },
+      "ProvisioningEntryPage": {
+        "type": "object",
+        "properties": {
+          "totalFilteredRecords": {
+            "type": "integer"
+          },
+          "pageItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningEntryData"
+            }
+          }
+        },
+        "required": [
+          "totalFilteredRecords",
+          "pageItems"
+        ]
+      },
+      "ProvisioningEntryRequest": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "example": "31 January 2027",
+            "description": "Not after the business date. The business date reads the loans as they stand; an earlier date needs its COB snapshot (kept 31 days, and every month-end; 403 error.msg.provisioningentry.no.cob.snapshot.for.date [Extension])"
+          },
+          "dateFormat": {
+            "type": "string",
+            "example": "dd MMMM yyyy"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          },
+          "createjournalentries": {
+            "type": "boolean",
+            "description": "Post at once: the request then waits for a checker (FR-WO-06)"
+          }
+        },
+        "required": [
+          "date",
+          "dateFormat",
+          "locale"
+        ],
+        "description": "One run per date (404 error.msg.provisioningentry.already.exists.for.this.date); 404 error.msg.no.provisioning.criteria.definitions.found when no criteria has a definition"
+      },
+      "ProvisioningLineData": {
+        "type": "object",
+        "properties": {
+          "historyId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The run's id"
+          },
+          "officeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "officeName": {
+            "type": "string"
+          },
+          "currencyCode": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "categoryName": {
+            "type": "string"
+          },
+          "overdueInDays": {
+            "type": "integer",
+            "description": "The most days past due among the line's loans"
+          },
+          "amountreserved": {
+            "type": "number",
+            "description": "The required allowance: exposure × percentage, rounded half-even to the currency"
+          },
+          "liablityAccount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fineract's spelling"
+          },
+          "liabilityAccountCode": {
+            "type": "string"
+          },
+          "liabilityAccountName": {
+            "type": "string"
+          },
+          "expenseAccount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseAccountCode": {
+            "type": "string"
+          },
+          "expenseAccountName": {
+            "type": "string"
+          },
+          "criteriaId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Absent on a release line"
+          },
+          "exposureBasis": {
+            "type": "string",
+            "enum": [
+              "TOTAL_OUTSTANDING_PRINCIPAL",
+              "TOTAL_OUTSTANDING",
+              "PAST_DUE_ONLY"
+            ],
+            "description": "[Extension] BR-WO-04a: what a loan's allowance is a percentage of: outstanding principal (default); principal, interest, fees and penalties outstanding; or the past-due amount"
+          },
+          "percentage": {
+            "type": "number",
+            "description": "[Extension]"
+          },
+          "loanCount": {
+            "type": "integer",
+            "description": "[Extension] 0 on a release line: a key the previous posted run had and this one has not"
+          },
+          "exposure": {
+            "type": "number",
+            "description": "[Extension] The loans' summed exposure on the basis"
+          },
+          "previousAmount": {
+            "type": "number",
+            "description": "[Extension] The previous posted run's allowance for the key"
+          },
+          "deltaAmount": {
+            "type": "number",
+            "description": "[Extension] amountreserved − previousAmount: what posting books (Dr expense / Cr allowance, or the reverse)"
+          },
+          "journalEntryId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "[Extension] Once posted, the journal entry that booked the delta"
+          }
+        },
+        "required": [
+          "historyId",
+          "officeId",
+          "officeName",
+          "currencyCode",
+          "productId",
+          "productName",
+          "categoryId",
+          "categoryName",
+          "overdueInDays",
+          "amountreserved",
+          "liablityAccount",
+          "liabilityAccountCode",
+          "liabilityAccountName",
+          "expenseAccount",
+          "expenseAccountCode",
+          "expenseAccountName",
+          "exposureBasis",
+          "percentage",
+          "loanCount",
+          "exposure",
+          "previousAmount",
+          "deltaAmount"
+        ],
+        "description": "A run's allowance for one office, currency, product, category and pair of accounts (Fineract LoanProductProvisioningEntryData)"
+      },
+      "ProvisioningLinePage": {
+        "type": "object",
+        "properties": {
+          "totalFilteredRecords": {
+            "type": "integer"
+          },
+          "pageItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningLineData"
+            }
+          }
+        },
+        "required": [
+          "totalFilteredRecords",
+          "pageItems"
+        ]
       }
     },
     "parameters": {

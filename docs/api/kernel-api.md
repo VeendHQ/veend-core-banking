@@ -12,12 +12,13 @@ The kernel API is frozen since gate G3 (ADR-011, "Kernel API freeze"). CI runs `
   and the next minor version.
 - Either way: regenerate this report in the same change, bump the version below and add a changelog line.
 
-**Version:** 1.1.0
+**Version:** 1.2.0
 
 ## Changelog
 
 | Version | Date | Change |
 |---|---|---|
+| 1.2.0 | 2026-12-12 | Additive (P4): `postSystemEntry`, `SystemEntryRequest`, `ManualEntryRequest`, `ManualLine` (accounting): a system journal entry to explicit GL accounts, for provisioning runs |
 | 1.1.0 | 2026-12-11 | Additive (P4): `listAccountIds` (account), the populations close of business walks |
 | 1.0.0 | 2026-12-11 | Frozen at G3: account, interest, accounting, schedule, organisation, clients, attributes |
 
@@ -512,7 +513,7 @@ const ZERO: import("/Users/aoamacsplace/Documents/quantinum/fineract-mod/node_mo
 
 ## accounting (`src/kernel/accounting/contract.ts`)
 
-57 exports.
+61 exports.
 
 ```ts
 // ACCOUNTING_COMMANDS from src/kernel/accounting/register.ts
@@ -682,6 +683,30 @@ type LendingPostingEvent = (typeof POSTING_EVENTS)[number];
 // loanRoleBalances from src/kernel/accounting/ledger.ts
 function loanRoleBalances(tx: TxHandle, loanId: number, currency: string): Promise<Map<string, Money>>;
 
+// ManualEntryRequest from src/kernel/accounting/posting.ts
+interface ManualEntryRequest {
+    officeId: number;
+    currency: string;
+    date: string;
+    debits: readonly ManualLine[];
+    credits: readonly ManualLine[];
+    transactionRef: string;
+    source: {
+        type: string;
+        id: number;
+    };
+    paymentTypeId?: number;
+    referenceNumber?: string;
+    comments?: string;
+}
+
+// ManualLine from src/kernel/accounting/posting.ts
+interface ManualLine {
+    glAccountId: number;
+    amount: Money;
+    comments?: string;
+}
+
 // post from src/kernel/accounting/posting.ts
 function post(ctx: PostingContext, requests: readonly PostingRequest[]): Promise<PostedEntry[]>;
 
@@ -756,6 +781,9 @@ interface PostingRequest {
     comments?: string;
 }
 
+// postSystemEntry from src/kernel/accounting/posting.ts
+function postSystemEntry(ctx: PostingContext, request: SystemEntryRequest): Promise<PostedEntry>;
+
 // ProductGlMapping from src/kernel/accounting/posting.ts
 interface ProductGlMapping {
     role: string;
@@ -812,6 +840,11 @@ interface ReverseOptions {
 
 // reverseSourceEntries from src/kernel/accounting/posting.ts
 function reverseSourceEntries(ctx: PostingContext, source: { type: string; id: number; }, options?: Omit<ReverseOptions, 'source'>): Promise<PostedEntry[]>;
+
+// SystemEntryRequest from src/kernel/accounting/posting.ts
+interface SystemEntryRequest extends ManualEntryRequest {
+    event: string;
+}
 
 // transactionNotFound from src/kernel/accounting/posting.ts
 const transactionNotFound: (transactionId: string) => EntityNotFoundError;

@@ -166,9 +166,10 @@ describe('kernel/accounting posting desk over HTTP (P3)', function () {
       expect(await refused(entry({ debits: [{ glAccountId: 27, amount: 0 }], credits: [{ glAccountId: 5, amount: 0 }] }))).to.equal('error.msg.glJournalEntry.invalid.empty.account.or.amount');
       // The loan portfolio takes postings from loans only.
       expect(await refused(entry({ debits: [{ glAccountId: 9, amount: 1250.5 }] }))).to.equal('error.msg.glJournalEntry.invalid.account.manual.adjustments.not.permitted');
-      await admin.put('/glaccounts/25', { disabled: true }).expect(200);
-      expect(await refused(entry({ debits: [{ glAccountId: 25, amount: 1250.5 }] }))).to.equal('error.msg.glJournalEntry.invalid.account.disabled');
-      await admin.put('/glaccounts/25', { disabled: false }).expect(200);
+      // An unused account (25, the provision expense, is held by the seeded provisioning criteria; 26 has a balance by now).
+      await admin.put('/glaccounts/13', { disabled: true }).expect(200);
+      expect(await refused(entry({ debits: [{ glAccountId: 13, amount: 1250.5 }] }))).to.equal('error.msg.glJournalEntry.invalid.account.disabled');
+      await admin.put('/glaccounts/13', { disabled: false }).expect(200);
       expect(await refused(entry({ officeId: 99 }), 404)).to.equal('error.msg.office.id.invalid');
       expect(await refused(entry({ currencyCode: 'XAF' }), 404)).to.equal('error.msg.currency.currencyCode.invalid');
       expect(await refused(entry({ unknownField: 1 }), 400)).to.equal('error.msg.parameter.unsupported');

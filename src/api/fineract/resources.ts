@@ -32,6 +32,7 @@ import { CLIENT_ROUTES, SEARCH_ROUTES } from './clients.js';
 import { DATATABLE_ROUTES } from './datatables.js';
 import { CHARGE_ROUTES } from './charges.js';
 import { DELINQUENCY_ROUTES } from './delinquency.js';
+import { PROVISIONING_CATEGORY_ROUTES, PROVISIONING_CRITERIA_ROUTES, PROVISIONING_ENTRY_ROUTES } from './provisioning.js';
 import { LOAN_PRODUCT_ROUTES } from './loanproducts.js';
 import { LOAN_ROUTES } from './loans.js';
 import { GL_ACCOUNT_ROUTES } from './glaccounts.js';
@@ -106,6 +107,10 @@ export const FINERACT_RESOURCES: readonly FineractResource[] = [
   { path: '/charges', routes: CHARGE_ROUTES, capability: 'lending' },
   { path: '/loanproducts', routes: LOAN_PRODUCT_ROUTES, capability: 'lending' },
   { path: '/delinquency', routes: DELINQUENCY_ROUTES, capability: 'lending' },
+  // Loan-loss provisioning (P4, FR-WO-05/06): categories, criteria and runs.
+  { path: '/provisioningcategory', routes: PROVISIONING_CATEGORY_ROUTES, capability: 'lending' },
+  { path: '/provisioningcriteria', routes: PROVISIONING_CRITERIA_ROUTES, capability: 'lending' },
+  { path: '/provisioningentries', routes: PROVISIONING_ENTRY_ROUTES, capability: 'lending' },
   { path: '/loans', routes: LOAN_ROUTES, capability: 'lending' },
   // The loan reports veend-tenant reads (R1-R3), served from the COB snapshot (P4, FR-COB-04).
   { path: '/runreports', routes: LOAN_REPORT_ROUTES, capability: 'lending' },

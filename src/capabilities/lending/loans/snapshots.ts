@@ -126,6 +126,9 @@ const POSITIONS = `
     LEFT JOIN loan_delinquency d ON d.loan_id = l.id
    WHERE a.status = ${LOAN_STATUS.ACTIVE} AND l.disbursed_on IS NOT NULL`;
 
+/** The same positions for provisioning's live runs (business date `$1`), whose rows it groups. */
+export const LOAN_POSITIONS_SQL = POSITIONS;
+
 /** REPORT_SNAPSHOTS (FR-COB-04): snapshot the active loans as of the COB date, then prune old snapshots. */
 export async function snapshotLoans(ctx: CobTenantContext): Promise<void> {
   const { tx, cobDate } = ctx;

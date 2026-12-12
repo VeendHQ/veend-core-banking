@@ -132,3 +132,7 @@ After ADR-010 the blueprint has 29 module specs added in three waves. The review
 - **Kernel API 1.1.0.** COB needed one new kernel export, `listAccountIds` (account), an additive change under the freeze's policy: the report is at 1.1.0 with its changelog line, for the kernel owners' review.
 - **Still to come.** The runner calls the LoanEngine's `accrue` from lending's ACCRUAL step, not generically per engine: an engine hook for COB (for example an optional `cobSteps`) waits until the deposit engines show what they share with loans.
 
+## Implementation notes (P4, 2026-12-12): provisioning
+
+- **Where it lives for now.** This ADR gives provisioning to Credit risk, with the single classification engine. It is built in the lending capability (`src/capabilities/lending/provisioning/`), as delinquency and write-off are, because its only input so far is loans: their days past due and balances, from lending's COB snapshot. It moves to Credit risk with the classification engine (roadmap row "Classification engine"), when overdrafts (FR-WO-10) need the same categories.
+- **Kernel API 1.2.0.** A run posts to the accounts its criteria name, not to a product's role mappings, so it needed `postSystemEntry` (accounting): a system journal entry to explicit GL accounts with a manual entry's checks, less "manual entries allowed". An additive change under the freeze's policy: the report is at 1.2.0 with its changelog line, for the kernel owners' review.

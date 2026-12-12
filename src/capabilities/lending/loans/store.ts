@@ -185,7 +185,9 @@ function record(r: LoanRow): LoanRecord {
 
 /** The loan with its account and balances; `lock` takes the loan row for the rest of the transaction. */
 export async function findLoan(tx: TxHandle, id: number, options: { lock?: boolean } = {}): Promise<Loan | undefined> {
-  const [row] = await tx.query<LoanRow>(`SELECT ${LOAN_COLUMNS} FROM loan WHERE id = $1${options.lock ? ' FOR UPDATE' : ''}`, [id]);
+  // Reused within the transaction until something is written or locked (close of business loads the
+  // loan in each of its steps; TxHandle QueryOptions.reuse).
+  const [row] = await tx.query<LoanRow>(`SELECT ${LOAN_COLUMNS} FROM loan WHERE id = $1${options.lock ? ' FOR UPDATE' : ''}`, [id], { reuse: true });
   if (!row) return undefined;
   const ref = { space: 'LOAN' as const, id };
   const account = await findAccount<LoanAccount['terms']>(tx, ref);
@@ -229,7 +231,8 @@ export async function loanInstallments(tx: TxHandle, loanId: number, currency: s
             '0' AS principal_waived, interest_waived::text AS interest_waived, fee_waived::text AS fee_waived, penalty_waived::text AS penalty_waived,
             ${COMPONENTS.map((c) => `${c}_written_off::text AS ${c}_written_off`).join(', ')}
        FROM loan_installment WHERE loan_id = $1 ORDER BY number`,
-    [loanId]
+    [loanId],
+    { reuse: true }
   );
   return rows.map((r) => {
     const by = (suffix: string) => Object.fromEntries(COMPONENTS.map((c) => [UPPER[c], Money.fromDb(r[`${c}_${suffix}`]!, currency)]));

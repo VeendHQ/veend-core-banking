@@ -83,7 +83,11 @@ export function accountNotFound(ref: AccountRef): EntityNotFoundError {
 }
 
 export async function findAccount<T = unknown>(tx: TxHandle, ref: AccountRef, options: { lock?: boolean } = {}): Promise<Account<T> | undefined> {
-  const [row] = await tx.query<AccountRow>(`${SELECT_ACCOUNT} WHERE id_space = $1 AND id = $2${options.lock ? ' FOR UPDATE' : ''}`, [ref.space, ref.id]);
+  // Reused within the transaction until something is written or locked (close of business reads an
+  // account in each of its steps).
+  const [row] = await tx.query<AccountRow>(`${SELECT_ACCOUNT} WHERE id_space = $1 AND id = $2${options.lock ? ' FOR UPDATE' : ''}`, [ref.space, ref.id], {
+    reuse: true
+  });
   return row ? account<T>(row) : undefined;
 }
 
@@ -97,7 +101,8 @@ async function getAccount<T>(tx: TxHandle, ref: AccountRef, lock = false): Promi
 export async function accountBalances(tx: TxHandle, ref: AccountRef, currency: string): Promise<Map<string, Money>> {
   const rows = await tx.query<{ component: string; amount: string }>(
     'SELECT component, amount FROM account_balance WHERE id_space = $1 AND account_id = $2 ORDER BY component',
-    [ref.space, ref.id]
+    [ref.space, ref.id],
+    { reuse: true }
   );
   return new Map(rows.map((r) => [r.component, Money.fromDb(r.amount, currency)]));
 }

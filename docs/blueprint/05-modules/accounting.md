@@ -130,7 +130,7 @@ This module *is* the accounting implication. The posting matrix is in [processin
 
 | Case | Behaviour |
 |---|---|
-| Hot account contention (FUND_SOURCE) | Striped `gl_balance` rows (stripe = txn id mod 8), summed on read |
+| Hot account contention (FUND_SOURCE) | Striped `gl_balance` rows (stripe = the posting transaction's id mod 64, so one transaction's postings share a stripe; until the P4 performance run it was entry id mod 8, which queued and deadlocked close of business), summed on read |
 | Posting into a closed period from a backdated repayment | 403 (closed-period code), unless the tenant has `post_to_first_open_date=true` |
 | Migrated unbalanced Fineract groups | Quarantined to `migration_exception` and reported. They are posted against a `MIGRATION_SUSPENSE` account only with finance approval |
 | A product mapping changed mid-life | Applies to new entries only. The reversal of an old transaction uses the **original entry's accounts** (mirror), not the current mapping |

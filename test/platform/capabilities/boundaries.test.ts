@@ -285,7 +285,7 @@ describe('platform/capabilities boundaries (S11)', function () {
         await withCapability('lending', async () => {
           expect(await roleNow(tx)).to.deep.equal({
             role: roleForCapability('alpha', 'lending'),
-            path: '"t_alpha__lending", "t_alpha__kernel"'
+            path: 't_alpha__lending, t_alpha__kernel'
           });
           await withCapability('deposits', async () => {
             expect(currentCapability()).to.equal('deposits');

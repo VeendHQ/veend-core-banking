@@ -73,6 +73,7 @@ const config: Config = {
     poolAcquireMs: env.DB_POOL_ACQUIRE_MS,
     lockTimeoutMs: env.DB_LOCK_TIMEOUT_MS,
     statementTimeoutMs: env.DB_STATEMENT_TIMEOUT_MS,
+    preparedStatements: env.DB_PREPARED_STATEMENTS,
     assumeTenantRole: env.DB_ASSUME_TENANT_ROLE,
     rolePrefix: env.DB_ROLE_PREFIX,
     migrationsDir: env.MIGRATIONS_DIR

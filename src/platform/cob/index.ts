@@ -13,6 +13,7 @@ export {
 } from './registry.js';
 export {
   closeItem,
+  COB_ITEM_ATTEMPTS,
   CobItemLockedError,
   COB_ACTOR_ID,
   cobPaused,

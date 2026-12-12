@@ -75,6 +75,43 @@ describe('platform/tx withTenantTx', function () {
     await closePools();
   });
 
+  it('runs READ COMMITTED by default and the isolation level asked for', async function () {
+    const level = (options: { isolationLevel?: 'SERIALIZABLE' } = {}) =>
+      withTenantTx({ tenant: 'alpha', ...options }, async (tx) => (await tx.query<{ level: string }>('SELECT current_setting($1) AS level', ['transaction_isolation']))[0]!.level);
+    expect(await level()).to.equal('read committed');
+    expect(await level({ isolationLevel: 'SERIALIZABLE' })).to.equal('serializable');
+  });
+
+  it('reuses a read marked reuse until the transaction writes or locks (QueryOptions.reuse)', async function () {
+    const read = (tx: TxHandle, lock = false) =>
+      tx.query<{ balance: string }>(`SELECT balance FROM account WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [1], { reuse: true });
+    const outside = (balance: string) => getPool().query('UPDATE t_alpha.account SET balance = $1 WHERE id = 1', [balance]);
+    const seen = await withTenantTx('alpha', async (tx) => {
+      const first = (await read(tx))[0]!.balance;
+      (await read(tx))[0]!.balance = 'changed'; // rows are copies: this must not reach the next read
+      await outside('150.000000');
+      const reused = (await read(tx))[0]!.balance; // remembered: the committed change is not re-read
+      await tx.query('SELECT 1 AS other', []); // a plain read of something else keeps it
+      const stillReused = (await read(tx))[0]!.balance;
+      const locked = (await read(tx, true))[0]!.balance; // a locking read forgets the others and reads fresh
+      return { first, reused, stillReused, locked };
+    });
+    expect(seen).to.deep.equal({ first: '100.000000', reused: '100.000000', stillReused: '100.000000', locked: '150.000000' });
+  });
+
+  it('forgets reusable reads on any write in the transaction', async function () {
+    const seen = await withTenantTx('alpha', async (tx) => {
+      const read = async () => (await tx.query<{ balance: string }>('SELECT balance FROM account WHERE id = $1', [2], { reuse: true }))[0]!.balance;
+      const before = await read();
+      await tx.execute('UPDATE account SET balance = balance + 1 WHERE id = 2');
+      const afterExecute = await read();
+      await tx.query('UPDATE account SET balance = balance + 1 WHERE id = 2 RETURNING id');
+      const afterQueryWrite = await read();
+      return [before, afterExecute, afterQueryWrite];
+    });
+    expect(seen).to.deep.equal(['200.000000', '201.000000', '202.000000']);
+  });
+
   it('scopes search_path, lock_timeout and statement_timeout to the transaction', async function () {
     const settings = await withTenantTx('alpha', async (tx) => {
       const [row] = await tx.query<{ search_path: string; lock_timeout: string; statement_timeout: string }>(
@@ -82,7 +119,7 @@ describe('platform/tx withTenantTx', function () {
       );
       return row;
     });
-    expect(settings.search_path).to.equal('"t_alpha", "platform"');
+    expect(settings.search_path).to.equal('t_alpha, platform');
     expect(settings.lock_timeout).to.equal('3s');
     expect(settings.statement_timeout).to.equal('10s');
 
@@ -269,7 +306,7 @@ describe('platform/tx withTenantTx', function () {
       const [row] = await tx.query<{ p: string }>("SELECT current_setting('search_path') AS p");
       return row.p;
     });
-    expect(path).to.equal('"platform"');
+    expect(path).to.equal('platform');
   });
 
   describe('under tenant DB roles (ADR-003; roles created by the migrator, S6)', function () {

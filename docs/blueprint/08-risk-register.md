@@ -59,8 +59,8 @@ Likelihood (L) and Impact (I) are scored 1–5. Score = L × I. **≥ 15 = red**
 
 | ID | Risk | L | I | Score | Mitigation |
 |---|---|---|---|---|---|
-| R-PRF-01 | Hot GL balance rows (FUND_SOURCE) serialise postings | 3 | 3 | 9 | Striped balances; benchmark in P3 |
-| R-PRF-02 | COB exceeds its window at scale | 2 | 4 | 8 | Partitioning; per-loan transactions; perf test with 1M loans (G4) |
+| R-PRF-01 | Hot GL balance rows (FUND_SOURCE) serialise postings | 3 | 3 | 9 | Striped balances. P4 run (2026-12-12): close of business queued and deadlocked on 8 entry stripes; now 64 stripes chosen per transaction, plus conflict retries (cob-jobs §14) |
+| R-PRF-02 | COB exceeds its window at scale | 2 | 4 | 8 | Partitioning; per-loan transactions; perf test with 1M loans (G4). P4 run on the development laptop (2026-12-12): about 37 minutes for 1M projected from 455 loans/s; the staging run decides it (cob-jobs §14) |
 | R-PRF-03 | Replay of long transaction histories on backdated posts | 2 | 3 | 6 | Snapshot allocations per installment; cap the backdate window |
 | R-PRF-04 | Payroll-day spikes (bulk Remita/IPPIS postings) | 3 | 3 | 9 | Batch API; queue-level rate shaping in veend-tenant; horizontal API scaling |
 

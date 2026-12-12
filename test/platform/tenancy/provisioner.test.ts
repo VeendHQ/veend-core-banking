@@ -135,7 +135,7 @@ describe('platform/tenancy provisioning', function () {
     } finally {
       unregister();
     }
-    expect(seen).to.deep.equal([{ role: roleForTenant('alpha'), path: '"t_alpha", "platform"', status: 'PROVISIONING' }]);
+    expect(seen).to.deep.equal([{ role: roleForTenant('alpha'), path: 't_alpha, platform', status: 'PROVISIONING' }]);
     const { rows } = await getPool().query("SELECT value FROM t_alpha.tenant_config WHERE key = 'seeded'");
     expect(rows[0].value).to.equal(true);
   });

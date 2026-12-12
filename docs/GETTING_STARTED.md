@@ -71,6 +71,15 @@ Deployment settings that protect sign-in (G0 security review, `security-tenancy.
 - `TRUST_PROXY`: `no` (default), `yes` (one proxy hop), a hop count, or a comma-separated list of proxy CIDRs. It never trusts every hop, so callers cannot choose their own IP address.
 - `AUTH_FAILURE_LIMIT` and `AUTH_FAILURE_WINDOW_MS` (default 20 failed sign-ins per address per 5 minutes) and `AUTH_MAX_CONCURRENT_VERIFICATIONS` (default 16 per process). Over either limit, or when Redis is unavailable, sign-in answers 429 with `Retry-After`.
 
+Close of business performance (`scripts/perf/cob-perf.ts`, cob-jobs §14): the script builds a throwaway database (`fineract_mod_perf`, or `PERF_DATABASE_URL`), books five template loans through the API, clones them up to the number asked for, and runs close of business day by day with worker processes, printing one JSON line per day (time, loans per second, failures, integrity holds, trial balance, GL balances against journal lines):
+
+```bash
+npx tsx scripts/perf/cob-perf.ts --loans 100000 --workers 6 --concurrency 4 --days 3   # --keep leaves the data
+PERF_PROFILE=1 npx tsx scripts/perf/cob-perf.ts --loans 2000 --workers 1              # time per step, statements per loan
+```
+
+`DB_PREPARED_STATEMENTS=true` makes transactions reuse prepared statements per connection (about 25% more close-of-business throughput in that run). It is off by default because PgBouncer in transaction mode supports prepared statements only from 1.21 with `max_prepared_statements` set.
+
 To run the whole stack in Docker on PostgreSQL 16 and Redis:
 
 ```bash

@@ -110,6 +110,16 @@ export const EnvSchema = z.object({
    * Run tenant transactions under the tenant's DB role (ADR-003). The migrator creates the roles (S6), so
    * this is on everywhere; turn it off only to debug a privilege problem locally.
    */
+  /**
+   * Prepare each transaction statement once per connection and reuse its plan (node-postgres named
+   * statements): less parsing and planning on the database, measured with scripts/perf. Off by default:
+   * PgBouncer in transaction mode carries prepared statements only from 1.21 with
+   * `max_prepared_statements` set; turn it on with a direct connection or such a pooler.
+   */
+  DB_PREPARED_STATEMENTS: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === 'yes'),
   DB_ASSUME_TENANT_ROLE: z
     .string()
     .default('true')

@@ -24,3 +24,10 @@
 - MySQL and MSSQL support from the template is dropped for Fineract-Mod.
 - The test harness needs Testcontainers Postgres (the framework CI uses MySQL; [V] `.github/workflows/ci.yml`).
 - Migration from LendLot (MariaDB/MySQL [A]) needs type mapping, e.g. `DECIMAL(19,6)` → `NUMERIC(19,6)` is lossless.
+
+## Implementation notes (P4 performance run, 2026-12-12)
+
+- Transactions still open and commit through Sequelize, but `TxHandle` statements go straight to the transaction's node-postgres connection whenever Sequelize would send them unchanged (no `$$`, no NUL in string values). Sequelize's per-query work, a stack capture included, was a fifth of a close-of-business worker's CPU. Errors stay node-postgres errors; `sqlStateOf` and `constraintOf` read both kinds.
+- A transaction's role, `search_path`, isolation level and timeouts go in one round trip; a capability switch is one round trip.
+- `QueryOptions.reuse` lets a transaction reuse an identical earlier read (same SQL, values and role) until it writes or locks anything; the loan, account, balance and instalment reads use it.
+- `DB_PREPARED_STATEMENTS=true` (off by default, for PgBouncer before 1.21) prepares each statement once per connection: about 25% more close-of-business throughput.

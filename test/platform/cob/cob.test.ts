@@ -28,7 +28,7 @@ import { installCob } from '../../../src/jobs/cob.js';
 import { readBusinessDates } from '../../../src/platform/business-date/index.js';
 import { commandBus } from '../../../src/platform/commands/bus.js';
 import { DomainRuleError } from '../../../src/platform/commands/errors.js';
-import { cobPrincipal, cobRegistry, CobRunner, CobScheduler, findRun, setInlineCob } from '../../../src/platform/cob/index.js';
+import { COB_ITEM_ATTEMPTS, cobPrincipal, cobRegistry, CobRunner, CobScheduler, findRun, setInlineCob } from '../../../src/platform/cob/index.js';
 import { closePools, getPool } from '../../../src/platform/db/pg.js';
 import { migratePlatform } from '../../../src/platform/db/migrator.js';
 import { closeSequelize } from '../../../src/platform/db/sequelize.js';
@@ -43,6 +43,7 @@ const dated = { dateFormat: 'yyyy-MM-dd', locale: 'en' };
 const RULES = 'cobrules';
 const CHAOS = 'cobchaos';
 const CLEAN = 'cobclean';
+const LEASE = 'coblease';
 
 const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const iso = (d: number[]) => `${d[0]}-${String(d[1]).padStart(2, '0')}-${String(d[2]).padStart(2, '0')}`;
@@ -281,6 +282,9 @@ describe('Close of business (P4)', function () {
     it('fails a run whose item fails, stops the scheduler, and finishes it on retry (FR-COB-03)', async function () {
       const scheduler = new CobScheduler({ runner });
       let failing = true;
+      // l1 loses a deadlock twice (as two items meeting on GL balance rows can): the runner runs its
+      // transaction again, and the third attempt closes it once.
+      let deadlocks = 0;
       cobRegistry.registerStep({
         target: 'LOAN',
         name: 'TEST_FAILURE',
@@ -288,6 +292,10 @@ describe('Close of business (P4)', function () {
         capability: 'lending',
         run: async (ctx) => {
           if (failing && ctx.itemId === l2) throw new Error('simulated step failure');
+          if (ctx.itemId === l1 && deadlocks < COB_ITEM_ATTEMPTS - 1) {
+            deadlocks++;
+            throw Object.assign(new Error('deadlock detected'), { code: '40P01' });
+          }
         }
       });
       try {
@@ -301,6 +309,9 @@ describe('Close of business (P4)', function () {
         // The failed item's accrual rolled back with it; the other loan closed.
         expect((await accruals(RULES, l2)).map((a) => a.date)).to.not.include(cobDate);
         expect((await accruals(RULES, l1)).map((a) => a.date)).to.include(cobDate);
+        expect(deadlocks).to.equal(COB_ITEM_ATTEMPTS - 1);
+        const l1Dates = (await accruals(RULES, l1)).filter((a) => !a.reversed).map((a) => a.date);
+        expect(new Set(l1Dates).size, 'one accrual per date despite the retries').to.equal(l1Dates.length);
         expect((await scheduler.catchUp(RULES)).stopped).to.equal('FAILED');
 
         failing = false;
@@ -334,6 +345,56 @@ describe('Close of business (P4)', function () {
       await as(RULES, 'READ_LOAN').get('/cobruns').expect(403);
       await as(RULES, 'READ_COB').post('/cobruns?command=pause').expect(403);
       expect(firstCode(await as(RULES, 'PAUSE_COB').post('/cobruns?command=halt').expect(400))).to.be.a('string');
+    });
+  });
+
+  describe('partition leases', function () {
+    const partitions = () =>
+      withTenantTx(LEASE, (tx) => tx.query<{ status: string; claimed_by: string; attempts: number }>('SELECT status, claimed_by, attempts FROM cob_partition ORDER BY run_id, idx'));
+    const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    let d0: string;
+
+    before(async function () {
+      const { clientId, today } = await setUpTenant(LEASE);
+      d0 = today;
+      for (const [i, amount] of [100000, 50000, 75000, 60000].entries()) await book(LEASE, clientId, amount, d0, `l${i}`);
+      await moveBusinessDate(LEASE, addDays(d0, 3));
+    });
+
+    it('keeps a slow but live process on its partition: it renews the claim, so nothing is taken over', async function () {
+      await startCob(LEASE, d0);
+      // 4 items at 250 ms each outlive a 600 ms lease; renewing every 200 ms keeps it.
+      const slow = new CobRunner({ concurrency: 1, leaseMs: 600, workerId: 'slow', beforeItem: () => pause(250) });
+      let other = 0;
+      const second = new CobRunner({ concurrency: 1, leaseMs: 600, workerId: 'second', beforeItem: () => void other++ });
+      const running = slow.process(LEASE, d0);
+      await pause(750);
+      await second.process(LEASE, d0);
+      expect(await running).to.include({ status: 'SUCCEEDED' });
+      expect(other, 'the second process closed nothing').to.equal(0);
+      expect(await partitions()).to.deep.equal([{ status: 'SUCCEEDED', claimed_by: 'slow', attempts: 1 }]);
+    });
+
+    it('stops a process whose partition was taken over and leaves it to the new owner', async function () {
+      const cobDate = addDays(d0, 1);
+      await startCob(LEASE, cobDate);
+      let seen = 0;
+      const losing = new CobRunner({
+        concurrency: 1,
+        leaseMs: 300,
+        workerId: 'losing',
+        beforeItem: async () => {
+          // After its first item, another process takes the partition (as if this one had looked dead).
+          if (seen++ === 1) await withTenantTx(LEASE, (tx) => tx.execute("UPDATE cob_partition SET claimed_by = 'taker', claimed_at = clock_timestamp() WHERE status = 'RUNNING'"));
+          await pause(150);
+        }
+      });
+      expect(await losing.process(LEASE, cobDate)).to.include({ status: 'RUNNING' });
+      expect((await partitions()).at(-1)).to.deep.equal({ status: 'RUNNING', claimed_by: 'taker', attempts: 1 });
+      // The new owner (here it, in turn, looks dead once its lease has passed) finishes the run.
+      await pause(350);
+      expect(await new CobRunner({ concurrency: 1, leaseMs: 300, workerId: 'taker' }).process(LEASE, cobDate)).to.include({ status: 'SUCCEEDED' });
+      expect(await trialBalance(LEASE)).to.equal(0);
     });
   });
 

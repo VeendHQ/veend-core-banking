@@ -212,7 +212,29 @@ Events listed in FR-COB-08 and `cob.completed`. veend-tenant can drive arrears n
 - executeJob refuses with 403 `error.msg.cob.run.failed` [Extension] while the last run is FAILED; Fineract would start the job and record a failure.
 - [A version] Job date-times are ISO-8601 UTC; runhistory `limit` is 1 to 1000 (default 200).
 
-**Not built yet:** the 1M-loan performance run, and comparison with Fineract's accrual journals (D12).
+**Performance run (P4, 2026-12-12; target: 1M active loans in under 30 minutes, §13 and overview §5).**
+
+`scripts/perf/cob-perf.ts` builds a throwaway database, books five template loans through the API (cash, accrual-periodic with a 1-day NPA threshold and a suspense account, accrual-upfront with an overdue penalty, and two partly repaid), clones them to N loans, and runs close of business day by day with worker processes. Each day it records time, loans per second, failures, integrity holds, the trial balance and whether every GL account's striped balance equals its journal lines. It was run on the development laptop (8 cores, 16 GB, Postgres.app 17 with stock settings, editor and other apps open), so the figures are a floor, not a sizing.
+
+| Run | Loans/s | Notes |
+|---|---|---|
+| Before tuning: 20,000 loans, 4 workers × 6 | 105 | 90 statements per loan per night; on the NPA day 66–83 loans failed with deadlocks |
+| After tuning: 20,000 loans, 4 × 6 | 172–216 | 40–48 statements per loan; every day succeeded |
+| 100,000 loans, 6 × 4, 3 days | 177–187 | Every day succeeded, the NPA day (20,000 loans) included; no retries; closing steps (snapshots, trial balance) 4–5 s |
+| 20,000 loans, 6 × 4, prepared statements off / on | 200–209 / 241–272 | `DB_PREPARED_STATEMENTS=true` |
+| 1,000,000 loans, 8 × 4, prepared statements on | 455 for the first 250,000 | Seeded in 5 min. The laptop then ran out of memory (swap full, load average 250–500) and the run was stopped at 705,000 loans |
+
+At the 455 loans/s seen before the laptop started swapping, 1M loans take about 37 minutes. Per loan, the database spends roughly 20 ms of CPU (less with prepared statements) and the worker about 10 ms. The work spreads over worker processes and a database server, so the 30-minute target needs about 600 loans/s on production-sized hardware. That needs measuring with the same script on staging before G4.
+
+What the run changed:
+
+- **Fewer round trips per loan** (ADR-002 notes): consecutive steps of one capability share one role switch, and the hold check joins them; role and `search_path` change in one statement; the loan, account, balance and instalment reads are reused within the item's transaction until it writes or locks (`QueryOptions.reuse`); step settings and earlier failures are read once per partition.
+- **Less client CPU:** transaction statements bypass Sequelize's per-query layer (a fifth of a worker's CPU).
+- **GL balance stripes per transaction** (kernel migration 0012): with the stripe taken from the journal entry, an item posting two entries (the accrual, then the NPA suspension) updated the same account on two stripes, and two items deadlocked. The stripe is now the transaction's (its id mod 64, up from 8).
+- **Retry on conflict:** an item rolled back for a deadlock, lock timeout or serialization failure is run again up to `COB_ITEM_ATTEMPTS` (3) times before it counts as failed; each retry is logged.
+- **Lease renewal:** a process renews its partition claim every third of the lease (15 minutes) as items close, so only a dead process's partition is taken over; a process whose partition was taken over stops (it logs it). Without this, on the swapping laptop, slow partitions outlived the lease and two processes closed the same loans in lockstep.
+
+**Not built yet:** comparison with Fineract's accrual journals (D12), and the 1M run on production-like hardware.
 
 - [A] Whether production LendLot runs COB or accrual jobs; if not, current GL accruals depend only on ACCRUAL_UPFRONT at disbursement.
 - [A] The arrears policy that veend-tenant's `sweepLoanDefaults` uses, so that CBA buckets match the business definition of "default".

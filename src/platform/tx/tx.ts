@@ -20,6 +20,7 @@
  * reaches another capability's table, or the core schema, fails with "permission denied".
  */
 
+import { createHash } from 'node:crypto';
 import { QueryTypes, Transaction } from 'sequelize';
 import { assertCapability, roleForCapability, schemaForCapability, type Capability } from '../tenancy/capabilities.js';
 import config from '../../config/index.js';
@@ -45,6 +46,18 @@ export interface TenantTxOptions extends TxOptions {
 
 export type BindValue = string | number | bigint | boolean | null | Date | Buffer | readonly unknown[] | object;
 
+export interface QueryOptions {
+  /**
+   * Reuse the rows of the same SELECT, with the same bind values and under the same role, run earlier in
+   * this transaction, when nothing has been written or locked since (copies of the rows, so callers may
+   * change them). For reads that several steps of one unit of work repeat, such as close of business
+   * loading a loan in each of its steps. Any statement that writes, locks (`FOR UPDATE`, advisory locks)
+   * or takes a sequence value forgets every remembered read; a reusable `FOR UPDATE` that is not
+   * remembered forgets the others before it runs, so what is read after the lock is fresh.
+   */
+  reuse?: boolean;
+}
+
 export interface TxHandle {
   readonly kind: 'tenant' | 'platform';
   readonly tenantKey?: string;
@@ -52,7 +65,7 @@ export interface TxHandle {
   /** The Sequelize transaction, for model calls that want it explicitly. */
   readonly transaction: Transaction;
   /** Run SQL with `$1..$n` bind parameters and return the rows. */
-  query<R = Record<string, unknown>>(sql: string, bind?: readonly BindValue[]): Promise<R[]>;
+  query<R = Record<string, unknown>>(sql: string, bind?: readonly BindValue[], options?: QueryOptions): Promise<R[]>;
   /** Run SQL and return the affected row count. */
   execute(sql: string, bind?: readonly BindValue[]): Promise<number>;
   /**
@@ -100,8 +113,35 @@ interface TxScope {
   capability?: Capability;
 }
 
+/** The node-postgres client a Sequelize transaction holds. */
+interface PgConnection {
+  query(sql: string | { name?: string; text: string; values?: unknown[] }, values?: unknown[]): Promise<{ rows: unknown[]; rowCount: number | null }>;
+  _invalid?: boolean;
+}
+
+/** A prepared statement's name: the same text always gets the same name (DB_PREPARED_STATEMENTS). */
+const statementNames = new Map<string, string>();
+function statementName(sql: string): string {
+  let name = statementNames.get(sql);
+  if (!name) {
+    name = `fm_${createHash('sha1').update(sql).digest('hex').slice(0, 24)}`;
+    if (statementNames.size < 10_000) statementNames.set(sql, name);
+  }
+  return name;
+}
+
+/** A SELECT that neither locks nor takes a sequence or setting: it cannot change what later reads see. */
+const PLAIN_READ = /^\s*SELECT\b/i;
+const NOT_PLAIN = /\bFOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b|\b(?:nextval|setval|set_config|pg_(?:try_)?advisory\w*)\s*\(/i;
+const LOCKING_READ = /\bFOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i;
+
+const readKey = (scope: TxScope, sql: string, bind: readonly BindValue[]): string =>
+  JSON.stringify([scope.role ?? null, scope.searchPath, sql, bind], (_k, v: unknown) => (typeof v === 'bigint' ? `${v}n` : v));
+
 class Tx implements TxHandle {
   private closed = false;
+  /** Rows of reusable reads (QueryOptions.reuse), forgotten on any write or lock. */
+  private readonly reads = new Map<string, unknown[]>();
   /** The scope statements run under now; `withCapability` changes it and puts it back. */
   scope: TxScope;
 
@@ -130,6 +170,23 @@ class Tx implements TxHandle {
           `${this.scope.capability ?? 'the tenant core'}: do not run capability scopes of one transaction in parallel`
       );
     }
+    // Straight to the transaction's connection when Sequelize would send the statement unchanged (it
+    // only unescapes `$$` and escapes NUL in strings for positional binds): its per-query work, a stack
+    // capture included, was a fifth of a close-of-business worker's CPU (scripts/perf). Errors stay
+    // node-postgres errors, which `sqlStateOf` and `constraintOf` read as they read Sequelize's.
+    const connection = (this.transaction as unknown as { connection?: PgConnection }).connection;
+    if (connection && !sql.includes('$$') && !bind.some((v) => typeof v === 'string' && v.includes('\0'))) {
+      try {
+        const values = bind.length ? (bind as unknown[]) : undefined;
+        const result = await (config.database.preparedStatements
+          ? connection.query({ name: statementName(sql), text: sql, ...(values ? { values } : {}) })
+          : connection.query(sql, values));
+        return [result.rows, result];
+      } catch (err) {
+        if ((err as { code?: unknown })?.code === 'ECONNRESET') connection._invalid = true;
+        throw err;
+      }
+    }
     const result = await getSequelize().query(sql, {
       bind: bind.length ? (bind as unknown[]) : undefined,
       transaction: this.transaction,
@@ -139,12 +196,24 @@ class Tx implements TxHandle {
     return result as unknown as [unknown[], number | { rowCount?: number | null } | undefined];
   }
 
-  async query<R>(sql: string, bind: readonly BindValue[] = []): Promise<R[]> {
+  async query<R>(sql: string, bind: readonly BindValue[] = [], options: QueryOptions = {}): Promise<R[]> {
+    const plain = PLAIN_READ.test(sql) && !NOT_PLAIN.test(sql);
+    if (options.reuse && (plain || (PLAIN_READ.test(sql) && LOCKING_READ.test(sql)))) {
+      const key = readKey(this.scope, sql, bind);
+      const kept = this.reads.get(key);
+      if (kept) return kept.map((r) => ({ ...(r as object) })) as R[];
+      if (!plain) this.reads.clear();
+      const [rows] = await this.raw(sql, bind);
+      this.reads.set(key, rows);
+      return (rows as object[]).map((r) => ({ ...r })) as R[];
+    }
+    if (!plain) this.reads.clear();
     const [rows] = await this.raw(sql, bind);
     return rows as R[];
   }
 
   async execute(sql: string, bind: readonly BindValue[] = []): Promise<number> {
+    this.reads.clear();
     const [, meta] = await this.raw(sql, bind);
     // Sequelize reports INSERT as the affected-row count itself, other statements as the pg result.
     return typeof meta === 'number' ? meta : (meta?.rowCount ?? 0);
@@ -175,6 +244,8 @@ class Tx implements TxHandle {
   }
 }
 
+const ISOLATION_LEVELS: ReadonlySet<string> = new Set(['READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE']);
+
 interface TxSpec extends TxOptions {
   kind: 'tenant' | 'platform';
   schema: string;
@@ -183,43 +254,44 @@ interface TxSpec extends TxOptions {
   role?: string;
 }
 
-/** Switch the open transaction's role and search_path. Platform-internal: it bypasses the role guard. */
+/**
+ * Switch the open transaction's role and search_path. Platform-internal: it bypasses the role guard.
+ * Both go in one round trip (close of business switches scope several times per loan): the search_path
+ * is a list of identifiers this module built with `quoteIdent`, never caller input.
+ */
 async function applyScope(transaction: Transaction, scope: TxScope, previous?: TxScope): Promise<void> {
-  const sequelize = getSequelize();
-  if (scope.role !== previous?.role && scope.role) {
-    await sequelize.query(`SET LOCAL ROLE ${quoteIdent(scope.role)}`, { transaction, raw: true });
-  }
-  if (scope.searchPath !== previous?.searchPath) {
-    await sequelize.query("SELECT set_config('search_path', $1, true)", {
-      bind: [scope.searchPath],
-      transaction,
-      type: QueryTypes.SELECT
-    });
-  }
+  const statements: string[] = [];
+  if (scope.role !== previous?.role && scope.role) statements.push(`SET LOCAL ROLE ${quoteIdent(scope.role)}`);
+  if (scope.searchPath !== previous?.searchPath) statements.push(`SET LOCAL search_path TO ${scope.searchPath}`);
+  if (statements.length > 0) await getSequelize().query(statements.join('; '), { transaction, raw: true });
 }
 
 async function runTx<T>(spec: TxSpec, fn: (tx: TxHandle) => Promise<T>): Promise<T> {
   const sequelize = getSequelize();
   let handle: Tx | undefined;
   try {
+    const isolationLevel = spec.isolationLevel ?? 'READ COMMITTED';
+    if (!ISOLATION_LEVELS.has(isolationLevel)) throw new TxUsageError(`Unknown isolation level "${String(isolationLevel)}"`);
+    // The isolation level goes with the setup statement below, so Sequelize sends no SET TRANSACTION of its own.
     return await sequelize.transaction(
-      { isolationLevel: (spec.isolationLevel ?? 'READ COMMITTED') as Transaction.ISOLATION_LEVELS },
+      {},
       async (transaction) => {
         const base: TxScope = { role: spec.role, searchPath: spec.searchPath };
-        if (base.role) {
-          await sequelize.query(`SET LOCAL ROLE ${quoteIdent(base.role)}`, { transaction, raw: true });
+        // One round trip: role, search_path (identifiers quoted here) and the two timeouts (integers).
+        const lockTimeoutMs = Math.trunc(spec.lockTimeoutMs ?? config.database.lockTimeoutMs);
+        const statementTimeoutMs = Math.trunc(spec.statementTimeoutMs ?? config.database.statementTimeoutMs);
+        if (!Number.isSafeInteger(lockTimeoutMs) || !Number.isSafeInteger(statementTimeoutMs) || lockTimeoutMs < 0 || statementTimeoutMs < 0) {
+          throw new TxUsageError('Transaction timeouts must be non-negative integers of milliseconds');
         }
         await sequelize.query(
-          "SELECT set_config('search_path', $1, true), set_config('lock_timeout', $2, true), set_config('statement_timeout', $3, true)",
-          {
-            bind: [
-              spec.searchPath,
-              `${spec.lockTimeoutMs ?? config.database.lockTimeoutMs}ms`,
-              `${spec.statementTimeoutMs ?? config.database.statementTimeoutMs}ms`
-            ],
-            transaction,
-            type: QueryTypes.SELECT
-          }
+          [
+            `SET TRANSACTION ISOLATION LEVEL ${isolationLevel}`,
+            ...(base.role ? [`SET LOCAL ROLE ${quoteIdent(base.role)}`] : []),
+            `SET LOCAL search_path TO ${spec.searchPath}`,
+            `SET LOCAL lock_timeout = ${lockTimeoutMs}`,
+            `SET LOCAL statement_timeout = ${statementTimeoutMs}`
+          ].join('; '),
+          { transaction, raw: true }
         );
         handle = new Tx(spec.kind, spec.schema, transaction, spec.tenantKey, base);
         const tx = handle;

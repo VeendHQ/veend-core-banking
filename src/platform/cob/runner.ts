@@ -24,7 +24,7 @@ import { readBusinessDate } from '../business-date/store.js';
 import { findConfiguration, type Configuration } from '../configuration/store.js';
 import type { Principal } from '../iam/principal.js';
 import { addOutboxEvents, checkEvent, type OutboxEventInput } from '../outbox/index.js';
-import { sqlStateOf, TxConflictError } from '../tx/errors.js';
+import { sqlStateOf, translateDbError, TxConflictError } from '../tx/errors.js';
 import { withCapability, withTenantTx, type TxHandle } from '../tx/index.js';
 import { cobRegistry, setInlineCob, type CobItemContext, type CobRegistry } from './registry.js';
 
@@ -180,10 +180,20 @@ class CobStepError extends Error {
  * Close one item for `cobDate` in the caller's transaction: its steps in order, then its stamp. Skips an
  * item already closed for the date. Returns whether it ran.
  */
+/** The tenant settings a target's steps name, by name (read under the tenant core's role). */
+export async function stepSettings(tx: TxHandle, registry: CobRegistry, target: string): Promise<Map<string, Configuration>> {
+  const settings = new Map<string, Configuration>();
+  for (const name of new Set(registry.steps(target).flatMap((s) => s.settings ?? []))) {
+    const setting = await findConfiguration(tx, { name });
+    if (setting) settings.set(name, setting);
+  }
+  return settings;
+}
+
 export async function closeItem(
   registry: CobRegistry,
   base: Omit<CobItemContext, 'lastCobDate' | 'settings'>,
-  options: { lock?: boolean } = {}
+  options: { lock?: boolean; settings?: ReadonlyMap<string, Configuration> } = {}
 ): Promise<boolean> {
   const { tx, tenantKey, target, itemId, cobDate } = base;
   if (options.lock !== false) {
@@ -200,20 +210,39 @@ export async function closeItem(
   );
   if (stamp && stamp.last_cob_date >= cobDate) return false;
   const definition = registry.target(target);
-  if (definition?.held && (await withCapability(definition.capability, () => definition.held!(tx, itemId)))) return false;
   const steps = registry.steps(target);
-  const settings = new Map<string, Configuration>();
-  for (const name of new Set(steps.flatMap((s) => s.settings ?? []))) {
-    const setting = await findConfiguration(tx, { name });
-    if (setting) settings.set(name, setting);
-  }
+  // Settings first: steps run under their capability's role, which cannot read the settings table. The
+  // runner reads them once per partition; inline COB reads them here.
+  const settings = options.settings ?? (await stepSettings(tx, registry, target));
   const ctx: CobItemContext = { ...base, settings, ...(stamp ? { lastCobDate: stamp.last_cob_date } : {}) };
-  for (const step of steps) {
-    try {
-      await withCapability(step.capability, () => step.run(ctx));
-    } catch (err) {
-      throw new CobStepError(step.name, err);
-    }
+  // Consecutive steps of one capability share one switch into its role (a loan's steps are all
+  // lending's), and the target's hold check joins the first group when it is the same capability's.
+  let heldChecked = !definition?.held;
+  if (!heldChecked && (steps.length === 0 || steps[0]!.capability !== definition!.capability)) {
+    if (await withCapability(definition!.capability, () => definition!.held!(tx, itemId))) return false;
+    heldChecked = true;
+  }
+  for (let i = 0; i < steps.length; ) {
+    const capability = steps[i]!.capability;
+    let end = i;
+    while (end < steps.length && steps[end]!.capability === capability) end++;
+    const group = steps.slice(i, end);
+    const held = await withCapability(capability, async () => {
+      if (!heldChecked) {
+        heldChecked = true;
+        if (await definition!.held!(tx, itemId)) return true;
+      }
+      for (const step of group) {
+        try {
+          await step.run(ctx);
+        } catch (err) {
+          throw new CobStepError(step.name, err);
+        }
+      }
+      return false;
+    });
+    if (held) return false;
+    i = end;
   }
   await tx.execute(
     `INSERT INTO cob_item (target, item_id, last_cob_date) VALUES ($1, $2, $3)
@@ -221,6 +250,31 @@ export async function closeItem(
     [target, itemId, cobDate]
   );
   return true;
+}
+
+/** Attempts per item when it loses a deadlock or a lock wait to another transaction (then it is a failure). */
+export const COB_ITEM_ATTEMPTS = 3;
+
+const conflictOf = (err: unknown): boolean => {
+  const cause = err instanceof CobStepError ? err.failure : err;
+  return (cause instanceof TxConflictError ? cause : translateDbError(cause)) instanceof TxConflictError;
+};
+
+/**
+ * Run an item's transaction again when it was rolled back for a deadlock, a lock timeout or a
+ * serialization failure: two items (or an item and an online command) that meet on shared rows, such as
+ * the GL balance stripes, are ordinary under concurrency, and the retry runs on fresh data.
+ */
+async function retryingConflicts<T>(fn: () => Promise<T>, item: Record<string, unknown>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= COB_ITEM_ATTEMPTS || !conflictOf(err)) throw err;
+      log.warn('COB item retried after a conflict', { ...item, attempt, ...errorOf(err) });
+      await new Promise((resolve) => setTimeout(resolve, 20 * attempt + Math.floor(Math.random() * 30)));
+    }
+  }
 }
 
 const errorOf = (err: unknown): { step?: string; code?: string; message: string } => {
@@ -297,40 +351,81 @@ export class CobRunner {
         return row;
       });
       if (!partition) return;
-      const failed = await this.processPartition(tenantKey, current, partition.target, Number(partition.from_id), Number(partition.to_id));
+      const failed = await this.processPartition(tenantKey, current, partition.target, partition.idx, Number(partition.from_id), Number(partition.to_id));
+      if (failed === 'LOST') {
+        // Another process took the partition over (this one looked dead): it finishes it.
+        log.warn('COB partition taken over by another process', { tenant: tenantKey, cobDate: current.cobDate, target: partition.target, idx: partition.idx });
+        continue;
+      }
       if (failed === 'STOPPED') {
         await withTenantTx(tenantKey, (tx) =>
-          tx.execute("UPDATE cob_partition SET status = 'PENDING', claimed_by = NULL, claimed_at = NULL WHERE run_id = $1 AND target = $2 AND idx = $3", [
-            current.id,
-            partition.target,
-            partition.idx
-          ])
+          tx.execute(
+            "UPDATE cob_partition SET status = 'PENDING', claimed_by = NULL, claimed_at = NULL WHERE run_id = $1 AND target = $2 AND idx = $3 AND claimed_by = $4",
+            [current.id, partition.target, partition.idx, this.workerId]
+          )
         );
         return;
       }
       await withTenantTx(tenantKey, (tx) =>
-        tx.execute("UPDATE cob_partition SET status = $4, finished_at = clock_timestamp() WHERE run_id = $1 AND target = $2 AND idx = $3", [
-          current.id,
-          partition.target,
-          partition.idx,
-          failed > 0 ? 'FAILED' : 'SUCCEEDED'
-        ])
+        tx.execute(
+          "UPDATE cob_partition SET status = $4, finished_at = clock_timestamp() WHERE run_id = $1 AND target = $2 AND idx = $3 AND claimed_by = $5 AND status = 'RUNNING'",
+          [current.id, partition.target, partition.idx, failed > 0 ? 'FAILED' : 'SUCCEEDED', this.workerId]
+        )
       );
     }
   }
 
-  /** Close each eligible item of the range in its own transaction; returns how many failed, or STOPPED. */
-  private async processPartition(tenantKey: string, current: CobRun, targetName: string, fromId: number, toId: number): Promise<number | 'STOPPED'> {
+  /**
+   * Close each eligible item of the range in its own transaction; returns how many failed, STOPPED, or
+   * LOST when another process took the partition over. The claim is renewed as items close (every third
+   * of the lease), so a slow but live process keeps its partition: only a dead one's is taken over. (The
+   * P4 performance run, on a machine that was swapping, had partitions outlive the lease and two processes
+   * closing the same loans in lockstep.)
+   */
+  private async processPartition(
+    tenantKey: string,
+    current: CobRun,
+    targetName: string,
+    idx: number,
+    fromId: number,
+    toId: number
+  ): Promise<number | 'STOPPED' | 'LOST'> {
     const target = this.registry.target(targetName);
     if (!target) throw new Error(`COB target ${targetName} is not registered in this process`);
     const ids = await withTenantTx(tenantKey, () => withCapability(target.capability, (tx) => target.eligible(tx, current.cobDate, { fromId, toId })));
     const principal = cobPrincipal(tenantKey);
+    // Read once per partition: a setting changed during the run applies from the next partition. Items of
+    // this range that failed earlier in the run (a retry) have their failure record removed when they close.
+    const { settings, failedBefore } = await withTenantTx(tenantKey, async (tx) => ({
+      settings: await stepSettings(tx, this.registry, targetName),
+      failedBefore: new Set(
+        (
+          await tx.query<{ item_id: string }>('SELECT item_id FROM cob_item_failure WHERE run_id = $1 AND target = $2 AND item_id BETWEEN $3 AND $4', [
+            current.id,
+            targetName,
+            fromId,
+            toId
+          ])
+        ).map((r) => Number(r.item_id))
+      )
+    }));
     let failed = 0;
+    let renewed = Date.now();
     for (const itemId of ids) {
       if (this.stopping) return 'STOPPED';
+      if (Date.now() - renewed > this.leaseMs / 3) {
+        const kept = await withTenantTx(tenantKey, (tx) =>
+          tx.execute(
+            "UPDATE cob_partition SET claimed_at = clock_timestamp() WHERE run_id = $1 AND target = $2 AND idx = $3 AND claimed_by = $4 AND status = 'RUNNING'",
+            [current.id, targetName, idx, this.workerId]
+          )
+        );
+        if (kept === 0) return 'LOST';
+        renewed = Date.now();
+      }
       await this.beforeItem?.(targetName, itemId);
       try {
-        await withTenantTx(tenantKey, async (tx) => {
+        await retryingConflicts(() => withTenantTx(tenantKey, async (tx) => {
           const events: OutboxEventInput[] = [];
           const businessDate = await readBusinessDate(tx);
           const ran = await closeItem(this.registry, {
@@ -347,12 +442,14 @@ export class CobRunner {
               checkEvent(event);
               events.push(event);
             }
-          });
+          }, { settings });
           if (ran) {
-            await tx.execute('DELETE FROM cob_item_failure WHERE run_id = $1 AND target = $2 AND item_id = $3', [current.id, targetName, itemId]);
+            if (failedBefore.has(itemId)) {
+              await tx.execute('DELETE FROM cob_item_failure WHERE run_id = $1 AND target = $2 AND item_id = $3', [current.id, targetName, itemId]);
+            }
             await addOutboxEvents(tx, events, { commandId: current.commandId, businessDate });
           }
-        });
+        }), { tenant: tenantKey, cobDate: current.cobDate, target: targetName, itemId });
       } catch (err) {
         failed++;
         const error = errorOf(err);

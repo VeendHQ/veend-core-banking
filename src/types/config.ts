@@ -84,6 +84,7 @@ export interface DatabaseConfig {
   poolAcquireMs: number;
   lockTimeoutMs: number;
   statementTimeoutMs: number;
+  preparedStatements: boolean;
   assumeTenantRole: boolean;
   rolePrefix: string;
   migrationsDir?: string;
